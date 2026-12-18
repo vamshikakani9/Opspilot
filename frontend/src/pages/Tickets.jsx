@@ -169,6 +169,7 @@ function describeStep(s) {
     case "security_flag": return { title: "Flagged", note: s.outcome };
     case "auto_triage_failed": return { title: "Automatic triage failed", note: `${s.outcome || "Unknown error"}. Press Triage to try again.` };
     case "ticket_created": return { title: "Ticket created", note: "" };
+    case "ticket_edited": return { title: "Edited", note: `by ${s.actor}: ${s.outcome}` };
     case "reply_approved": return { title: "Approved", note: `by ${s.actor}` };
     case "reply_rejected": return { title: "Rejected", note: `by ${s.actor}` };
     case "reply_delivery_failed": return { title: "Delivery failed", note: s.detail };
@@ -198,6 +199,62 @@ function AgentSteps({ steps }) {
   );
 }
 
+// The values the backend accepts for the AI's fields (it checks them again). Status "drafted" is set by drafting, not by hand.
+const CATEGORIES = ["billing", "account", "shipping", "technical", "other"];
+const PRIORITIES = ["low", "medium", "high", "urgent"];
+const MANUAL_STATUSES = ["new", "triaged", "resolved"];
+
+/** Form for correcting a ticket's text, status, category and priority; sends only what changed.
+ *  The status is locked while a draft awaits approval, and a reviewer name is needed because the edit is audited. */
+function EditTicket({ t, reviewer, hasPending, onSaved, onCancel }) {
+  const [f, setF] = useState({ subject: t.subject, body: t.body, status: t.status, category: t.category || "", priority: t.priority || "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async () => {
+    const changes = {};
+    for (const k of Object.keys(f)) if (f[k] !== (t[k] || "") && f[k] !== "") changes[k] = f[k];
+    if (Object.keys(changes).length === 0) { onCancel(); return; }
+    setSaving(true);
+    setError("");
+    try { await api.updateTicket(t.id, reviewer, changes); await onSaved(); } catch (e) { setError(e.message); setSaving(false); }
+  };
+  return (
+    <div className="card edit-ticket">
+      <p className="meta"><strong>Edit ticket</strong></p>
+      <label>Subject<input value={f.subject} maxLength={300} onChange={set("subject")} /></label>
+      <label>Message<textarea rows={6} value={f.body} maxLength={10000} onChange={set("body")} /></label>
+      <div className="edit-row">
+        <label>Status
+          <select value={f.status} disabled={hasPending} onChange={set("status")}>
+            {t.status === "drafted" && <option value="drafted" disabled>Draft ready</option>}
+            {MANUAL_STATUSES.map((s) => <option key={s} value={s}>{LABELS[s]}</option>)}
+          </select>
+        </label>
+        <label>Category
+          <select value={f.category} onChange={set("category")}>
+            {!t.category && <option value="">Not set</option>}
+            {CATEGORIES.map((c) => <option key={c} value={c}>{cap(c)}</option>)}
+          </select>
+        </label>
+        <label>Priority
+          <select value={f.priority} onChange={set("priority")}>
+            {!t.priority && <option value="">Not set</option>}
+            {PRIORITIES.map((p) => <option key={p} value={p}>{cap(p)}</option>)}
+          </select>
+        </label>
+      </div>
+      {hasPending && <p className="meta">Approve or reject the pending draft before changing the status. Editing the message does not change that draft: use Regenerate for a new one.</p>}
+      {!reviewer && <p className="meta">Enter your reviewer name (bottom left) to save changes.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button className="ok" disabled={saving || !reviewer || !f.subject.trim() || !f.body.trim()} onClick={save}>{saving ? "Saving…" : "Save changes"}</button>
+        <button disabled={saving} onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 function TicketDetail({ id, reviewer, onBack }) {
   // A brand-new ticket is triaged in the background within seconds, so check often until that has happened.
   const [pollMs, setPollMs] = useState(3000);
@@ -213,6 +270,7 @@ function TicketDetail({ id, reviewer, onBack }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [edit, setEdit] = useState({});
+  const [editing, setEditing] = useState(false);
 
   const run = async (label, fn) => {
     setBusy(label);
@@ -240,10 +298,18 @@ function TicketDetail({ id, reviewer, onBack }) {
       <p className="meta">{t.customer_email} · opened {ago(t.created_at)}</p>
       <div className="detail-grid">
         <div>
-          <div className="card">
-            <p className="meta"><strong>Customer message</strong></p>
-            <p className="body">{t.body}</p>
-          </div>
+          {editing ? (
+            <EditTicket t={t} reviewer={reviewer} hasPending={t.replies.some((r) => r.status === "pending")}
+              onCancel={() => setEditing(false)} onSaved={async () => { await reload(); setEditing(false); }} />
+          ) : (
+            <div className="card">
+              <div className="draft-head">
+                <p className="meta"><strong>Customer message</strong></p>
+                <button className="link" onClick={() => setEditing(true)}>Edit ticket</button>
+              </div>
+              <p className="body">{t.body}</p>
+            </div>
+          )}
           {t.security_flags?.length > 0 && (
             <p className="warning" role="alert">
               ⚠ This ticket may be trying to instruct the AI: it {t.security_flags.join("; it ")}. Read any draft carefully before approving.

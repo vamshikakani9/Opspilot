@@ -73,12 +73,23 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
 
 EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 STATUSES = {"new", "triaged", "drafted", "resolved"}
+# "drafted" is set by writing a draft, never by hand, so a ticket cannot claim a draft that does not exist.
+MANUAL_STATUSES = {"new", "triaged", "resolved"}
 
 
 class TicketIn(BaseModel):
     customer_email: str = Field(pattern=EMAIL, max_length=200)
     subject: str = Field(min_length=1, max_length=300)
     body: str = Field(min_length=1, max_length=10000)
+
+
+class TicketUpdate(BaseModel):
+    reviewer: str = Field(min_length=1, max_length=100)
+    subject: str | None = Field(default=None, max_length=300)
+    body: str | None = Field(default=None, max_length=10000)
+    status: str | None = None
+    category: str | None = None
+    priority: str | None = None
 
 
 class DocumentIn(BaseModel):
@@ -145,6 +156,43 @@ def get_ticket(tid: int):
     return {**rows[0], "replies": db.query("SELECT * FROM replies WHERE ticket_id=? ORDER BY id DESC", (tid,)),
             # hints for the reviewer only: phrasing that looks like an attempt to instruct the AI
             "security_flags": untrusted.warnings(f"{rows[0]['subject']}\n{rows[0]['body']}")}
+
+
+@app.patch("/api/tickets/{tid}")
+def update_ticket(tid: int, u: TicketUpdate):
+    """Lets a reviewer correct a ticket: subject, body, status, and the AI's category or priority.
+    Needs a reviewer name (the audit actor); a status change is refused while a draft awaits approval."""
+    rows = db.query("SELECT * FROM tickets WHERE id=?", (tid,))
+    if not rows:
+        raise HTTPException(404, "ticket not found")
+    ticket, reviewer = rows[0], u.reviewer.strip()
+    if not reviewer:
+        raise HTTPException(422, "reviewer name is required")
+    props = agent.TRIAGE_TOOL["input_schema"]["properties"]
+    wanted = {k: (v.strip() if k in ("subject", "body") else v) for k, v in u.model_dump(exclude={"reviewer"}).items() if v is not None}
+    if not wanted:
+        raise HTTPException(422, "nothing to change")
+    for k in ("subject", "body"):
+        if k in wanted and not wanted[k]:
+            raise HTTPException(422, f"{k} cannot be empty")
+    for k in ("category", "priority"):
+        if k in wanted and wanted[k] not in props[k]["enum"]:
+            raise HTTPException(422, f"{k} must be one of {props[k]['enum']}")
+    changes = {k: v for k, v in wanted.items() if v != ticket[k]}
+    if "status" in changes:
+        if changes["status"] not in MANUAL_STATUSES:
+            raise HTTPException(422, f"status must be one of {sorted(MANUAL_STATUSES)} (drafted is set by drafting a reply)")
+        if db.query("SELECT 1 AS x FROM replies WHERE ticket_id=? AND status='pending'", (tid,)):
+            raise HTTPException(409, "Approve or reject the pending draft before changing the status.")
+    if changes:
+        sets = [f"{k}=?" for k in changes]
+        if "status" in changes:
+            sets.append("resolved_at=SYSUTCDATETIME()" if changes["status"] == "resolved" else "resolved_at=NULL")
+        db.execute(f"UPDATE tickets SET {', '.join(sets)} WHERE id=?", (*changes.values(), tid))
+        # The text itself stays out of the audit log; it records which fields changed and the old and new short values.
+        notes = [f"{k} changed" if k in ("subject", "body") else f"{k}: {ticket[k] or 'none'} → {v}" for k, v in changes.items()]
+        db.audit(reviewer, "ticket_edited", f"ticket={tid} fields={','.join(changes)}", ticket_id=tid, outcome="; ".join(notes))
+    return get_ticket(tid)
 
 
 def _require_ticket(tid: int):

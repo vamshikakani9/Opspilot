@@ -35,6 +35,7 @@ export const api = {
   steps: (id) => req(`/tickets/${id}/steps`),
   backlogStatus: () => req("/triage/backlog"),
   startBacklog: () => req("/triage/backlog", { method: "POST" }),
+  updateTicket: (id, reviewer, fields) => req(`/tickets/${id}`, { method: "PATCH", body: { reviewer, ...fields } }),
   createTicket: (t) => req("/tickets", { method: "POST", body: t }),
   triage: (id) => req(`/tickets/${id}/triage`, { method: "POST" }),
   draft: (id) => req(`/tickets/${id}/draft`, { method: "POST" }),

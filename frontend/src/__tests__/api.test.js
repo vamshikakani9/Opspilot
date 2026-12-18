@@ -39,6 +39,14 @@ describe("api client", () => {
     expect(opts.headers["Content-Type"]).toBe("application/json");
   });
 
+  it("updateTicket patches only the given fields, with the reviewer", async () => {
+    fetch.mockResolvedValue(ok({ id: 7 }));
+    await api.updateTicket(7, "Sam", { priority: "high" });
+    expect(fetch.mock.calls[0][0]).toBe("/api/tickets/7");
+    expect(fetch.mock.calls[0][1].method).toBe("PATCH");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reviewer: "Sam", priority: "high" });
+  });
+
   it("approve and reject include the reviewer", async () => {
     fetch.mockResolvedValue(ok({}));
     await api.approve(5, "Sam", "edited");

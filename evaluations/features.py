@@ -66,6 +66,7 @@ FILE_FEATURE = {
     "test_auto_triage.py": "triage",
     "test_batch_triage.py": "triage",
     "test_regenerate.py": "approval",
+    "test_edit_ticket.py": "tickets",
     "test_streaming_usage.py": "usage",
     "test_ticket_lifecycle.py": "end_to_end",
     "test_usage_dashboard.py": "usage",

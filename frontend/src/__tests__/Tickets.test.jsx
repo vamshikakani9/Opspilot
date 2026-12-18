@@ -6,7 +6,7 @@ import Tickets from "../pages/Tickets.jsx";
 vi.mock("../api.js", () => ({
   api: {
     health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
-    draft: vi.fn(), approve: vi.fn(), reject: vi.fn(), regenerate: vi.fn(),
+    draft: vi.fn(), approve: vi.fn(), reject: vi.fn(), regenerate: vi.fn(), updateTicket: vi.fn(),
   },
 }));
 
@@ -444,6 +444,108 @@ describe("Tickets page", () => {
     fireEvent.click(screen.getByText("Regenerate"));
     expect(await screen.findByText(/cut off before it finished/)).toBeTruthy();
     expect(screen.getByDisplayValue("Hello Ann")).toBeTruthy();
+  });
+
+  describe("editing a ticket", () => {
+    const startEdit = async (reviewer = "Sam", replies = []) => {
+      api.ticket.mockResolvedValue(detail(replies));
+      render(<Tickets reviewer={reviewer} />);
+      await open();
+      fireEvent.click(screen.getByText("Edit ticket"));
+      await screen.findByText("Save changes");
+    };
+
+    it("opens a form filled with the ticket and closes it on Cancel without saving", async () => {
+      await startEdit();
+      expect(screen.getByLabelText("Subject").value).toBe("Refund please");
+      expect(screen.getByLabelText("Message").value).toBe("I want my money back");
+      expect(screen.getByLabelText("Status").value).toBe("new");
+      fireEvent.click(screen.getByText("Cancel"));
+      expect(screen.queryByText("Save changes")).toBeNull();
+      expect(api.updateTicket).not.toHaveBeenCalled();
+    });
+
+    it("sends only the fields that changed, with the reviewer name, then reloads and closes", async () => {
+      api.updateTicket.mockResolvedValue({});
+      await startEdit();
+      const loads = api.ticket.mock.calls.length;
+      fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Refund for order 9" } });
+      fireEvent.change(screen.getByLabelText("Priority"), { target: { value: "high" } });
+      fireEvent.change(screen.getByLabelText("Status"), { target: { value: "resolved" } });
+      fireEvent.click(screen.getByText("Save changes"));
+      await waitFor(() => expect(api.updateTicket).toHaveBeenCalledWith(1, "Sam", { subject: "Refund for order 9", status: "resolved", priority: "high" }));
+      await waitFor(() => expect(screen.queryByText("Save changes")).toBeNull());
+      expect(api.ticket.mock.calls.length).toBeGreaterThan(loads);
+    });
+
+    it("overrides the category from the list", async () => {
+      api.ticket.mockResolvedValue({ ...detail([]), category: "billing", priority: "low", status: "triaged" });
+      api.updateTicket.mockResolvedValue({});
+      render(<Tickets reviewer="Sam" />);
+      await open();
+      fireEvent.click(screen.getByText("Edit ticket"));
+      fireEvent.change(await screen.findByLabelText("Category"), { target: { value: "technical" } });
+      fireEvent.click(screen.getByText("Save changes"));
+      await waitFor(() => expect(api.updateTicket).toHaveBeenCalledWith(1, "Sam", { category: "technical" }));
+    });
+
+    it("does not call the server when nothing was changed", async () => {
+      await startEdit();
+      fireEvent.click(screen.getByText("Save changes"));
+      await waitFor(() => expect(screen.queryByText("Save changes")).toBeNull());
+      expect(api.updateTicket).not.toHaveBeenCalled();
+    });
+
+    it("needs a reviewer name and a non-empty subject and message", async () => {
+      await startEdit("");
+      expect(screen.getByText("Save changes").disabled).toBe(true);
+      expect(screen.getByText(/Enter your reviewer name \(bottom left\) to save changes/)).toBeTruthy();
+    });
+
+    it("blocks saving an empty subject or message", async () => {
+      await startEdit();
+      fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "   " } });
+      expect(screen.getByText("Save changes").disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "ok" } });
+      fireEvent.change(screen.getByLabelText("Message"), { target: { value: "" } });
+      expect(screen.getByText("Save changes").disabled).toBe(true);
+    });
+
+    it("locks the status while a draft is pending and says why", async () => {
+      await startEdit("Sam", [PENDING]);
+      expect(screen.getByLabelText("Status").disabled).toBe(true);
+      expect(screen.getByText(/Approve or reject the pending draft before changing the status/)).toBeTruthy();
+      expect(screen.getByLabelText("Subject").disabled).toBe(false);
+    });
+
+    it("never offers Draft ready as a choice to set by hand", async () => {
+      api.ticket.mockResolvedValue({ ...detail([]), status: "drafted" });
+      render(<Tickets reviewer="Sam" />);
+      await open();
+      fireEvent.click(screen.getByText("Edit ticket"));
+      const options = [...(await screen.findByLabelText("Status")).querySelectorAll("option")];
+      expect(options.map((o) => o.textContent)).toEqual(["Draft ready", "New", "Triaged", "Resolved"]);
+      expect(options[0].disabled).toBe(true);
+    });
+
+    it("shows the server's reason and keeps the form and the typed text when saving fails", async () => {
+      api.updateTicket.mockRejectedValue(new Error("Approve or reject the pending draft before changing the status."));
+      await startEdit();
+      fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "My new subject" } });
+      fireEvent.click(screen.getByText("Save changes"));
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      expect(screen.getByText(/before changing the status/)).toBeTruthy();
+      expect(screen.getByLabelText("Subject").value).toBe("My new subject");
+      expect(screen.getByText("Save changes").disabled).toBe(false);
+    });
+
+    it("shows the edit in the agent steps", async () => {
+      api.steps.mockResolvedValue([{ id: 1, actor: "Sam", action: "ticket_edited", detail: "ticket=1 fields=priority", outcome: "priority: low → high", created_at: "2026-01-01T00:00:00" }]);
+      api.ticket.mockResolvedValue(detail([]));
+      render(<Tickets reviewer="Sam" />);
+      await open();
+      expect(await screen.findByText(/by Sam: priority: low → high/)).toBeTruthy();
+    });
   });
 
   it("shows an API failure from approve without losing the draft", async () => {
