@@ -151,7 +151,7 @@ def test_analytics_returns_the_sql_it_ran(api, monkeypatch):
         message(tool_use("run_select", {"sql": sql})), message(text("There are some tickets."), stop_reason="end_turn")))
     r = api.post("/api/analytics/ask", json={"question": "how many tickets?"})
     assert r.status_code == 200
-    assert r.json() == {"answer": "There are some tickets.", "queries": [{"sql": sql, "ok": True}]}
+    assert r.json() == {"answer": "There are some tickets.", "queries": [{"sql": sql, "ok": True}], "table": None}
 
 
 def test_analytics_marks_rejected_queries_and_ignores_other_tools(monkeypatch):

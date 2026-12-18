@@ -17,6 +17,65 @@ function GeneratedSql({ queries }) {
   );
 }
 
+const NUMBER = /^-?\d+(\.\d+)?$/;
+const MAX_BARS = 12;
+
+/** Decides whether a query result suits a bar chart: a label column and one number column, 2 to 12 rows, no negatives.
+ *  Returns the bars ({label, value}) and the column names, or null so the page shows the table alone. */
+export function chartFrom(table) {
+  if (!table || table.columns.length < 2 || table.rows.length < 2 || table.rows.length > MAX_BARS || table.total_rows > MAX_BARS) return null;
+  const numeric = table.columns.map((_, c) => table.rows.every((r) => NUMBER.test(r[c])));
+  const labelCol = 0;
+  const valueCols = numeric.flatMap((n, c) => (n && c > labelCol ? [c] : []));
+  if (numeric[labelCol] || valueCols.length !== 1) return null;  // two number columns are ambiguous: show the table
+  const [valueCol] = valueCols;
+  const bars = table.rows.map((r) => ({ label: r[labelCol], value: Number(r[valueCol]) }));
+  if (bars.some((b) => b.value < 0) || bars.every((b) => b.value === 0)) return null;
+  return { bars, labelName: table.columns[labelCol], valueName: table.columns[valueCol] };
+}
+
+/** A horizontal bar chart drawn with plain elements: label, bar scaled to the largest value, and the number at the right. */
+function BarChart({ chart }) {
+  const max = Math.max(...chart.bars.map((b) => b.value));
+  return (
+    <div className="bars" role="img" aria-label={`Bar chart of ${chart.valueName} by ${chart.labelName}: ${chart.bars.map((b) => `${b.label} ${b.value}`).join(", ")}`}>
+      {chart.bars.map((b, i) => (
+        <div key={i} className="bar-row" aria-hidden="true">
+          <span className="bar-label" title={b.label}>{b.label}</span>
+          <span className="bar-track"><span className="bar-fill" style={{ width: `${Math.max((b.value / max) * 100, 1)}%` }} /></span>
+          <span className="bar-value">{b.value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The rows of the last query as a table, with a note when more rows exist than are shown. */
+function ResultTable({ table }) {
+  return (
+    <div className="result-table">
+      <table>
+        <thead><tr>{table.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
+        <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v}</td>)}</tr>)}</tbody>
+      </table>
+      {table.total_rows > table.rows.length && <p className="meta">Showing {table.rows.length} of {table.total_rows} rows.</p>}
+    </div>
+  );
+}
+
+/** The data behind an answer: a bar chart when the rows suit one (with a button for the exact figures), otherwise the table. */
+function ResultView({ table }) {
+  const chart = chartFrom(table);
+  const [showTable, setShowTable] = useState(false);
+  return (
+    <div className="result">
+      {chart && <BarChart chart={chart} />}
+      {chart && <button className="sql-toggle" aria-expanded={showTable} onClick={() => setShowTable(!showTable)}>{showTable ? "Hide table" : "Show table"}</button>}
+      {(!chart || showTable) && <ResultTable table={table} />}
+    </div>
+  );
+}
+
 export default function Analytics() {
   const [q, setQ] = useState("");
   const [log, setLog] = useState([]);
@@ -28,8 +87,8 @@ export default function Analytics() {
     setQ("");
     setBusy(true);
     try {
-      const { answer, queries } = await api.ask(question);
-      setLog((l) => [...l, { question, answer, queries: queries || [] }]);
+      const { answer, queries, table } = await api.ask(question);
+      setLog((l) => [...l, { question, answer, queries: queries || [], table: table || null }]);
     } catch (err) {
       setLog((l) => [...l, { question, answer: `Error: ${err.message}`, failed: true }]);
     }
@@ -42,6 +101,7 @@ export default function Analytics() {
         <div key={i} className="card">
           <p className="q">{m.question}</p>
           <p className={m.failed ? "a error" : "a"}>{m.answer}</p>
+          {m.table && <ResultView table={m.table} />}
           {m.queries?.length > 0 && <GeneratedSql queries={m.queries} />}
         </div>
       ))}

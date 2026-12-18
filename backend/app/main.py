@@ -414,5 +414,5 @@ def ask_documents(q: DocQuestion):
 # -------------------------------------------------------------- analytics
 @app.post("/api/analytics/ask")
 async def ask(q: Question):
-    answer, queries = await analytics.ask_with_sql(q.question)
-    return {"answer": answer, "queries": queries}
+    answer, queries, table = await analytics.ask_detailed(q.question)
+    return {"answer": answer, "queries": queries, "table": table}

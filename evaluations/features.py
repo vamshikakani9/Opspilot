@@ -59,6 +59,8 @@ FILE_FEATURE = {
     "test_analytics_loop.py": "analytics",
     "test_api.py": "tickets",
     "test_mcp_tools.py": "analytics",
+    "test_result_table.py": "analytics",
+    "test_analytics_table.py": "analytics",
     "test_migrations.py": "database",
     "test_readonly_enforcement.py": "safety",
     "test_search.py": "search",

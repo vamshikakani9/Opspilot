@@ -10,6 +10,7 @@ from llm import client as claude
 from llm.errors import AIError
 from security import redaction, untrusted
 
+from . import result_table
 from .config import MCP_SERVER_PATH
 from .prompts import render
 
@@ -20,9 +21,16 @@ async def ask(question: str, max_turns: int = 8) -> str:
 
 async def ask_with_sql(question: str, max_turns: int = 8) -> tuple[str, list[dict]]:
     """The answer plus every SQL query Claude ran to get it: [{"sql": ..., "ok": bool}], in order."""
+    answer, queries, _ = await ask_detailed(question, max_turns)
+    return answer, queries
+
+
+async def ask_detailed(question: str, max_turns: int = 8) -> tuple[str, list[dict], dict | None]:
+    """Like ask_with_sql, plus the rows of the last query that returned a table (or None), for the table and chart."""
     queries: list[dict] = []
+    tables: list[dict] = []
     try:
-        return await _ask(question, max_turns, queries), queries
+        return await _ask(question, max_turns, queries, tables), queries, (tables[0] if tables else None)
     except BaseExceptionGroup as eg:
         # The MCP client runs in an anyio task group, which wraps any error raised inside it.
         # Unwrap so callers see the real exception (e.g. a Claude rate limit) and can handle it.
@@ -34,7 +42,7 @@ async def ask_with_sql(question: str, max_turns: int = 8) -> tuple[str, list[dic
         raise err from None
 
 
-async def _ask(question: str, max_turns: int, queries: list[dict]) -> str:
+async def _ask(question: str, max_turns: int, queries: list[dict], tables: list[dict] | None = None) -> str:
     params = StdioServerParameters(command=sys.executable, args=[MCP_SERVER_PATH])
     async with AsyncExitStack() as stack:
         read, write = await stack.enter_async_context(stdio_client(params))
@@ -61,7 +69,12 @@ async def _ask(question: str, max_turns: int, queries: list[dict]) -> str:
                 r = await session.call_tool(c.name, tool_in)
                 if c.name == "run_select":
                     queries.append({"sql": redaction.redact(tool_in.get("sql", "")), "ok": not r.isError})
-                text = run_post(c.name, tool_in, "".join(x.text for x in r.content if hasattr(x, "text")))
+                raw = "".join(x.text for x in r.content if hasattr(x, "text"))
+                if c.name == "run_select" and not r.isError and tables is not None:
+                    # Keep the rows of the latest query that gave a table (a later one-number count must not erase it).
+                    if table := result_table.parse_table(raw):
+                        tables[:] = [table]
+                text = run_post(c.name, tool_in, raw)
                 # Query results hold stored customer text: hand them to Claude as data.
                 results.append({"type": "tool_result", "tool_use_id": c.id,
                                 "content": untrusted.wrap("query_result", text, tool=c.name),

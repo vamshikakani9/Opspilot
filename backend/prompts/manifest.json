@@ -2,7 +2,7 @@
   "triage": "v4",
   "draft_system": "v3",
   "draft_user": "v3",
-  "analytics_system": "v2",
+  "analytics_system": "v3",
   "ask_docs_system": "v1",
   "ask_docs_user": "v1"
 }
