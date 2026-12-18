@@ -15,6 +15,21 @@ export default function Documents() {
     try { await api.createDocument(f); setF({ title: "", content: "" }); await reload(); } catch (x) { setErr(x.message); }
     setBusy(false);
   };
+  const [file, setFile] = useState(null);
+  const [upTitle, setUpTitle] = useState("");
+  const [fileKey, setFileKey] = useState(0);
+  const upload = async (e) => {
+    e.preventDefault();
+    if (!file) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await api.uploadDocument(file, upTitle);
+      setFile(null); setUpTitle(""); setFileKey((k) => k + 1);
+      await reload();
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
   const remove = async (d) => {
     if (!window.confirm(`Delete "${d.title}"? The agent will stop using it.`)) return;
     try { await api.deleteDocument(d.id); await reload(); } catch (x) { setErr(x.message); }
@@ -29,6 +44,15 @@ export default function Documents() {
         <input placeholder="Title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required maxLength={300} />
         <textarea rows={5} placeholder="Content" value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} required />
         <div className="actions"><button className="ok" disabled={busy}>{busy ? "Adding…" : "Add"}</button></div>
+      </form>
+      <form className="card" onSubmit={upload}>
+        <strong>Upload a file</strong>
+        <p className="meta">Text files (.txt, .md, .csv, .json, .log) or PDFs with selectable text. Up to 5 MB.</p>
+        <input key={fileKey} type="file" aria-label="File" accept=".txt,.md,.markdown,.csv,.log,.json,.pdf"
+               onChange={(e) => setFile(e.target.files?.[0] || null)} />
+        <input placeholder="Title (optional, defaults to the file name)" value={upTitle}
+               onChange={(e) => setUpTitle(e.target.value)} maxLength={300} />
+        <div className="actions"><button className="ok" disabled={busy || !file}>{busy ? "Uploading…" : "Upload"}</button></div>
       </form>
       {(err || error) && <p className="error">{err || error}</p>}
       {loading && !data && <p className="meta">Loading…</p>}

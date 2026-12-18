@@ -7,7 +7,7 @@ import Documents from "../pages/Documents.jsx";
 vi.mock("../api.js", () => ({
   api: {
     health: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), createDocument: vi.fn(),
-    deleteDocument: vi.fn(), outbox: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
+    deleteDocument: vi.fn(), uploadDocument: vi.fn(), outbox: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
   },
 }));
 
@@ -116,6 +116,40 @@ describe("Documents page", () => {
     vi.spyOn(window, "confirm").mockReturnValueOnce(true);
     fireEvent.click(screen.getByText("Delete"));
     await waitFor(() => expect(api.deleteDocument).toHaveBeenCalledWith(3));
+  });
+
+  const pick = (name = "policy.txt") => {
+    const file = new File(["Refunds take 5 days."], name, { type: "text/plain" });
+    fireEvent.change(screen.getByLabelText("File"), { target: { files: [file] } });
+    return file;
+  };
+
+  it("keeps Upload disabled until a file is chosen", () => {
+    render(<Documents />);
+    expect(screen.getByText("Upload").disabled).toBe(true);
+    pick();
+    expect(screen.getByText("Upload").disabled).toBe(false);
+  });
+
+  it("uploads the chosen file with the optional title, then resets the form", async () => {
+    api.uploadDocument.mockResolvedValue({ id: 8 });
+    render(<Documents />);
+    const file = pick("refund_policy.md");
+    fireEvent.change(screen.getByPlaceholderText(/Title \(optional/), { target: { value: "Refunds" } });
+    fireEvent.click(screen.getByText("Upload"));
+    await waitFor(() => expect(api.uploadDocument).toHaveBeenCalledWith(file, "Refunds"));
+    await waitFor(() => expect(screen.getByText("Upload").disabled).toBe(true));
+    expect(screen.getByPlaceholderText(/Title \(optional/).value).toBe("");
+    expect(api.documents.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("shows the server's reason when an upload is rejected and keeps the file selected", async () => {
+    api.uploadDocument.mockRejectedValue(new Error("Unsupported file type '.exe'. Supported: .csv, .json"));
+    render(<Documents />);
+    pick("setup.exe");
+    fireEvent.click(screen.getByText("Upload"));
+    expect(await screen.findByText(/Unsupported file type/)).toBeTruthy();
+    expect(screen.getByText("Upload").disabled).toBe(false);
   });
 
   it("shows add failures", async () => {

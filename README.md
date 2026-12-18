@@ -59,7 +59,7 @@ analytics return a clear "Claude is not configured" error, and the UI shows a ba
 
 | Path | What it is |
 |---|---|
-| `backend/app/` | FastAPI app: `main.py` (API), `agent.py` (triage + draft agent), `analytics.py` (MCP chat), `search.py`, `outbox.py`, `ai_errors.py`, `prompts.py` |
+| `backend/app/` | FastAPI app: `main.py` (API), `agent.py` (triage + draft agent), `analytics.py` (MCP chat), `search.py`, `extract.py` (file upload to text), `outbox.py`, `ai_errors.py`, `prompts.py` |
 | `backend/prompts/` | Every prompt sent to Claude, versioned as `<name>/vN.md`; `manifest.json` picks the active version |
 | `backend/hooks/` | Pre/post-tool hooks wrapped around every agent tool call |
 | `backend/usage_tracking/` | Token counting, cost calculation, usage logging and the usage dashboard |
@@ -117,5 +117,6 @@ frontend tests and build.
 
 Built and tested against a scripted fake Claude; the real API has not been exercised yet (see
 `evaluations/LIVE_RUN.md`). Outbound sending uses a local mock transport (a real one such as SMTP is not wired up).
+Documents can be pasted or uploaded (.txt, .md, .csv, .json, .log, and PDFs with selectable text; no Word files or OCR).
 There are no user logins: reviewers just enter a name. Document search is keyword ranking, not embeddings
 (SQL Server Full-Text Search isn't installed on Express).

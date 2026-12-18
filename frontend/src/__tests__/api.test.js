@@ -48,6 +48,25 @@ describe("api client", () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ reviewer: "Sam" });
   });
 
+  it("uploads files as multipart without forcing a JSON content type", async () => {
+    fetch.mockResolvedValue(ok({ id: 4 }));
+    const file = new File(["hello"], "a.txt", { type: "text/plain" });
+    await api.uploadDocument(file, "  My title ");
+    const [url, opts] = fetch.mock.calls[0];
+    expect(url).toBe("/api/documents/upload");
+    expect(opts.method).toBe("POST");
+    expect(opts.body).toBeInstanceOf(FormData);
+    expect(opts.body.get("file").name).toBe("a.txt");
+    expect(opts.body.get("title")).toBe("My title");
+    expect(opts.headers["Content-Type"]).toBeUndefined();
+  });
+
+  it("omits the title field when none is given", async () => {
+    fetch.mockResolvedValue(ok({ id: 4 }));
+    await api.uploadDocument(new File(["x"], "a.txt"), "   ");
+    expect(fetch.mock.calls[0][1].body.has("title")).toBe(false);
+  });
+
   it("uses DELETE for documents", async () => {
     fetch.mockResolvedValue(ok({ deleted: 3 }));
     await api.deleteDocument(3);

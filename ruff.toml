@@ -6,6 +6,9 @@ extend-exclude = [".venv", "frontend", "node_modules"]
 select = ["E", "W", "F", "I", "B", "UP"]
 ignore = ["E501"]   # long SQL/prompt strings are fine
 
+[lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.File", "fastapi.Form"]   # FastAPI's parameter-default pattern
+
 [lint.isort]
 known-first-party = ["app", "hooks", "usage_tracking", "helpers", "server", "migrate"]
 

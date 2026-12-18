@@ -6,10 +6,12 @@ function message(detail, fallback) {
 async function req(path, opts = {}) {
   let r;
   try {
+    // FormData bodies (file uploads) must not get a JSON content type: the browser adds the multipart boundary.
+    const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
     r = await fetch(`/api${path}`, {
-      headers: { "Content-Type": "application/json" },
+      headers: isForm ? {} : { "Content-Type": "application/json" },
       ...opts,
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      body: isForm ? opts.body : opts.body ? JSON.stringify(opts.body) : undefined,
     });
   } catch {
     throw new Error("Cannot reach the backend. Is it running on port 8000?");
@@ -37,6 +39,12 @@ export const api = {
   reject: (rid, reviewer) => req(`/replies/${rid}/reject`, { method: "POST", body: { reviewer } }),
   documents: () => req("/documents"),
   createDocument: (d) => req("/documents", { method: "POST", body: d }),
+  uploadDocument: (file, title = "") => {
+    const form = new FormData();
+    form.append("file", file);
+    if (title.trim()) form.append("title", title.trim());
+    return req("/documents/upload", { method: "POST", body: form });
+  },
   deleteDocument: (id) => req(`/documents/${id}`, { method: "DELETE" }),
   audit: (filters = {}) => req(`/audit${qs(filters)}`),
   outbox: () => req("/outbox"),

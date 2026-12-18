@@ -3,14 +3,14 @@ import os
 
 import anthropic
 import pyodbc
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from usage_tracking.usage_dashboard import router as usage_router
 
-from . import agent, analytics, db, outbox
+from . import agent, analytics, db, extract, outbox
 from .ai_errors import AIError, translate
 from .config import HAS_API_KEY, MODEL
 
@@ -185,6 +185,19 @@ def list_documents():
 def create_document(doc: DocumentIn):
     did = db.execute("INSERT documents (title, content) VALUES (?,?)", (doc.title.strip(), doc.content.strip()))
     db.audit("api", "document_created", f"document={did}")
+    return db.query("SELECT id, title, content, created_at FROM documents WHERE id=?", (did,))[0]
+
+
+@app.post("/api/documents/upload", status_code=201)
+async def upload_document(file: UploadFile = File(...), title: str = Form("")):
+    data = await file.read(extract.MAX_BYTES + 1)
+    try:
+        text = extract.extract_text(file.filename or "", data)
+    except extract.ExtractError as e:
+        raise HTTPException(422, str(e)) from e
+    name = title.strip() or extract.default_title(file.filename or "")
+    did = db.execute("INSERT documents (title, content) VALUES (?,?)", (name[:300], text))
+    db.audit("api", "document_uploaded", f"document={did} file={(file.filename or '')[:100]} chars={len(text)}")
     return db.query("SELECT id, title, content, created_at FROM documents WHERE id=?", (did,))[0]
 
 

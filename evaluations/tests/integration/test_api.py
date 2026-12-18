@@ -144,6 +144,46 @@ def test_document_lifecycle(api, side_effect_cleanup):
         db.execute("DELETE FROM documents WHERE title='EVAL doc'")
 
 
+def test_document_upload_creates_a_searchable_document_and_audits_it(api, side_effect_cleanup):
+    r = api.post("/api/documents/upload", files={"file": ("EVAL_warranty_terms.md", b"# Warranty\nLasts 12 months.", "text/markdown")})
+    assert r.status_code == 201, r.text
+    doc = r.json()
+    try:
+        assert doc["title"] == "EVAL warranty terms"
+        assert "Lasts 12 months." in doc["content"]
+        assert doc["id"] in [d["id"] for d in api.get("/api/documents").json()]
+        audit = db.query("SELECT TOP 1 detail FROM audit_log WHERE action='document_uploaded' ORDER BY id DESC")[0]["detail"]
+        assert f"document={doc['id']}" in audit and "EVAL_warranty_terms.md" in audit
+    finally:
+        db.execute("DELETE FROM documents WHERE id=?", (doc["id"],))
+
+
+def test_document_upload_uses_the_given_title(api, side_effect_cleanup):
+    r = api.post("/api/documents/upload", data={"title": "  EVAL custom title "},
+                 files={"file": ("x.txt", b"body text", "text/plain")})
+    try:
+        assert r.status_code == 201 and r.json()["title"] == "EVAL custom title"
+    finally:
+        db.execute("DELETE FROM documents WHERE title='EVAL custom title'")
+
+
+@pytest.mark.parametrize("name,data,fragment", [
+    ("virus.exe", b"MZ", "Unsupported file type"),
+    ("empty.txt", b"   ", "No text found"),
+    ("bin.txt", b"\x00\x01\x02", "binary"),
+    ("broken.pdf", b"%PDF-1.4 nope", "PDF"),
+])
+def test_document_upload_rejects_bad_files_without_creating_anything(api, name, data, fragment):
+    before = len(api.get("/api/documents").json())
+    r = api.post("/api/documents/upload", files={"file": (name, data)})
+    assert r.status_code == 422 and fragment in r.json()["detail"]
+    assert len(api.get("/api/documents").json()) == before
+
+
+def test_document_upload_requires_a_file(api):
+    assert api.post("/api/documents/upload").status_code == 422
+
+
 @pytest.mark.parametrize("payload", [{"title": "", "content": "c"}, {"title": "t", "content": ""}, {"title": "t"}])
 def test_document_validation(api, payload):
     assert api.post("/api/documents", json=payload).status_code == 422
