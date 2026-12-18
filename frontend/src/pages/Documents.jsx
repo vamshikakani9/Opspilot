@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api.js";
+import { PageHeader } from "../components.jsx";
 import { useLoad, fmt } from "../hooks.js";
 
 export default function Documents() {
@@ -7,12 +8,16 @@ export default function Documents() {
   const [f, setF] = useState({ title: "", content: "" });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  // The agent reads every document, so warn when a new one contains text that looks like instructions to the AI.
+  const flagged = (doc) => setNotice(doc?.security_flags?.length
+    ? `⚠ "${doc.title}" was saved, but it ${doc.security_flags.join("; it ")}. Check the text: the AI reads every document.` : "");
 
   const add = async (e) => {
     e.preventDefault();
     setBusy(true);
     setErr("");
-    try { await api.createDocument(f); setF({ title: "", content: "" }); await reload(); } catch (x) { setErr(x.message); }
+    try { flagged(await api.createDocument(f)); setF({ title: "", content: "" }); await reload(); } catch (x) { setErr(x.message); }
     setBusy(false);
   };
   const [file, setFile] = useState(null);
@@ -24,7 +29,7 @@ export default function Documents() {
     setBusy(true);
     setErr("");
     try {
-      await api.uploadDocument(file, upTitle);
+      flagged(await api.uploadDocument(file, upTitle));
       setFile(null); setUpTitle(""); setFileKey((k) => k + 1);
       await reload();
     } catch (x) { setErr(x.message); }
@@ -37,8 +42,7 @@ export default function Documents() {
 
   return (
     <main>
-      <h2>Knowledge base</h2>
-      <p className="meta">The agent answers tickets only from these documents.</p>
+      <PageHeader title="Knowledge base" subtitle="The agent answers tickets only from these documents." />
       <form className="card" onSubmit={add}>
         <strong>Add document</strong>
         <input placeholder="Title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required maxLength={300} />
@@ -54,6 +58,7 @@ export default function Documents() {
                onChange={(e) => setUpTitle(e.target.value)} maxLength={300} />
         <div className="actions"><button className="ok" disabled={busy || !file}>{busy ? "Uploading…" : "Upload"}</button></div>
       </form>
+      {notice && <p className="warning" role="alert">{notice}</p>}
       {(err || error) && <p className="error">{err || error}</p>}
       {loading && !data && <p className="meta">Loading…</p>}
       {(data || []).map((d) => (

@@ -5,7 +5,7 @@ paths:
 
 # Frontend
 
-- React with Vite. Pages are in `src/pages/*` (Tickets, Documents, Outbox, Audit, Analytics, Usage); shared hooks are in `src/hooks.js` (`useLoad` with polling, `useStoredState`).
+- React with Vite. Pages are in `src/pages/*` (Tickets, Documents, Outbox, Audit, Analytics, Usage); shared hooks are in `src/hooks.js` (`useLoad` with polling, `useStoredState`, `ago`) and shared pieces in `src/components.jsx`. The layout is a sidebar shell (`App.jsx`) following `UI designs/`; do not add UI for things the backend cannot do yet (batch triage, caching figures, citations, eval accuracy): show nothing rather than an invented number. Colour never carries meaning alone: pills and statuses always show their text.
 - All backend calls go through `src/api.js`. Do not call `fetch` from components. `api.js` turns FastAPI validation errors into readable messages and sends file uploads as `FormData` without a JSON content type.
 - The dev server proxies `/api` to port 8000 (`vite.config.js`); the backend must be running.
 - Approve and reject need a non-empty reviewer name (kept in localStorage); it is the `actor` in the audit log. Keep the buttons disabled without one.

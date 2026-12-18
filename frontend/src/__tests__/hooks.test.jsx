@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fmt, useLoad, useStoredState } from "../hooks.js";
+import { ago, fmt, useLoad, useStoredState } from "../hooks.js";
 
 afterEach(() => vi.useRealTimers());
 
@@ -77,5 +77,28 @@ describe("fmt", () => {
   it("treats database timestamps as UTC", () => {
     expect(fmt("2026-01-02T03:04:05")).toBe(new Date("2026-01-02T03:04:05Z").toLocaleString());
     expect(fmt("2026-01-02T03:04:05Z")).toBe(new Date("2026-01-02T03:04:05Z").toLocaleString());
+  });
+});
+
+describe("ago", () => {
+  const now = Date.parse("2026-06-15T12:00:00Z");
+  const at = (ms) => new Date(now - ms).toISOString().replace("Z", "");   // the API sends UTC without a Z
+  it("describes recent times in the largest sensible unit", () => {
+    expect(ago(at(5_000), now)).toBe("just now");
+    expect(ago(at(5 * 60_000), now)).toBe("5 min ago");
+    expect(ago(at(59 * 60_000 + 59_000), now)).toBe("59 min ago");
+    expect(ago(at(60 * 60_000), now)).toBe("1 hr ago");
+    expect(ago(at(23 * 3600_000), now)).toBe("23 hr ago");
+    expect(ago(at(24 * 3600_000), now)).toBe("1 day ago");
+    expect(ago(at(3 * 24 * 3600_000), now)).toBe("3 days ago");
+  });
+  it("falls back to a date after a month, and copes with missing, odd or future input", () => {
+    expect(ago(at(40 * 24 * 3600_000), now)).toMatch(/\d/);
+    expect(ago(at(40 * 24 * 3600_000), now)).not.toMatch(/ago/);
+    expect(ago("", now)).toBe("");
+    expect(ago(null, now)).toBe("");
+    expect(ago("not a date", now)).toBe("");
+    expect(ago(at(-60_000), now)).toBe("just now");
+    expect(ago(new Date(now - 120_000).toISOString(), now)).toBe("2 min ago");   // already has a Z
   });
 });

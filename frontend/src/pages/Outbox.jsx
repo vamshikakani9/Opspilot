@@ -1,12 +1,12 @@
 import { api } from "../api.js";
+import { PageHeader } from "../components.jsx";
 import { useLoad, fmt } from "../hooks.js";
 
 export default function Outbox() {
   const { data, error, loading } = useLoad(() => api.outbox(), [], 10000);
   return (
     <main>
-      <h2>Outbox</h2>
-      <p className="meta">Approved replies. With the default <code>mock</code> transport nothing leaves this machine.</p>
+      <PageHeader title="Outbox" subtitle={<>Approved replies. With the default <code>mock</code> transport nothing leaves this machine.</>} />
       {error && <p className="error">{error}</p>}
       {loading && !data && <p className="meta">Loading…</p>}
       {data && data.length === 0 && <p className="meta">No messages sent yet. Approve a draft to see it here.</p>}

@@ -1,9 +1,17 @@
 import { useState } from "react";
 import { api } from "../api.js";
-import { useLoad, fmt } from "../hooks.js";
+import { Badge, LABELS, PageHeader, cap } from "../components.jsx";
+import { ago, fmt, useLoad } from "../hooks.js";
 
-const STATUSES = ["new", "triaged", "drafted", "resolved"];
 const EMPTY = { customer_email: "", subject: "", body: "" };
+const isHigh = (t) => t.priority === "high" || t.priority === "urgent";
+const FILTERS = [
+  ["all", "All", () => true],
+  ["high", "High priority", (t) => t.status !== "resolved" && isHigh(t)],
+  ["new", "Needs triage", (t) => t.status === "new"],
+  ["drafted", "Draft ready", (t) => t.status === "drafted"],
+  ["resolved", "Resolved", (t) => t.status === "resolved"],
+];
 
 function NewTicket({ onCreated, onCancel }) {
   const [f, setF] = useState(EMPTY);
@@ -38,44 +46,71 @@ function NewTicket({ onCreated, onCancel }) {
   );
 }
 
-function Inbox({ selected, onOpen, refreshKey }) {
-  const [status, setStatus] = useState("");
+function Stat({ label, value, tone = "" }) {
+  return <div className="stat"><div className="meta">{label}</div><strong className={tone}>{value}</strong></div>;
+}
+
+function Inbox({ onOpen }) {
+  const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
-  const { data, error, loading, reload } = useLoad(() => api.tickets({ status, q }), [status, q, refreshKey], 10000);
+  const { data, error, loading } = useLoad(() => api.tickets(), [], 10000);
+  const all = data || [];
+  const needle = q.trim().toLowerCase();
+  const test = FILTERS.find((f) => f[0] === filter)[2];
+  const shown = all.filter((t) => test(t) && (!needle
+    || `${t.subject} ${t.customer_email} ${t.body || ""}`.toLowerCase().includes(needle)));
   return (
-    <div>
-      <div className="filters">
-        <input placeholder="Search tickets" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">All statuses</option>
-          {STATUSES.map((s) => <option key={s}>{s}</option>)}
-        </select>
+    <main>
+      <PageHeader title="Tickets" subtitle="Triage with Claude, review the drafted reply, approve to send.">
+        <button className="ok" onClick={() => setCreating(!creating)}>{creating ? "Close form" : "+ New ticket"}</button>
+      </PageHeader>
+      {creating && <NewTicket onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); onOpen(id); }} />}
+      <div className="stats">
+        <Stat label="Open tickets" value={all.filter((t) => t.status !== "resolved").length} />
+        <Stat label="High priority" value={all.filter(FILTERS[1][2]).length} tone="warn" />
+        <Stat label="Needs triage" value={all.filter(FILTERS[2][2]).length} />
+        <Stat label="Drafts awaiting approval" value={all.filter(FILTERS[3][2]).length} tone="accent" />
       </div>
-      <button className="wide" onClick={() => setCreating(!creating)}>{creating ? "Close form" : "+ New ticket"}</button>
-      {creating && <NewTicket onCancel={() => setCreating(false)}
-        onCreated={(id) => { setCreating(false); reload(); onOpen(id); }} />}
+      <div className="toolbar">
+        <input className="search" placeholder="Search tickets" aria-label="Search tickets" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="chips" role="group" aria-label="Filter tickets">
+          {FILTERS.map(([key, label]) => (
+            <button key={key} className={`chip ${filter === key ? "on" : ""}`} aria-pressed={filter === key}
+              onClick={() => setFilter(key)}>{label}</button>
+          ))}
+        </div>
+      </div>
       {error && <p className="error">{error}</p>}
       {loading && !data && <p className="meta">Loading…</p>}
-      {data && data.length === 0 && <p className="meta">No tickets match.</p>}
-      <ul className="inbox">
-        {(data || []).map((t) => (
-          <li key={t.id} className={t.id === selected ? "active" : ""} onClick={() => onOpen(t.id)}>
-            <strong>{t.subject}</strong>
-            <div className="meta">{t.customer_email} · {fmt(t.created_at)}</div>
-            <div>
-              <span className={`pill ${t.status}`}>{t.status}</span>
-              {t.priority && <span className={`pill p-${t.priority}`}>{t.priority}</span>}
-              {t.category && <span className="pill">{t.category}</span>}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
+      {data && all.length === 0 && <p className="empty">No tickets yet. Create the first one with “+ New ticket”.</p>}
+      {data && all.length > 0 && shown.length === 0 && <p className="empty">No tickets match.</p>}
+      {shown.length > 0 && (
+        <div className="table-wrap">
+          <table className="tickets">
+            <thead><tr><th>ID</th><th>Subject</th><th>Category</th><th>Priority</th><th>Sentiment</th><th>Status</th><th>Created</th></tr></thead>
+            <tbody>
+              {shown.map((t) => (
+                <tr key={t.id} onClick={() => onOpen(t.id)}>
+                  <td className="meta">#{t.id}</td>
+                  <td><button className="link" onClick={() => onOpen(t.id)}>{t.subject}</button>
+                    <div className="meta">{t.customer_email}</div></td>
+                  <td>{cap(t.category) || "—"}</td>
+                  <td>{t.priority ? <Badge kind={`p-${t.priority}`}>{cap(t.priority)}</Badge> : "—"}</td>
+                  <td className={t.sentiment ? `s-${t.sentiment}` : ""}>{cap(t.sentiment) || "—"}</td>
+                  <td className={`st-${t.status}`}>{LABELS[t.status] || t.status}</td>
+                  <td className="meta" title={fmt(t.created_at)}>{ago(t.created_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </main>
   );
 }
 
-function TicketDetail({ id, reviewer, onChange }) {
+function TicketDetail({ id, reviewer, onBack }) {
   const { data: t, error: loadError, reload } = useLoad(() => api.ticket(id), [id], 10000);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -84,61 +119,91 @@ function TicketDetail({ id, reviewer, onChange }) {
   const run = async (label, fn) => {
     setBusy(label);
     setError("");
-    try { await fn(); await reload(); onChange(); } catch (e) { setError(e.message); }
+    try { await fn(); await reload(); } catch (e) { setError(e.message); }
     setBusy("");
   };
-  if (loadError) return <p className="error">{loadError}</p>;
-  if (!t) return <p className="meta">Loading…</p>;
+  const back = <button className="link back" onClick={onBack}>← All tickets</button>;
+  if (loadError) return <main>{back}<p className="error">{loadError}</p></main>;
+  if (!t) return <main>{back}<p className="meta">Loading…</p></main>;
   return (
-    <div>
-      <h2>{t.subject}</h2>
-      <p className="meta">{t.customer_email} · {fmt(t.created_at)}</p>
-      <p className="body">{t.body}</p>
-      <div className="actions">
-        <button disabled={!!busy} onClick={() => run("triage", () => api.triage(id))}>
-          {busy === "triage" ? "Triaging…" : "Triage"}
-        </button>
-        <button disabled={!!busy} onClick={() => run("draft", () => api.draft(id))}>
-          {busy === "draft" ? "Drafting…" : "Draft reply"}
-        </button>
+    <main>
+      {back}
+      <div className="detail-title">
+        <h2>#{t.id} · {t.subject}</h2>
+        {t.priority && <Badge kind={`p-${t.priority}`}>{cap(t.priority)}</Badge>}
+        {t.category && <Badge>{cap(t.category)}</Badge>}
       </div>
-      {error && <p className="error">{error}</p>}
-      <h3>Replies</h3>
-      {t.replies.length === 0 && <p className="meta">No drafts yet.</p>}
-      {t.replies.map((r) => (
-        <div key={r.id} className="card">
-          <span className={`pill ${r.status}`}>{r.status}</span>
-          {r.reviewer && <span className="meta"> by {r.reviewer}</span>}
-          {r.status === "pending" ? (
-            <>
-              <textarea rows={8} value={edit[r.id] ?? r.draft}
-                onChange={(e) => setEdit({ ...edit, [r.id]: e.target.value })} />
-              {!reviewer && <p className="meta">Enter your reviewer name (top right) to approve or reject.</p>}
-              <div className="actions">
-                <button className="ok" disabled={!!busy || !reviewer}
-                  onClick={() => run("approve", () => api.approve(r.id, reviewer, edit[r.id] ?? null))}>
-                  Approve &amp; send</button>
-                <button className="danger" disabled={!!busy || !reviewer}
-                  onClick={() => run("reject", () => api.reject(r.id, reviewer))}>Reject</button>
+      <p className="meta">{t.customer_email} · opened {ago(t.created_at)}</p>
+      <div className="detail-grid">
+        <div>
+          <div className="card">
+            <p className="meta"><strong>Customer message</strong></p>
+            <p className="body">{t.body}</p>
+          </div>
+          {t.security_flags?.length > 0 && (
+            <p className="warning" role="alert">
+              ⚠ This ticket may be trying to instruct the AI: it {t.security_flags.join("; it ")}. Read any draft carefully before approving.
+            </p>
+          )}
+          <div className="actions">
+            <button disabled={!!busy} onClick={() => run("triage", () => api.triage(id))}>
+              {busy === "triage" ? "Triaging…" : "Triage"}
+            </button>
+            <button disabled={!!busy} onClick={() => run("draft", () => api.draft(id))}>
+              {busy === "draft" ? "Drafting…" : "Draft reply"}
+            </button>
+          </div>
+          {error && <p className="error">{error}</p>}
+          <h3>Replies</h3>
+          {t.replies.length === 0 && <p className="empty">No drafts yet. “Draft reply” asks Claude to search the documents and write one for you to review.</p>}
+          {t.replies.map((r) => (
+            <div key={r.id} className={`card draft ${r.status}`}>
+              <div className="draft-head">
+                <strong>{r.status === "pending" ? "Draft reply by Claude · awaiting your approval" : "Reply"}</strong>
+                <span><span className={`pill ${r.status}`}>{r.status}</span>{r.reviewer && <span className="meta"> by {r.reviewer}</span>}</span>
               </div>
-            </>
-          ) : <pre>{r.draft}</pre>}
+              {r.status === "pending" ? (
+                <>
+                  <textarea rows={9} aria-label="Draft reply" value={edit[r.id] ?? r.draft}
+                    onChange={(e) => setEdit({ ...edit, [r.id]: e.target.value })} />
+                  {!reviewer && <p className="meta">Enter your reviewer name (bottom left) to approve or reject.</p>}
+                  <div className="actions">
+                    <button className="ok" disabled={!!busy || !reviewer}
+                      onClick={() => run("approve", () => api.approve(r.id, reviewer, edit[r.id] ?? null))}>
+                      Approve &amp; send</button>
+                    <button className="danger" disabled={!!busy || !reviewer}
+                      onClick={() => run("reject", () => api.reject(r.id, reviewer))}>Reject</button>
+                  </div>
+                </>
+              ) : <pre>{r.draft}</pre>}
+            </div>
+          ))}
         </div>
-      ))}
-    </div>
+        <aside>
+          <div className="card">
+            <strong>AI triage</strong>
+            {t.category || t.priority || t.sentiment ? (
+              <dl className="facts">
+                <div><dt>Category</dt><dd>{cap(t.category) || "—"}</dd></div>
+                <div><dt>Priority</dt><dd className={isHigh(t) ? "warn" : ""}>{cap(t.priority) || "—"}</dd></div>
+                <div><dt>Sentiment</dt><dd>{cap(t.sentiment) || "—"}</dd></div>
+                <div><dt>Status</dt><dd>{LABELS[t.status] || t.status}</dd></div>
+              </dl>
+            ) : <p className="meta">Not triaged yet. Press “Triage” to classify it.</p>}
+          </div>
+          <p className="guardrails">
+            Guardrails: customer email and card numbers are not sent to Claude · ticket text is treated as data, not
+            instructions · nothing is sent until a person approves.
+          </p>
+        </aside>
+      </div>
+    </main>
   );
 }
 
 export default function Tickets({ reviewer }) {
   const [sel, setSel] = useState(null);
-  const [tick, setTick] = useState(0);
-  return (
-    <main className="split">
-      <Inbox selected={sel} onOpen={setSel} refreshKey={tick} />
-      <section>
-        {sel ? <TicketDetail key={sel} id={sel} reviewer={reviewer} onChange={() => setTick((n) => n + 1)} />
-          : <p className="meta">Select a ticket, or create one.</p>}
-      </section>
-    </main>
-  );
+  return sel
+    ? <TicketDetail key={sel} id={sel} reviewer={reviewer} onBack={() => setSel(null)} />
+    : <Inbox onOpen={setSel} />;
 }

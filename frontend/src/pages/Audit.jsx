@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api.js";
+import { PageHeader } from "../components.jsx";
 import { useLoad, fmt } from "../hooks.js";
 
 export default function Audit() {
@@ -7,8 +8,7 @@ export default function Audit() {
   const { data, error, loading } = useLoad(() => api.audit({ action, limit: 200 }), [action], 10000);
   return (
     <main>
-      <h2>Audit log</h2>
-      <p className="meta">Every triage, draft, tool call, approval and document change. Refreshes every 10 seconds.</p>
+      <PageHeader title="Audit log" subtitle="Every triage, draft, tool call, approval and document change. Refreshes every 10 seconds." />
       <input placeholder="Filter by action (e.g. reply_, tool:, triage)" value={action} onChange={(e) => setAction(e.target.value)} />
       {error && <p className="error">{error}</p>}
       {loading && !data && <p className="meta">Loading…</p>}

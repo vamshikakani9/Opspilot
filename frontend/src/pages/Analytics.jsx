@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api.js";
+import { PageHeader } from "../components.jsx";
 
 export default function Analytics() {
   const [q, setQ] = useState("");
@@ -21,7 +22,7 @@ export default function Analytics() {
   };
   return (
     <main>
-      <h2>Ask about your support data</h2>
+      <PageHeader title="Analytics" subtitle="Ask about your support data in plain English. Claude queries the database through a read-only MCP server." />
       {log.map((m, i) => (
         <div key={i} className="card"><p className="q">{m.question}</p><p className={m.failed ? "a error" : "a"}>{m.answer}</p></div>
       ))}

@@ -41,3 +41,18 @@ export function useStoredState(key, initial) {
 }
 
 export const fmt = (iso) => (iso ? new Date(iso + (iso.endsWith("Z") ? "" : "Z")).toLocaleString() : "");
+
+/** "5 min ago" style age for an ISO timestamp from the API (UTC without a Z). Older than 30 days shows the date. */
+export function ago(iso, now = Date.now()) {
+  if (!iso) return "";
+  const t = new Date(iso + (iso.endsWith("Z") ? "" : "Z")).getTime();
+  if (Number.isNaN(t)) return "";
+  const s = Math.max(0, Math.floor((now - t) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} hr ago`;
+  const d = Math.floor(h / 24);
+  return d < 30 ? `${d} day${d === 1 ? "" : "s"} ago` : new Date(t).toLocaleDateString();
+}

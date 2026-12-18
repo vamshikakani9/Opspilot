@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api.js";
+import { PageHeader } from "../components.jsx";
 import { useLoad } from "../hooks.js";
 
 export default function Usage() {
@@ -14,10 +15,11 @@ export default function Usage() {
   ];
   return (
     <main>
-      <h2>API usage</h2>
-      <select value={days} onChange={(e) => setDays(+e.target.value)}>
-        {[1, 7, 30, 90].map((d) => <option key={d} value={d}>Last {d} days</option>)}
-      </select>
+      <PageHeader title="API usage" subtitle="Claude tokens, cost and latency, recorded for every call.">
+        <select value={days} onChange={(e) => setDays(+e.target.value)} aria-label="Period">
+          {[1, 7, 30, 90].map((d) => <option key={d} value={d}>Last {d} days</option>)}
+        </select>
+      </PageHeader>
       <div className="stats">
         {stats.map(([k, v]) => <div key={k} className="stat"><div className="meta">{k}</div><strong>{v}</strong></div>)}
       </div>

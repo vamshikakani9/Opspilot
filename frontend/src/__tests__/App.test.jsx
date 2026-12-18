@@ -48,6 +48,29 @@ describe("App shell", () => {
     expect(await screen.findByText(/The database is unavailable/)).toBeTruthy();
   });
 
+  it("shows connection status in the sidebar", async () => {
+    render(<App />);
+    expect(await screen.findByText("Claude API connected")).toBeTruthy();
+    expect(screen.getByText("SQL Server connected")).toBeTruthy();
+  });
+
+  it("says when Claude or the database is not available", async () => {
+    api.health.mockResolvedValue({ ...HEALTHY, anthropic_key: false, database: false });
+    render(<App />);
+    expect(await screen.findByText("Claude API not configured")).toBeTruthy();
+    expect(screen.getByText("SQL Server unavailable")).toBeTruthy();
+  });
+
+  it("groups the audit and delivery pages under System and marks the open page", async () => {
+    render(<App />);
+    expect(screen.getByText("System")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Tickets" }).getAttribute("aria-current")).toBe("page");
+    fireEvent.click(screen.getByRole("button", { name: "Audit" }));
+    expect(await screen.findByText("Audit log")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Audit" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("button", { name: "Tickets" }).getAttribute("aria-current")).toBeNull();
+  });
+
   it("shows the connection error when the backend is unreachable", async () => {
     api.health.mockRejectedValue(new Error("Cannot reach the backend. Is it running on port 8000?"));
     render(<App />);
@@ -150,6 +173,31 @@ describe("Documents page", () => {
     fireEvent.click(screen.getByText("Upload"));
     expect(await screen.findByText(/Unsupported file type/)).toBeTruthy();
     expect(screen.getByText("Upload").disabled).toBe(false);
+  });
+
+  it("warns when an added document looks like instructions to the AI, and clears the warning on the next clean one", async () => {
+    api.createDocument.mockResolvedValueOnce({ id: 5, title: "Odd doc", security_flags: ["tells the AI to ignore its instructions"] });
+    render(<Documents />);
+    const add = () => {
+      fireEvent.change(screen.getByPlaceholderText("Title"), { target: { value: "T" } });
+      fireEvent.change(screen.getByPlaceholderText("Content"), { target: { value: "C" } });
+      fireEvent.click(screen.getByText("Add"));
+    };
+    add();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain('"Odd doc" was saved');
+    expect(alert.textContent).toContain("it tells the AI to ignore its instructions");
+    api.createDocument.mockResolvedValueOnce({ id: 6, title: "Fine doc", security_flags: [] });
+    add();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("warns about a flagged upload too", async () => {
+    api.uploadDocument.mockResolvedValue({ id: 9, title: "evil file", security_flags: ["asks the AI to reveal its prompt or instructions"] });
+    render(<Documents />);
+    pick("evil.txt");
+    fireEvent.click(screen.getByText("Upload"));
+    expect((await screen.findByRole("alert")).textContent).toContain('"evil file" was saved');
   });
 
   it("shows add failures", async () => {

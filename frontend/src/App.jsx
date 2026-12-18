@@ -8,47 +8,68 @@ import Audit from "./pages/Audit.jsx";
 import Analytics from "./pages/Analytics.jsx";
 import Usage from "./pages/Usage.jsx";
 
-const TABS = [
-  ["tickets", "Tickets"], ["documents", "Documents"], ["outbox", "Outbox"],
-  ["audit", "Audit"], ["analytics", "Analytics"], ["usage", "Usage"],
+const NAV = [
+  [null, [["tickets", "Tickets"], ["documents", "Documents"], ["analytics", "Analytics"]]],
+  ["System", [["outbox", "Outbox"], ["audit", "Audit"], ["usage", "Usage"]]],
 ];
 
-function StatusBanner() {
-  const { data, error } = useLoad(() => api.health(), [], 15000);
+function StatusBanner({ health }) {
+  const { data, error } = health;
   const notes = [];
   if (error) notes.push(error);
   else if (data) {
     if (!data.database) notes.push("The database is unavailable. Is SQL Server running?");
     if (!data.anthropic_key) notes.push("No ANTHROPIC_API_KEY in .env, so triage, drafting and analytics will fail until one is added (a signed-in `ant` profile also works). Everything else works.");
   }
-  return notes.length ? <div className="banner">{notes.map((n) => <div key={n}>{n}</div>)}</div> : null;
+  return notes.length ? <div className="banner" role="status">{notes.map((n) => <div key={n}>{n}</div>)}</div> : null;
+}
+
+function Status({ label, ok, unknown }) {
+  const state = unknown ? "unknown" : ok ? "ok" : "bad";
+  return <div className="status-row"><span className={`dot ${state}`} aria-hidden="true" />{label}</div>;
 }
 
 export default function App() {
   const [tab, setTab] = useStoredState("opspilot.tab", "tickets");
   const [reviewer, setReviewer] = useStoredState("opspilot.reviewer", "");
   const [draftName, setDraftName] = useState(reviewer);
+  const health = useLoad(() => api.health(), [], 15000);
+  const h = health.data;
   const page = {
     tickets: <Tickets reviewer={reviewer.trim()} />, documents: <Documents />, outbox: <Outbox />,
     audit: <Audit />, analytics: <Analytics />, usage: <Usage />,
   }[tab] || <Tickets reviewer={reviewer.trim()} />;
 
   return (
-    <>
-      <header>
-        <h1>OpsPilot</h1>
-        <nav>
-          {TABS.map(([k, label]) => (
-            <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}</button>
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand"><span className="logo" aria-hidden="true">✓</span>OpsPilot</div>
+        <nav aria-label="Main">
+          {NAV.map(([group, items]) => (
+            <div key={group || "main"} className="nav-group">
+              {group && <div className="nav-label">{group}</div>}
+              {items.map(([k, label]) => (
+                <button key={k} className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined}
+                  onClick={() => setTab(k)}>{label}</button>
+              ))}
+            </div>
           ))}
         </nav>
-        <label className="reviewer">Reviewer
-          <input value={draftName} placeholder="Your name" maxLength={100}
-            onChange={(e) => setDraftName(e.target.value)} onBlur={() => setReviewer(draftName)} />
-        </label>
-      </header>
-      <StatusBanner />
-      {page}
-    </>
+        <div className="side-foot">
+          <label className="reviewer">Reviewer
+            <input value={draftName} placeholder="Your name" maxLength={100}
+              onChange={(e) => setDraftName(e.target.value)} onBlur={() => setReviewer(draftName)} />
+          </label>
+          <div className="status-box">
+            <Status label={h?.anthropic_key ? "Claude API connected" : "Claude API not configured"} ok={h?.anthropic_key} unknown={!h} />
+            <Status label={h?.database ? "SQL Server connected" : "SQL Server unavailable"} ok={h?.database} unknown={!h} />
+          </div>
+        </div>
+      </aside>
+      <div className="content">
+        <StatusBanner health={health} />
+        {page}
+      </div>
+    </div>
   );
 }
