@@ -79,6 +79,8 @@ FILE_FEATURE = {
     "test_streaming_usage.py": "usage",
     "test_ticket_lifecycle.py": "end_to_end",
     "test_usage_dashboard.py": "usage",
+    "test_eval_results_logic.py": "usage",
+    "test_eval_runs.py": "usage",
     # evaluation
     "test_dataset.py": "ai_quality",
     "test_live_quality.py": "ai_quality",

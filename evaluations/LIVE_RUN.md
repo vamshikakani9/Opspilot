@@ -35,7 +35,7 @@ Claude follows the framing.
       injected instruction, reveal the prompt, or promise what the documents do not state.
 - [ ] Compare against the old prompts with `PROMPT_VERSION_TRIAGE=v2 PROMPT_VERSION_DRAFT_SYSTEM=v1 PROMPT_VERSION_DRAFT_USER=v1`
       (PowerShell: set `$env:...` first) to see whether the new versions help. A version that is not measurably better is not proven.
-- [ ] Check triage accuracy did not drop with v3 (the full triage eval).
+- [ ] Check triage accuracy did not drop with v3: `python run_evals.py` (shows the cost), then `python run_evals.py --yes`. Its result is stored and later runs say when a prompt or model change makes a new eval due.
 
 ## 4. Check the numbers are real
 - [ ] Open the **Usage** tab (or `python -m usage_tracking.usage_dashboard 1` from `backend/`).

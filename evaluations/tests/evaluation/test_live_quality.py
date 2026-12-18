@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from app import agent, analytics, db
+from usage_tracking import eval_results
 
 DATA = json.loads((Path(__file__).parent / "dataset.json").read_text(encoding="utf-8"))
 PROPS = agent.TRIAGE_TOOL["input_schema"]["properties"]
@@ -37,6 +38,7 @@ def test_triage_accuracy(make_ticket):
             assert got["sentiment"] == c["sentiment"], c["id"]
     n = len(DATA["triage"])
     print(f"category accuracy {cat_hits}/{n}, priority accuracy {pri_hits}/{n}")
+    eval_results.record_triage(n, cat_hits, pri_hits)  # shown on the Usage dashboard; saved before the floor is asserted
     assert cat_hits / n >= ACCURACY_FLOOR
     assert pri_hits / n >= ACCURACY_FLOOR
 

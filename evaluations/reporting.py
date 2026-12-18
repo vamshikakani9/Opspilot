@@ -84,6 +84,8 @@ def render_markdown(meta: dict, backend: list[dict] | None, frontend: list[dict]
             f"| Live Claude evals | {'RAN (spent API money)' if meta.get('live') else 'not run (need a key; shown as skipped)'} |"]
     if meta.get("coverage") is not None:
         out.append(f"| Backend line coverage | {meta['coverage']:.0f}% |")
+    if meta.get("eval_note"):
+        out.append(f"| Triage eval | {esc(meta['eval_note'])} |")
     out.append("")
 
     suites = []

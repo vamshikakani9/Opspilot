@@ -19,6 +19,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import run_evals
+
 import reporting
 
 HERE = Path(__file__).resolve().parent
@@ -71,6 +73,16 @@ def run_frontend(tmp: Path) -> tuple[list[dict] | None, str]:
     return results, ""
 
 
+def eval_note() -> str:
+    """One line saying whether the live triage eval is due (prompt or model changed). Informational: it never changes
+    the PASS/FAIL status, because the eval needs a real key and costs money (run_evals.py runs it)."""
+    try:
+        s = run_evals.eval_results.eval_status()
+    except Exception as e:
+        return f"status unavailable ({type(e).__name__})"
+    return ("DUE: " if s["due"] else "up to date: ") + s["reason"] + (" Run `python run_evals.py --yes`." if s["due"] else "")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skip-frontend", action="store_true")
@@ -102,12 +114,14 @@ def main() -> int:
     meta = {"started": started, "duration": time.time() - t0, "commit": commit, "dirty": dirty,
             "python": platform.python_version(), "coverage": coverage, "live": args.live, "frontend_note": note}
     meta["status"] = reporting.overall_status(backend, frontend)
+    meta["eval_note"] = eval_note()
     path = reporting.record_run(REPORTS, meta, backend, frontend)
 
     b, f = reporting.counts(backend), (reporting.counts(frontend) if frontend is not None else None)
     print(f"\nBackend : {b['passed']} passed, {b['failed']} failed, {b['skipped']} skipped")
     print("Frontend: " + (f"{f['passed']} passed, {f['failed']} failed, {f['skipped']} skipped" if f else f"not run ({note})"))
     print(f"STATUS  : {meta['status']}")
+    print(f"Triage eval: {meta['eval_note']}")
     print(f"Report  : {path}")
     print(f"History : {REPORTS / 'HISTORY.md'}")
     return {"PASS": 0, "FAIL": 1, "PARTIAL": 2}[meta["status"]]
