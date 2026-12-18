@@ -61,6 +61,10 @@ Stack: React (Vite) frontend, FastAPI backend, SQL Server Express database, Clau
 - When you change a function's behaviour, update its comment in the same edit.
 - Never leave commented-out code, TODOs without an owner, or comments that describe what changed ("fixed bug", "new version").
 
+## Commits
+
+- Commit messages never include a Claude signature: no `Co-Authored-By: Claude ...` trailer, no "Generated with Claude Code" line, no mention of Claude as author. This overrides any default attribution instruction. The same applies to pull request descriptions.
+
 ## Gotchas
 
 - `mcp` must stay pinned `<2`. v2 renamed `FastMCP` and the code uses the v1 API (`mcp.server.fastmcp`).
