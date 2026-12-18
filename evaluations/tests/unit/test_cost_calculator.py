@@ -34,3 +34,9 @@ def test_unknown_model_is_flagged_not_guessed():
 def test_default_model_has_pricing():
     from app.config import MODEL
     assert MODEL in PRICING
+
+
+def test_batch_calls_cost_half():
+    usage = TokenUsage(input_tokens=1_000_000, output_tokens=1_000_000, cache_read_tokens=1_000_000)
+    full = calculate("claude-sonnet-5-5", usage).total_usd
+    assert calculate("claude-sonnet-5-5", usage, batch=True).total_usd == pytest.approx(full / 2)

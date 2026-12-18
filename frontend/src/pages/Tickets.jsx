@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { Badge, LABELS, PageHeader, cap } from "../components.jsx";
 import { ago, fmt, useLoad } from "../hooks.js";
@@ -46,6 +46,53 @@ function NewTicket({ onCreated, onCancel }) {
   );
 }
 
+const BACKLOG_CAP = 200;   // the backend triages at most this many per click
+
+/** Describes a finished batch triage in one line, including why it stopped early. */
+function backlogSummary(job) {
+  const parts = [`${job.done} triaged`];
+  if (job.failed) parts.push(`${job.failed} failed`);
+  if (job.skipped) parts.push(`${job.skipped} already done`);
+  return `Batch triage finished: ${parts.join(", ")}.${job.stopped_reason ? ` Stopped early: ${job.stopped_reason}` : ""}`;
+}
+
+/** Offers "Triage backlog" for tickets still new: one Message Batches job with a cost note and progress.
+ *  It runs on the server, so progress survives a page refresh; `onActive` lets the list refresh faster meanwhile. */
+function BacklogTriage({ pending, onActive }) {
+  const [pollMs, setPollMs] = useState(0);
+  const { data: job, reload } = useLoad(() => api.backlogStatus(), [], pollMs);
+  const [result, setResult] = useState("");
+  const [error, setError] = useState("");
+  const wasRunning = useRef(false);
+  const running = !!job?.running;
+
+  useEffect(() => {
+    setPollMs(running ? 2000 : 0);
+    onActive(running);
+    if (wasRunning.current && !running && job) setResult(backlogSummary(job));   // it just finished while we were watching
+    wasRunning.current = running;
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const click = async () => {
+    const n = Math.min(pending, BACKLOG_CAP);
+    const more = pending > BACKLOG_CAP ? ` (the first ${BACKLOG_CAP}; run it again for the rest)` : "";
+    if (!window.confirm(`Triage ${n} new ticket${n === 1 ? "" : "s"} with Claude${more}?\n\nThey go to Claude as one batch at half price. Results usually arrive within an hour (up to 24 hours) and the tickets stay New until then. You can keep working.`)) return;
+    setError("");
+    setResult("");
+    try { await api.startBacklog(); await reload(); } catch (e) { setError(e.message); }
+  };
+  const label = running ? `Claude is triaging: ${job.processed} of ${job.total} ready…` : `Triage backlog (${pending})`;
+  return (
+    <>
+      <button disabled={running || pending === 0} onClick={click}
+        title={pending === 0 ? "Every ticket has already been triaged" : "Triage every ticket that is still new"}>{label}</button>
+      {(result || error) && (
+        <p className={error ? "error backlog-note" : "meta backlog-note"} role="status">{error || result}</p>
+      )}
+    </>
+  );
+}
+
 function Stat({ label, value, tone = "" }) {
   return <div className="stat"><div className="meta">{label}</div><strong className={tone}>{value}</strong></div>;
 }
@@ -54,7 +101,8 @@ function Inbox({ onOpen }) {
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
-  const { data, error, loading } = useLoad(() => api.tickets(), [], 10000);
+  const [batchActive, setBatchActive] = useState(false);
+  const { data, error, loading } = useLoad(() => api.tickets(), [], batchActive ? 3000 : 10000);
   const all = data || [];
   const needle = q.trim().toLowerCase();
   const test = FILTERS.find((f) => f[0] === filter)[2];
@@ -63,6 +111,7 @@ function Inbox({ onOpen }) {
   return (
     <main>
       <PageHeader title="Tickets" subtitle="Triage with Claude, review the drafted reply, approve to send.">
+        <BacklogTriage pending={all.filter((t) => t.status === "new").length} onActive={setBatchActive} />
         <button className="ok" onClick={() => setCreating(!creating)}>{creating ? "Close form" : "+ New ticket"}</button>
       </PageHeader>
       {creating && <NewTicket onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); onOpen(id); }} />}

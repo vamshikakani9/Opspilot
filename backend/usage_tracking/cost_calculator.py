@@ -16,6 +16,7 @@ PRICING = {
     "claude-haiku-4-5": (1.00, 5.00, 0.10),
 }
 CACHE_WRITE_MULTIPLIER = 1.25
+BATCH_MULTIPLIER = 0.5  # Message Batches API: half price on every token
 # Haiku 5.5 prices above apply to prompts up to 100K tokens; longer prompts cost more.
 HAIKU_55_LONG = (0.50, 2.50, 0.05)
 HAIKU_55_THRESHOLD = 100_000
@@ -29,12 +30,13 @@ def _rates(model: str, usage: TokenUsage):
     return PRICING.get(model)
 
 
-def calculate(model: str, usage: TokenUsage) -> CostBreakdown:
+def calculate(model: str, usage: TokenUsage, batch: bool = False) -> CostBreakdown:
+    """Prices a call from its token usage; batch=True applies the Message Batches discount."""
     rates = _rates(model, usage)
     if rates is None:
         return CostBreakdown(pricing_known=False)
     inp, out, cache_read = rates
-    m = 1_000_000
+    m = 1_000_000 / (BATCH_MULTIPLIER if batch else 1)
     return CostBreakdown(
         input_usd=usage.input_tokens * inp / m,
         output_usd=usage.output_tokens * out / m,

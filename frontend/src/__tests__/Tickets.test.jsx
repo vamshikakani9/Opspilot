@@ -5,7 +5,7 @@ import Tickets from "../pages/Tickets.jsx";
 
 vi.mock("../api.js", () => ({
   api: {
-    health: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
+    health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
     draft: vi.fn(), approve: vi.fn(), reject: vi.fn(),
   },
 }));
@@ -14,6 +14,8 @@ const T1 = { id: 1, subject: "Refund please", customer_email: "ann@x.com", creat
 const T2 = { id: 2, subject: "Login broken", customer_email: "bob@x.com", created_at: "2026-01-02T00:00:00", status: "triaged", priority: "high", category: "account", sentiment: "negative", body: "cannot sign in" };
 const T3 = { id: 3, subject: "Invoice question", customer_email: "cy@x.com", created_at: "2026-01-03T00:00:00", status: "drafted", priority: "low", category: "billing", sentiment: "positive", body: "what is INV-9" };
 const T4 = { id: 4, subject: "Old thing", customer_email: "di@x.com", created_at: "2026-01-04T00:00:00", status: "resolved", priority: "urgent", category: "other", sentiment: "neutral", body: "done" };
+const IDLE = { running: false, total: 0, processed: 0, done: 0, failed: 0, skipped: 0, stopped_reason: null, errors: [], started_at: null, finished_at: null };
+const job = (over) => ({ ...IDLE, total: 5, started_at: "2026-01-01T00:00:00", ...over });
 const detail = (replies = []) => ({ ...T1, body: "I want my money back", replies });
 const PENDING = { id: 5, status: "pending", draft: "Hello Ann", reviewer: null };
 
@@ -21,6 +23,7 @@ beforeEach(() => {
   api.tickets.mockResolvedValue([T1, T2]);
   api.ticket.mockResolvedValue(detail([PENDING]));
   api.steps.mockResolvedValue([]);
+  api.backlogStatus.mockResolvedValue(IDLE);
   api.health.mockResolvedValue({ database: true, anthropic_key: true, auto_triage: true });
 });
 
@@ -83,6 +86,104 @@ describe("Tickets page", () => {
     fireEvent.change(screen.getByPlaceholderText("Search tickets"), { target: { value: "sign in" } });
     expect(screen.getByText("Login broken")).toBeTruthy();
     expect(screen.queryByText("Refund please")).toBeNull();
+  });
+
+  describe("batch triage", () => {
+    const confirmWith = (answer) => vi.spyOn(window, "confirm").mockReturnValue(answer);
+    const T = (id, status) => ({ ...T1, id, status, subject: `Ticket ${id}` });
+
+    it("counts the tickets still new and is disabled when there are none", async () => {
+      api.tickets.mockResolvedValue([T(1, "new"), T(2, "new"), T(3, "triaged")]);
+      const { unmount } = render(<Tickets reviewer="" />);
+      expect(await screen.findByText("Triage backlog (2)")).toBeTruthy();
+      unmount();
+      api.tickets.mockResolvedValue([T(3, "triaged")]);
+      render(<Tickets reviewer="" />);
+      const button = await screen.findByText("Triage backlog (0)");
+      expect(button.disabled).toBe(true);
+    });
+
+    it("asks for confirmation with the number of tickets and the cost warning, and does nothing if declined", async () => {
+      const ask = confirmWith(false);
+      api.tickets.mockResolvedValue([T(1, "new"), T(2, "new")]);
+      render(<Tickets reviewer="" />);
+      fireEvent.click(await screen.findByText("Triage backlog (2)"));
+      expect(ask.mock.calls[0][0]).toMatch(/Triage 2 new tickets with Claude\?/);
+      expect(ask.mock.calls[0][0]).toMatch(/one batch at half price/);
+      expect(api.startBacklog).not.toHaveBeenCalled();
+    });
+
+    it("says the first 200 when there are more, and uses the singular for one ticket", async () => {
+      const ask = confirmWith(false);
+      api.tickets.mockResolvedValue(Array.from({ length: 250 }, (_, i) => T(i + 1, "new")));
+      const { unmount } = render(<Tickets reviewer="" />);
+      fireEvent.click(await screen.findByText("Triage backlog (250)"));
+      expect(ask.mock.calls[0][0]).toMatch(/Triage 200 new tickets with Claude \(the first 200; run it again for the rest\)\?/);
+      unmount();
+      api.tickets.mockResolvedValue([T(1, "new")]);
+      render(<Tickets reviewer="" />);
+      fireEvent.click(await screen.findByText("Triage backlog (1)"));
+      expect(ask.mock.calls[1][0]).toMatch(/Triage 1 new ticket with Claude\?/);
+    });
+
+    it("starts the job when confirmed and shows live progress, then the result", async () => {
+      confirmWith(true);
+      api.tickets.mockResolvedValue([T(1, "new"), T(2, "new")]);
+      api.startBacklog.mockImplementation(async () => {
+        api.backlogStatus.mockResolvedValue(job({ running: true, total: 2, processed: 1 }));
+        return job({ running: true, total: 2 });
+      });
+      render(<Tickets reviewer="" />);
+      fireEvent.click(await screen.findByText("Triage backlog (2)"));
+      const busy = await screen.findByText("Claude is triaging: 1 of 2 ready…");
+      expect(busy.disabled).toBe(true);
+      api.backlogStatus.mockResolvedValue(job({ total: 2, done: 2, finished_at: "2026-01-01T00:01:00" }));
+      expect(await screen.findByText("Batch triage finished: 2 triaged.", {}, { timeout: 5000 })).toBeTruthy();
+    }, 10000);
+
+    it("reports failures and why the job stopped early", async () => {
+      confirmWith(true);
+      api.tickets.mockResolvedValue([T(1, "new")]);
+      api.startBacklog.mockImplementation(async () => {
+        api.backlogStatus.mockResolvedValue(job({ running: true, total: 5 }));
+        return job({ running: true });
+      });
+      render(<Tickets reviewer="" />);
+      fireEvent.click(await screen.findByText("Triage backlog (1)"));
+      await screen.findByText("Claude is triaging: 0 of 5 ready…");
+      api.backlogStatus.mockResolvedValue(job({ done: 1, failed: 1, skipped: 1, stopped_reason: "Claude is not configured.", finished_at: "x" }));
+      expect(await screen.findByText(/1 triaged, 1 failed, 1 already done\. Stopped early: Claude is not configured\./, {}, { timeout: 5000 })).toBeTruthy();
+    }, 10000);
+
+    it("shows the reason when the job cannot be started, for example one is already running", async () => {
+      confirmWith(true);
+      api.tickets.mockResolvedValue([T(1, "new")]);
+      api.startBacklog.mockRejectedValue(new Error("A batch triage is already running."));
+      render(<Tickets reviewer="" />);
+      fireEvent.click(await screen.findByText("Triage backlog (1)"));
+      expect(await screen.findByText("A batch triage is already running.")).toBeTruthy();
+    });
+
+    it("picks up a job that is already running when the page loads, without announcing an old result", async () => {
+      api.tickets.mockResolvedValue([T(1, "new")]);
+      api.backlogStatus.mockResolvedValue(job({ running: true, total: 3, processed: 1 }));
+      const { unmount } = render(<Tickets reviewer="" />);
+      expect(await screen.findByText("Claude is triaging: 1 of 3 ready…")).toBeTruthy();
+      unmount();
+      api.backlogStatus.mockResolvedValue(job({ done: 3, finished_at: "x" }));   // finished long ago
+      render(<Tickets reviewer="" />);
+      await screen.findByText("Triage backlog (1)");
+      expect(screen.queryByText(/Batch triage finished/)).toBeNull();
+    });
+
+    it("refreshes the ticket list more often while a job runs", async () => {
+      api.tickets.mockResolvedValue([T(1, "new")]);
+      api.backlogStatus.mockResolvedValue(job({ running: true, total: 3 }));
+      render(<Tickets reviewer="" />);
+      await screen.findByText("Claude is triaging: 0 of 3 ready…");
+      const before = api.tickets.mock.calls.length;
+      await waitFor(() => expect(api.tickets.mock.calls.length).toBeGreaterThan(before), { timeout: 5000 });
+    }, 10000);
   });
 
   it("shows an empty state and server errors", async () => {

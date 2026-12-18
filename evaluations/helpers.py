@@ -107,3 +107,41 @@ class FakeClient:
         if not self.scripted:
             raise AssertionError("FakeClient ran out of scripted responses")
         return self.scripted.pop(0)
+
+
+class FakeBatchClient:
+    """Scripted Message Batches client: batches.create/retrieve/results, as the Anthropic SDK exposes them.
+
+    `outcomes` maps a custom id to a ready result: a message (success), or a string result type
+    ("errored", "expired", "canceled"). Ids not listed succeed with `default`. `polls` is how many
+    retrieve calls report 'in_progress' before the batch ends."""
+
+    def __init__(self, default=None, outcomes=None, polls=0, create_error=None, retrieve_error=None):
+        self.default, self.outcomes, self.polls = default, outcomes or {}, polls
+        self.create_error, self.retrieve_error = create_error, retrieve_error
+        self.created, self.retrievals = [], 0
+        self.messages = self
+        self.batches = self
+
+    def create(self, requests):
+        if self.create_error:
+            raise self.create_error
+        self.created.append(requests)
+        return NS(id="msgbatch_fake", processing_status="in_progress")
+
+    def retrieve(self, batch_id):
+        self.retrievals += 1
+        if self.retrieve_error:
+            raise self.retrieve_error
+        n = len(self.created[-1]) if self.created else 0
+        if self.retrievals <= self.polls:
+            return NS(id=batch_id, processing_status="in_progress",
+                      request_counts=NS(succeeded=1, errored=0, canceled=0, expired=0, processing=n - 1))
+        return NS(id=batch_id, processing_status="ended",
+                  request_counts=NS(succeeded=n, errored=0, canceled=0, expired=0, processing=0))
+
+    def results(self, batch_id):
+        for req in self.created[-1]:
+            out = self.outcomes.get(req["custom_id"], self.default)
+            result = NS(type="succeeded", message=out) if not isinstance(out, str) else NS(type=out)
+            yield NS(custom_id=req["custom_id"], result=result)

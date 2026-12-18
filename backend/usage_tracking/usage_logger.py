@@ -42,6 +42,15 @@ def _finish(feature, model, response, started, error=None) -> None:
     ))
 
 
+def record_batch_result(feature: str, model: str, message=None, error: str | None = None) -> None:
+    """Records one finished Message Batches request at the batch (half) price; latency is unknown, so 0.
+    A request that errored or expired is stored as an error row with no tokens."""
+    tokens = token_counter.from_response(message) if message is not None else TokenUsage()
+    cost = cost_calculator.calculate(model, tokens, batch=True) if message is not None else CostBreakdown()
+    record(UsageRecord(feature=feature, model=model, tokens=tokens, cost=cost, latency_ms=0,
+                       status="error" if error else "ok", error=error, request_id=getattr(message, "id", None)))
+
+
 def tracked_create(client, feature: str, **kwargs):
     """client.messages.create(**kwargs), recorded. Re-raises API errors after logging them."""
     started = time.perf_counter()

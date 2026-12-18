@@ -7,7 +7,7 @@ import Documents from "../pages/Documents.jsx";
 
 vi.mock("../api.js", () => ({
   api: {
-    health: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), createDocument: vi.fn(),
+    health: vi.fn(), backlogStatus: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), createDocument: vi.fn(),
     deleteDocument: vi.fn(), uploadDocument: vi.fn(), outbox: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
   },
 }));
@@ -23,6 +23,7 @@ const USAGE = {
 beforeEach(() => {
   api.health.mockResolvedValue(HEALTHY);
   api.tickets.mockResolvedValue([]);
+  api.backlogStatus.mockResolvedValue({ running: false, total: 0, processed: 0, done: 0, failed: 0, skipped: 0, stopped_reason: null, errors: [] });
   api.documents.mockResolvedValue([]);
   api.outbox.mockResolvedValue([]);
   api.audit.mockResolvedValue([]);

@@ -15,7 +15,7 @@ are the SDK's job (timeout and retry count come from config), so there is no ret
 import anthropic
 
 from app.config import ANTHROPIC_API_KEY, CLAUDE_MAX_RETRIES, CLAUDE_TIMEOUT_S
-from usage_tracking import atracked_create, tracked_create
+from usage_tracking import atracked_create, record_batch_result, tracked_create
 
 from . import models
 from .errors import check_response
@@ -41,3 +41,37 @@ async def acreate(task: str, **request):
     resp = await atracked_create(aclient, task, **models.request_kwargs(task), **request)
     check_response(resp)
     return resp
+
+
+def submit_batch(task: str, requests: dict[str, dict]):
+    """Sends many Messages requests as one Message Batches job (half price, results usually within an hour).
+    `requests` maps a custom id to that request's messages/system/tools; the task's settings are applied to each."""
+    items = [{"custom_id": cid, "params": {**models.request_kwargs(task), **req}} for cid, req in requests.items()]
+    return client.messages.batches.create(requests=items)
+
+
+def batch_status(batch_id: str):
+    """Fetches a batch's processing status and request counts."""
+    return client.messages.batches.retrieve(batch_id)
+
+
+def batch_results(batch_id: str, task: str):
+    """Yields (custom_id, message, error) for each request of an ended batch and logs its usage at the batch price.
+    Exactly one of message / error is set; check_response problems (refusal, cut off) are returned as the error."""
+    model = models.settings(task).model
+    for item in client.messages.batches.results(batch_id):
+        result = item.result
+        if result.type == "succeeded":
+            try:
+                check_response(result.message)
+                error = None
+            except Exception as e:  # noqa: BLE001
+                error = getattr(e, "detail", str(e))
+            record_batch_result(task, model, result.message, error)
+            yield item.custom_id, (None if error else result.message), error
+        else:
+            reason = {"errored": "Claude returned an error for this request.",
+                      "canceled": "The batch was canceled before this request ran.",
+                      "expired": "The batch expired before this request ran."}.get(result.type, f"Request {result.type}.")
+            record_batch_result(task, model, None, reason)
+            yield item.custom_id, None, reason

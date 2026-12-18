@@ -1,5 +1,6 @@
 import logging
 import os
+from contextlib import asynccontextmanager
 
 import anthropic
 import pyodbc
@@ -12,11 +13,20 @@ from llm.errors import AIError, translate
 from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
-from . import agent, analytics, db, extract, outbox
+from . import agent, analytics, batch, db, extract, outbox
 from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
 
 log = logging.getLogger("opspilot")
-app = FastAPI(title="OpsPilot")
+
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    """Restarts the wait for any batch triage that was still running when the server stopped."""
+    batch.resume()
+    yield
+
+
+app = FastAPI(title="OpsPilot", lifespan=_lifespan)
 
 
 # ---- error handling: every Claude / database failure becomes a clear JSON error, never a bare 500 ----
@@ -149,6 +159,25 @@ def ticket_steps(tid: int):
     return db.query(
         "SELECT id, actor, action, detail, outcome, created_at FROM audit_log "
         "WHERE ticket_id=? AND action<>'draft_reply' ORDER BY id", (tid,))
+
+
+@app.get("/api/triage/backlog")
+def backlog_status():
+    """Reports the progress of the current or last batch triage."""
+    return batch.status()
+
+
+@app.post("/api/triage/backlog", status_code=202)
+def start_backlog(background: BackgroundTasks):
+    """Submits every ticket still new (up to the per-run cap) as one Message Batches job and waits for it in the background.
+    Billed at half price; results usually arrive within an hour. Only one job at a time."""
+    try:
+        state, job = batch.start()
+    except batch.Busy as e:
+        raise HTTPException(409, str(e)) from e
+    if job:
+        background.add_task(batch.run, job)
+    return state
 
 
 @app.post("/api/tickets/{tid}/triage")

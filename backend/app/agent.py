@@ -63,12 +63,24 @@ def _ticket_for_claude(ticket_id: int) -> str:
     return untrusted.wrap_ticket(redaction.redact_pii(t["subject"]), redaction.redact_pii(t["body"]))
 
 
-def triage(ticket_id: int) -> dict:
+def triage_request(ticket_id: int) -> tuple[dict, str]:
+    """Builds the triage request (tools and messages) for a ticket and returns it with the prompt version.
+    No forced tool_choice (a 400 on Sonnet 5.5 / Opus 5.5): the prompt names the tool and `strict` keeps arguments valid."""
     prompt, pv = render("triage", ticket=_ticket_for_claude(ticket_id))
-    # No forced tool_choice (a 400 on Sonnet 5.5 / Opus 5.5): the v2 prompt names the tool and `strict` keeps the
-    # arguments schema-valid. Model, max_tokens and effort come from llm.models.TASKS["triage"].
-    resp = claude.create("triage", tools=[TRIAGE_TOOL], messages=[{"role": "user", "content": prompt}])
-    result = next((b.input for b in resp.content if b.type == "tool_use" and b.name == "record_triage"), None)
+    return {"tools": [TRIAGE_TOOL], "messages": [{"role": "user", "content": prompt}]}, pv
+
+
+def triage(ticket_id: int) -> dict:
+    """Triages one ticket with a live Claude call and stores the result.
+    Model, max_tokens and effort come from llm.models.TASKS["triage"]."""
+    request, pv = triage_request(ticket_id)
+    return apply_triage(ticket_id, claude.create("triage", **request).content, pv)
+
+
+def apply_triage(ticket_id: int, content: list, pv: str) -> dict:
+    """Validates Claude's record_triage answer and stores it on the ticket; raises AIError if it is not valid.
+    Shared by the live call and by batch results, so both go through the same checks."""
+    result = next((b.input for b in content if b.type == "tool_use" and b.name == "record_triage"), None)
     props = TRIAGE_TOOL["input_schema"]["properties"]
     if not result or any(result.get(k) not in props[k]["enum"] for k in ("category", "priority", "sentiment")):
         raise AIError("Claude did not return a valid classification. Try again.", 502)

@@ -132,3 +132,5 @@ code { background: #eceff4; padding: 1px 5px; border-radius: 4px; }
 .sql-toggle { font-size: 13px; padding: 5px 12px; }
 .code { background: #14171f; color: #e6e9f0; border-radius: 10px; padding: 12px 14px; margin: 10px 0 0; overflow-x: auto;
   font-family: ui-monospace, Consolas, monospace; font-size: 13px; white-space: pre-wrap; }
+.backlog-note { flex-basis: 100%; margin: 0; text-align: right; }
+.page-actions { flex-wrap: wrap; justify-content: flex-end; align-items: center; }
