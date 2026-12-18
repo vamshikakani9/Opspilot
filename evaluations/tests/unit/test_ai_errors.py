@@ -4,7 +4,7 @@ import anthropic
 import httpx
 import pytest
 
-from app.ai_errors import AIError, check_response, translate
+from llm.errors import AIError, check_response, translate
 
 REQ = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
 

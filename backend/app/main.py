@@ -8,10 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from llm.errors import AIError, translate
 from usage_tracking.usage_dashboard import router as usage_router
 
 from . import agent, analytics, db, extract, outbox
-from .ai_errors import AIError, translate
 from .config import HAS_API_KEY, MODEL
 
 log = logging.getLogger("opspilot")

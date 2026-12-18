@@ -3,6 +3,10 @@
 Two sources of trouble are handled:
 - exceptions raised by the SDK (auth, rate limits, overload, timeouts, connection problems)
 - "successful" responses that are unusable: refusals and output cut off by max_tokens
+
+Classification only: there is deliberately no retry or fallback here. The SDK already retries 429/5xx/timeouts
+with backoff (CLAUDE_MAX_RETRIES), and refusal fallbacks are not enabled. An error that reaches this module
+is final, so it is mapped to a message and HTTP status the user can act on.
 """
 import anthropic
 

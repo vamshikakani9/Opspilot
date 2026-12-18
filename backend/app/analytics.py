@@ -2,19 +2,15 @@
 import sys
 from contextlib import AsyncExitStack
 
-import anthropic
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from hooks import HookBlocked, run_post, run_pre
-from usage_tracking import atracked_create
+from llm import client as claude
+from llm.errors import AIError
 
-from .ai_errors import AIError, check_response
-from .config import ANTHROPIC_API_KEY, CLAUDE_MAX_RETRIES, CLAUDE_TIMEOUT_S, MCP_SERVER_PATH, MODEL
+from .config import MCP_SERVER_PATH
 from .prompts import render
-
-aclient = anthropic.AsyncAnthropic(api_key=ANTHROPIC_API_KEY or None, timeout=CLAUDE_TIMEOUT_S,
-                                   max_retries=CLAUDE_MAX_RETRIES)
 
 
 async def ask(question: str, max_turns: int = 8) -> str:
@@ -42,9 +38,7 @@ async def _ask(question: str, max_turns: int) -> str:
         messages = [{"role": "user", "content": question}]
         system, _ = render("analytics_system")
         for _ in range(max_turns):
-            resp = await atracked_create(aclient, "analytics", model=MODEL, max_tokens=4000, system=system,
-                                         tools=tools, messages=messages)
-            check_response(resp)
+            resp = await claude.acreate("analytics", system=system, tools=tools, messages=messages)
             messages.append({"role": "assistant", "content": resp.content})
             calls = [b for b in resp.content if b.type == "tool_use"]
             if not calls:

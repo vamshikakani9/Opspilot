@@ -5,18 +5,12 @@ stores a row with status='pending'; a human must approve it via the API.
 """
 import json
 
-import anthropic
-
 from hooks import run_tool
-from usage_tracking import tracked_create
+from llm import client as claude
+from llm.errors import AIError
 
 from . import db, search
-from .ai_errors import AIError, check_response
-from .config import ANTHROPIC_API_KEY, CLAUDE_MAX_RETRIES, CLAUDE_TIMEOUT_S, MODEL
 from .prompts import render
-
-client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY or None, timeout=CLAUDE_TIMEOUT_S,
-                             max_retries=CLAUDE_MAX_RETRIES)
 
 TRIAGE_TOOL = {
     "name": "record_triage",
@@ -58,14 +52,9 @@ AGENT_TOOLS = [
 def triage(ticket_id: int) -> dict:
     t = db.query("SELECT subject, body FROM tickets WHERE id=?", (ticket_id,))[0]
     prompt, pv = render("triage", subject=t["subject"], body=t["body"])
-    # No forced tool_choice: Claude Sonnet 5.5 / Opus 5.5 return a 400 for it. The v2 prompt names the
-    # tool and `strict` keeps the arguments schema-valid. max_tokens leaves room for adaptive thinking.
-    resp = tracked_create(
-        client, "triage", model=MODEL, max_tokens=2000, tools=[TRIAGE_TOOL],
-        output_config={"effort": "low"},
-        messages=[{"role": "user", "content": prompt}],
-    )
-    check_response(resp)
+    # No forced tool_choice (a 400 on Sonnet 5.5 / Opus 5.5): the v2 prompt names the tool and `strict` keeps the
+    # arguments schema-valid. Model, max_tokens and effort come from llm.models.TASKS["triage"].
+    resp = claude.create("triage", tools=[TRIAGE_TOOL], messages=[{"role": "user", "content": prompt}])
     result = next((b.input for b in resp.content if b.type == "tool_use" and b.name == "record_triage"), None)
     props = TRIAGE_TOOL["input_schema"]["properties"]
     if not result or any(result.get(k) not in props[k]["enum"] for k in props):
@@ -99,9 +88,7 @@ def draft(ticket_id: int, max_turns: int = 6) -> int:
     system, sv = render("draft_system")
     messages = [{"role": "user", "content": user_prompt}]
     for _ in range(max_turns):
-        resp = tracked_create(client, "draft", model=MODEL, max_tokens=4000, system=system,
-                              tools=AGENT_TOOLS, messages=messages)
-        check_response(resp)
+        resp = claude.create("draft", system=system, tools=AGENT_TOOLS, messages=messages)
         messages.append({"role": "assistant", "content": resp.content})
         calls = [b for b in resp.content if b.type == "tool_use"]
         if not calls:

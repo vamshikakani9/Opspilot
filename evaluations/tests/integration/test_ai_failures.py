@@ -4,8 +4,9 @@ import httpx
 import pyodbc
 import pytest
 
-from app import agent, analytics, db
+from app import agent, db
 from helpers import AsyncRaisingClient, FakeClient, RaisingClient, message, text, tool_use
+from llm import client as llm_client
 
 REQ = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
 
@@ -31,7 +32,7 @@ def _status(tid):
 ])
 def test_claude_failures_return_clear_errors(api, make_ticket, monkeypatch, endpoint, exc, status, fragment):
     tid = make_ticket()
-    monkeypatch.setattr(agent, "client", RaisingClient(exc))
+    monkeypatch.setattr(llm_client, "client", RaisingClient(exc))
     r = api.post(f"/api/tickets/{tid}/{endpoint}")
     assert r.status_code == status and fragment in r.json()["detail"]
     assert _status(tid)["status"] == "new"            # nothing half-applied
@@ -39,7 +40,7 @@ def test_claude_failures_return_clear_errors(api, make_ticket, monkeypatch, endp
 
 def test_failed_calls_are_logged_as_usage_errors(api, make_ticket, monkeypatch):
     tid = make_ticket()
-    monkeypatch.setattr(agent, "client", RaisingClient(sdk_error(anthropic.RateLimitError, 429)))
+    monkeypatch.setattr(llm_client, "client", RaisingClient(sdk_error(anthropic.RateLimitError, 429)))
     api.post(f"/api/tickets/{tid}/triage")
     row = db.query("SELECT TOP 1 * FROM api_usage ORDER BY id DESC")[0]
     assert row["status"] == "error" and row["feature"] == "triage"
@@ -47,7 +48,7 @@ def test_failed_calls_are_logged_as_usage_errors(api, make_ticket, monkeypatch):
 
 def test_refusal_is_a_422_and_changes_nothing(api, make_ticket, monkeypatch):
     tid = make_ticket()
-    monkeypatch.setattr(agent, "client", FakeClient(message(text("no"), stop_reason="refusal")))
+    monkeypatch.setattr(llm_client, "client", FakeClient(message(text("no"), stop_reason="refusal")))
     r = api.post(f"/api/tickets/{tid}/triage")
     assert r.status_code == 422 and "declined" in r.json()["detail"]
     assert _status(tid)["status"] == "new"
@@ -55,7 +56,7 @@ def test_refusal_is_a_422_and_changes_nothing(api, make_ticket, monkeypatch):
 
 def test_truncated_draft_saves_nothing(api, make_ticket, monkeypatch):
     tid = make_ticket()
-    monkeypatch.setattr(agent, "client", FakeClient(message(tool_use("draft_reply", {"draft": "half a thou"}),
+    monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("draft_reply", {"draft": "half a thou"}),
                                                             stop_reason="max_tokens")))
     r = api.post(f"/api/tickets/{tid}/draft")
     assert r.status_code == 502 and "cut off" in r.json()["detail"]
@@ -64,7 +65,7 @@ def test_truncated_draft_saves_nothing(api, make_ticket, monkeypatch):
 
 def test_triage_without_the_tool_call_is_a_502(api, make_ticket, monkeypatch):
     tid = make_ticket()
-    monkeypatch.setattr(agent, "client", FakeClient(message(text("It looks like billing."), stop_reason="end_turn")))
+    monkeypatch.setattr(llm_client, "client", FakeClient(message(text("It looks like billing."), stop_reason="end_turn")))
     r = api.post(f"/api/tickets/{tid}/triage")
     assert r.status_code == 502 and "valid classification" in r.json()["detail"]
     assert _status(tid)["category"] is None
@@ -77,21 +78,21 @@ def test_triage_without_the_tool_call_is_a_502(api, make_ticket, monkeypatch):
 ])
 def test_triage_with_invalid_labels_is_rejected(api, make_ticket, monkeypatch, bad):
     tid = make_ticket()
-    monkeypatch.setattr(agent, "client", FakeClient(message(tool_use("record_triage", bad))))
+    monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("record_triage", bad))))
     assert api.post(f"/api/tickets/{tid}/triage").status_code == 502
     assert _status(tid)["category"] is None
 
 
 def test_draft_answering_in_plain_text_is_a_502(api, make_ticket, monkeypatch):
     tid = make_ticket()
-    monkeypatch.setattr(agent, "client", FakeClient(message(text("Sure, here's a reply..."), stop_reason="end_turn")))
+    monkeypatch.setattr(llm_client, "client", FakeClient(message(text("Sure, here's a reply..."), stop_reason="end_turn")))
     r = api.post(f"/api/tickets/{tid}/draft")
     assert r.status_code == 502 and "did not produce a draft" in r.json()["detail"]
 
 
 def test_good_triage_still_works_through_the_api(api, make_ticket, monkeypatch):
     tid = make_ticket()
-    monkeypatch.setattr(agent, "client", FakeClient(message(tool_use("record_triage", GOOD_TRIAGE))))
+    monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("record_triage", GOOD_TRIAGE))))
     r = api.post(f"/api/tickets/{tid}/triage")
     assert r.status_code == 200 and r.json() == GOOD_TRIAGE
 
@@ -100,7 +101,7 @@ def test_triage_request_does_not_force_tool_choice(make_ticket, monkeypatch):
     """Forced tool_choice is a 400 on Sonnet 5.5 / Opus 5.5; the request must use strict tools instead."""
     tid = make_ticket()
     fake = FakeClient(message(tool_use("record_triage", GOOD_TRIAGE)))
-    monkeypatch.setattr(agent, "client", fake)
+    monkeypatch.setattr(llm_client, "client", fake)
     agent.triage(tid)
     sent = fake.calls[0]
     assert "tool_choice" not in sent
@@ -112,7 +113,7 @@ def test_triage_request_does_not_force_tool_choice(make_ticket, monkeypatch):
 @pytest.mark.parametrize("endpoint", ["triage", "draft"])
 def test_unknown_ticket_is_404_before_any_claude_call(api, monkeypatch, endpoint):
     fake = FakeClient()
-    monkeypatch.setattr(agent, "client", fake)
+    monkeypatch.setattr(llm_client, "client", fake)
     assert api.post(f"/api/tickets/999999/{endpoint}").status_code == 404
     assert fake.calls == []
 
@@ -126,7 +127,7 @@ def test_database_outage_is_a_503(api, monkeypatch):
 
 
 def test_analytics_claude_failure_is_a_clear_error(api, monkeypatch):
-    monkeypatch.setattr(analytics, "aclient", AsyncRaisingClient(sdk_error(anthropic.RateLimitError, 429)))
+    monkeypatch.setattr(llm_client, "aclient", AsyncRaisingClient(sdk_error(anthropic.RateLimitError, 429)))
     r = api.post("/api/analytics/ask", json={"question": "how many tickets?"})
     assert r.status_code == 429 and "rate limiting" in r.json()["detail"]
 

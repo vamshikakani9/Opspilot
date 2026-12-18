@@ -59,7 +59,8 @@ analytics return a clear "Claude is not configured" error, and the UI shows a ba
 
 | Path | What it is |
 |---|---|
-| `backend/app/` | FastAPI app: `main.py` (API), `agent.py` (triage + draft agent), `analytics.py` (MCP chat), `search.py`, `extract.py` (file upload to text), `outbox.py`, `ai_errors.py`, `prompts.py` |
+| `backend/app/` | FastAPI app: `main.py` (API), `agent.py` (triage + draft agent), `analytics.py` (MCP chat), `search.py`, `extract.py` (file upload to text), `outbox.py`, `prompts.py` |
+| `backend/llm/` | The one place Claude is called: `client.py` (calls + usage + stop-reason checks), `models.py` (model, max_tokens, effort per task), `errors.py` (SDK errors to clear HTTP errors) |
 | `backend/prompts/` | Every prompt sent to Claude, versioned as `<name>/vN.md`; `manifest.json` picks the active version |
 | `backend/hooks/` | Pre/post-tool hooks wrapped around every agent tool call |
 | `backend/usage_tracking/` | Token counting, cost calculation, usage logging and the usage dashboard |
@@ -110,7 +111,7 @@ frontend tests and build.
 - **Prompts:** never edit a released version. Add `vN+1.md` and update `manifest.json` (or try it with
   `PROMPT_VERSION_<NAME>=v2`).
 - **Database:** add a new numbered file in `db/migrations/`. Applied migrations are checksummed and cannot be edited.
-- **Claude calls:** always go through `usage_tracking` (`tracked_create` and friends); a test enforces this.
+- **Claude calls:** always go through `llm.client` (which uses `usage_tracking`); change a task's model, token budget or effort in `llm/models.py`. Tests enforce both.
 - **Dependencies:** edit `backend/requirements.txt`, then regenerate `backend/requirements.lock.txt`.
 
 ## Status and known limits

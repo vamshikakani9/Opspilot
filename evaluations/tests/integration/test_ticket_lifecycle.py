@@ -1,6 +1,7 @@
 """The whole product flow, API to outbox, with a scripted Claude: create -> triage -> draft -> approve."""
-from app import agent, db
+from app import db
 from helpers import FakeClient, message, tool_use
+from llm import client as llm_client
 
 
 def test_full_ticket_lifecycle(api, monkeypatch, side_effect_cleanup):
@@ -9,7 +10,7 @@ def test_full_ticket_lifecycle(api, monkeypatch, side_effect_cleanup):
         message(tool_use("search_docs", {"query": "refund policy"})),
         message(tool_use("draft_reply", {"draft": "You can get a full refund within 30 days.", "source_doc_ids": [1]}, "tu_2")),
     )
-    monkeypatch.setattr(agent, "client", fake)
+    monkeypatch.setattr(llm_client, "client", fake)
     tid = None
     try:
         # 1. a customer ticket arrives

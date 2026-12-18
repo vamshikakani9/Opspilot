@@ -20,10 +20,10 @@ If this fails, the cause is almost certainly one of the **assumptions that have 
 
 | Assumption | Where | If wrong |
 |---|---|---|
-| `output_config={"effort": "low"}` is accepted | `agent.triage` | 400 error: remove it or change the value |
+| `output_config={"effort": "low"}` is accepted | `llm/models.py` (triage) | 400 error: remove it or change the value |
 | `strict: true` + `additionalProperties: false` on the tool is accepted | `agent.TRIAGE_TOOL` | 400 error: drop `strict` (the code already validates labels) |
 | No `tool_choice` still gets a `record_triage` call from prompt v2 | `prompts/triage/v2.md` | "did not return a valid classification": strengthen the prompt in a new `v3.md` |
-| `max_tokens` (2000 / 4000) leaves room for adaptive thinking | `agent.py`, `analytics.py` | "answer was cut off" errors: raise it |
+| `max_tokens` (2000 / 4000) leaves room for adaptive thinking | `llm/models.py` | "answer was cut off" errors: raise it |
 | Cache writes cost 1.25x input | `cost_calculator.CACHE_WRITE_MULTIPLIER` | cost numbers slightly off: check the published price |
 | Refusal fallbacks are not enabled | n/a | refusals surface as a 422 |
 
