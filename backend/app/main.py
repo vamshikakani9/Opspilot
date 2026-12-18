@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from llm.errors import AIError, translate
+from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
 from . import agent, analytics, db, extract, outbox
@@ -112,7 +113,9 @@ def get_ticket(tid: int):
     rows = db.query("SELECT * FROM tickets WHERE id=?", (tid,))
     if not rows:
         raise HTTPException(404, "ticket not found")
-    return {**rows[0], "replies": db.query("SELECT * FROM replies WHERE ticket_id=? ORDER BY id DESC", (tid,))}
+    return {**rows[0], "replies": db.query("SELECT * FROM replies WHERE ticket_id=? ORDER BY id DESC", (tid,)),
+            # hints for the reviewer only: phrasing that looks like an attempt to instruct the AI
+            "security_flags": untrusted.warnings(f"{rows[0]['subject']}\n{rows[0]['body']}")}
 
 
 def _require_ticket(tid: int):
@@ -181,11 +184,20 @@ def list_documents():
     return db.query("SELECT id, title, content, created_at FROM documents ORDER BY created_at DESC, id DESC")
 
 
+def _document_response(did: int, text: str) -> dict:
+    """The stored document plus warnings if its text looks like instructions aimed at the AI (it will be read by it)."""
+    flags = untrusted.scan(text)
+    if flags:
+        db.audit("api", "document_flagged", f"document={did} flags={','.join(flags)}")
+    return {**db.query("SELECT id, title, content, created_at FROM documents WHERE id=?", (did,))[0],
+            "security_flags": untrusted.warnings(text)}
+
+
 @app.post("/api/documents", status_code=201)
 def create_document(doc: DocumentIn):
     did = db.execute("INSERT documents (title, content) VALUES (?,?)", (doc.title.strip(), doc.content.strip()))
     db.audit("api", "document_created", f"document={did}")
-    return db.query("SELECT id, title, content, created_at FROM documents WHERE id=?", (did,))[0]
+    return _document_response(did, doc.content)
 
 
 @app.post("/api/documents/upload", status_code=201)
@@ -198,7 +210,7 @@ async def upload_document(file: UploadFile = File(...), title: str = Form("")):
     name = title.strip() or extract.default_title(file.filename or "")
     did = db.execute("INSERT documents (title, content) VALUES (?,?)", (name[:300], text))
     db.audit("api", "document_uploaded", f"document={did} file={(file.filename or '')[:100]} chars={len(text)}")
-    return db.query("SELECT id, title, content, created_at FROM documents WHERE id=?", (did,))[0]
+    return _document_response(did, text)
 
 
 @app.delete("/api/documents/{did}")

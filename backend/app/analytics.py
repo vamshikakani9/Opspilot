@@ -8,6 +8,7 @@ from mcp.client.stdio import stdio_client
 from hooks import HookBlocked, run_post, run_pre
 from llm import client as claude
 from llm.errors import AIError
+from security import untrusted
 
 from .config import MCP_SERVER_PATH
 from .prompts import render
@@ -53,7 +54,9 @@ async def _ask(question: str, max_turns: int) -> str:
                     continue
                 r = await session.call_tool(c.name, tool_in)
                 text = run_post(c.name, tool_in, "".join(x.text for x in r.content if hasattr(x, "text")))
-                results.append({"type": "tool_result", "tool_use_id": c.id, "content": text,
+                # Query results hold stored customer text: hand them to Claude as data.
+                results.append({"type": "tool_result", "tool_use_id": c.id,
+                                "content": untrusted.wrap("query_result", text, tool=c.name),
                                 "is_error": bool(r.isError)})
             messages.append({"role": "user", "content": results})
     raise AIError("The analysis needed too many steps. Try a more specific question.", 502)

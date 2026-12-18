@@ -61,6 +61,7 @@ analytics return a clear "Claude is not configured" error, and the UI shows a ba
 |---|---|
 | `backend/app/` | FastAPI app: `main.py` (API), `agent.py` (triage + draft agent), `analytics.py` (MCP chat), `search.py`, `extract.py` (file upload to text), `outbox.py`, `prompts.py` |
 | `backend/llm/` | The one place Claude is called: `client.py` (calls + usage + stop-reason checks), `models.py` (model, max_tokens, effort per task), `errors.py` (SDK errors to clear HTTP errors) |
+| `backend/security/` | Untrusted text handled as data: tag wrapping, injection hints for the reviewer, card and secret redaction |
 | `backend/prompts/` | Every prompt sent to Claude, versioned as `<name>/vN.md`; `manifest.json` picks the active version |
 | `backend/hooks/` | Pre/post-tool hooks wrapped around every agent tool call |
 | `backend/usage_tracking/` | Token counting, cost calculation, usage logging and the usage dashboard |
@@ -77,6 +78,7 @@ analytics return a clear "Claude is not configured" error, and the UI shows a ba
   approve endpoint releases a reply, through `outbox.deliver()`. A hook rejects any agent tool named send/approve/publish.
 - **Analytics is read-only at the database.** Queries run under a login-less database user with `SELECT` on three
   tables, after a single-statement SELECT check.
+- **Customer and document text is treated as data.** It is wrapped and escaped before Claude sees it, card numbers and keys are removed from what is sent and logged, and the reviewer sees a warning on tickets or documents that look like instructions to the AI. This reduces injection risk; it does not remove it, which is why the human approval step exists.
 - **Everything is auditable.** Triage, tool calls, drafts, approvals and document changes are in `audit_log`,
   with the prompt version used.
 - **Claude failures are handled.** Rate limits, timeouts, refusals and truncated answers return clear errors.

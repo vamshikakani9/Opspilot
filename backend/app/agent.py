@@ -8,6 +8,7 @@ import json
 from hooks import run_tool
 from llm import client as claude
 from llm.errors import AIError
+from security import redaction, untrusted
 
 from . import db, search
 from .prompts import render
@@ -49,9 +50,18 @@ AGENT_TOOLS = [
 ]
 
 
-def triage(ticket_id: int) -> dict:
+def _ticket_for_claude(ticket_id: int) -> str:
+    """The ticket as data: card numbers and keys removed, wrapped so it cannot pose as instructions.
+    Possible injection phrasing is noted in the audit log (the UI warns the reviewer separately)."""
     t = db.query("SELECT subject, body FROM tickets WHERE id=?", (ticket_id,))[0]
-    prompt, pv = render("triage", subject=t["subject"], body=t["body"])
+    flags = untrusted.scan(f"{t['subject']}\n{t['body']}")
+    if flags:
+        db.audit("agent", "security_flag", f"ticket={ticket_id} flags={','.join(flags)}")
+    return untrusted.wrap_ticket(redaction.redact(t["subject"]), redaction.redact(t["body"]))
+
+
+def triage(ticket_id: int) -> dict:
+    prompt, pv = render("triage", ticket=_ticket_for_claude(ticket_id))
     # No forced tool_choice (a 400 on Sonnet 5.5 / Opus 5.5): the v2 prompt names the tool and `strict` keeps the
     # arguments schema-valid. Model, max_tokens and effort come from llm.models.TASKS["triage"].
     resp = claude.create("triage", tools=[TRIAGE_TOOL], messages=[{"role": "user", "content": prompt}])
@@ -71,7 +81,7 @@ def search_docs(query: str) -> list[dict]:
 
 def _dispatch(name: str, i: dict, ticket_id: int, sv: str, uv: str):
     if name == "search_docs":
-        return json.dumps(search_docs(i["query"]))
+        return untrusted.wrap_documents(search_docs(i["query"]))  # document text is data, not instructions
     if name == "draft_reply":
         rid = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)",
                          (ticket_id, i["draft"], json.dumps(i.get("source_doc_ids", []))))
@@ -83,8 +93,7 @@ def _dispatch(name: str, i: dict, ticket_id: int, sv: str, uv: str):
 
 def draft(ticket_id: int, max_turns: int = 6) -> int:
     """Run the tool-using agent; returns the id of the pending reply."""
-    t = db.query("SELECT customer_email, subject, body FROM tickets WHERE id=?", (ticket_id,))[0]
-    user_prompt, uv = render("draft_user", **t)
+    user_prompt, uv = render("draft_user", ticket=_ticket_for_claude(ticket_id))
     system, sv = render("draft_system")
     messages = [{"role": "user", "content": user_prompt}]
     for _ in range(max_turns):

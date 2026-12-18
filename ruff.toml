@@ -10,7 +10,7 @@ ignore = ["E501"]   # long SQL/prompt strings are fine
 extend-immutable-calls = ["fastapi.File", "fastapi.Form"]   # FastAPI's parameter-default pattern
 
 [lint.isort]
-known-first-party = ["app", "llm", "hooks", "usage_tracking", "helpers", "server", "migrate", "features", "reporting"]
+known-first-party = ["app", "llm", "security", "hooks", "usage_tracking", "helpers", "server", "migrate", "features", "reporting"]
 
 [lint.per-file-ignores]
 "evaluations/**" = ["B011", "E402"]

@@ -37,7 +37,8 @@ def test_select_runs_for_real_against_the_database(monkeypatch):
     monkeypatch.setattr(llm_client, "aclient", fake)
     ask()
     expected = db.query("SELECT COUNT(*) AS n FROM tickets")[0]["n"]
-    assert _tool_result(fake)["content"].splitlines() == ["n", str(expected)]
+    # query results reach Claude wrapped as data, with the tool name on the tag
+    assert _tool_result(fake)["content"].splitlines() == ['<query_result tool="run_select">', "n", str(expected), "</query_result>"]
 
 
 def test_write_attempts_are_blocked_by_the_hook_before_reaching_the_server(monkeypatch):

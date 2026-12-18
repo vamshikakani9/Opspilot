@@ -8,6 +8,7 @@ import time
 from contextlib import asynccontextmanager, contextmanager
 
 from app import db
+from security import redaction
 
 from . import cost_calculator, token_counter
 from .usage_models import CostBreakdown, TokenUsage, UsageRecord
@@ -24,7 +25,7 @@ def record(rec: UsageRecord) -> None:
     try:
         db.execute(_INSERT, (rec.feature, rec.model, t.input_tokens, t.output_tokens, t.cache_read_tokens,
                              t.cache_creation_tokens, t.total_tokens, round(rec.cost.total_usd, 6),
-                             rec.latency_ms, rec.status, (rec.error or None) and rec.error[:500], rec.request_id))
+                             rec.latency_ms, rec.status, (rec.error or None) and redaction.scrub(rec.error, 500), rec.request_id))
     except Exception:
         log.exception("failed to record usage")
 

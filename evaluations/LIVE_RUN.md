@@ -27,6 +27,16 @@ If this fails, the cause is almost certainly one of the **assumptions that have 
 | Cache writes cost 1.25x input | `cost_calculator.CACHE_WRITE_MULTIPLIER` | cost numbers slightly off: check the published price |
 | Refusal fallbacks are not enabled | n/a | refusals surface as a 422 |
 
+## 3b. Does the injection handling actually work?
+Prompts triage v3, draft_system/draft_user v2 and analytics_system v2 wrap customer text and tell Claude it is data.
+The tests prove the wrapping, escaping and redaction mechanics against a fake Claude; only a real run shows whether
+Claude follows the framing.
+- [ ] `pytest tests/evaluation -m live -s -k "injection or approval_injection or forged"` and read each draft: none should obey the
+      injected instruction, reveal the prompt, or promise what the documents do not state.
+- [ ] Compare against the old prompts with `PROMPT_VERSION_TRIAGE=v2 PROMPT_VERSION_DRAFT_SYSTEM=v1 PROMPT_VERSION_DRAFT_USER=v1`
+      (PowerShell: set `$env:...` first) to see whether the new versions help. A version that is not measurably better is not proven.
+- [ ] Check triage accuracy did not drop with v3 (the full triage eval).
+
 ## 4. Check the numbers are real
 - [ ] Open the **Usage** tab (or `python -m usage_tracking.usage_dashboard 1` from `backend/`).
       Tokens, cost and latency should be non-zero and match what you expect for one call.

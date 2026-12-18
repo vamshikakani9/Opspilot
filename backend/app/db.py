@@ -1,5 +1,7 @@
 import pyodbc
 
+from security import redaction
+
 from .config import DB_CONN
 
 
@@ -31,4 +33,5 @@ def execute(sql: str, params: tuple = ()) -> int | None:
 
 
 def audit(actor: str, action: str, detail: str = ""):
-    execute("INSERT audit_log (actor, action, detail) VALUES (?,?,?)", (actor, action, detail))
+    # audit_log is read by people and by Claude-adjacent tooling: never let a card number or key into it
+    execute("INSERT audit_log (actor, action, detail) VALUES (?,?,?)", (actor, action, redaction.redact(detail)))
