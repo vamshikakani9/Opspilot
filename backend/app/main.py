@@ -6,14 +6,14 @@ import anthropic
 import pyodbc
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from llm.errors import AIError, translate
 from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
-from . import agent, analytics, batch, db, extract, outbox
+from . import agent, analytics, ask_docs, batch, db, extract, outbox
 from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
 
 log = logging.getLogger("opspilot")
@@ -104,6 +104,10 @@ class Decision(BaseModel):
 
 class Question(BaseModel):
     question: str
+
+
+class DocQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
 
 
 # ---------------------------------------------------------------- tickets
@@ -361,6 +365,17 @@ def list_audit(limit: int = Query(100, ge=1, le=500), actor: str | None = None, 
 @app.get("/api/outbox")
 def list_outbox(limit: int = Query(100, ge=1, le=500)):
     return db.query("SELECT TOP (?) * FROM outbox ORDER BY id DESC", (limit,))
+
+
+# -------------------------------------------------------------- ask docs
+@app.post("/api/ask-docs")
+def ask_documents(q: DocQuestion):
+    """Streams an answer drawn only from the uploaded documents, as server-sent events (see ask_docs.ask)."""
+    question = q.question.strip()
+    if not question:
+        raise HTTPException(422, "question cannot be empty")
+    return StreamingResponse((ask_docs.sse(e) for e in ask_docs.ask(question)), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 # -------------------------------------------------------------- analytics

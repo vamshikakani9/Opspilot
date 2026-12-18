@@ -5,7 +5,7 @@ description: Change a prompt sent to Claude by creating a new versioned file und
 
 # Create a new prompt version
 
-Prompts live in `backend/prompts/<name>/<version>.md` and are loaded by `backend/app/prompts.py`. Names: `triage`, `draft_system`, `draft_user`, `analytics_system`.
+Prompts live in `backend/prompts/<name>/<version>.md` and are loaded by `backend/app/prompts.py`. Names: `triage`, `draft_system`, `draft_user`, `analytics_system`, `ask_docs_system`, `ask_docs_user`.
 
 1. Find the active version in `backend/prompts/manifest.json`.
 2. Read the active file, then **create** the next version (`v1.md` -> `v2.md`) with the change. Never edit an existing version: the Claude Code hook blocks it, and released versions must stay reproducible against the audit log.

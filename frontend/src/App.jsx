@@ -6,10 +6,11 @@ import Documents from "./pages/Documents.jsx";
 import Outbox from "./pages/Outbox.jsx";
 import Audit from "./pages/Audit.jsx";
 import Analytics from "./pages/Analytics.jsx";
+import AskDocs from "./pages/AskDocs.jsx";
 import Usage from "./pages/Usage.jsx";
 
 const NAV = [
-  [null, [["tickets", "Tickets"], ["documents", "Documents"], ["analytics", "Analytics"]]],
+  [null, [["tickets", "Tickets"], ["documents", "Documents"], ["askdocs", "Ask Docs"], ["analytics", "Analytics"]]],
   ["System", [["outbox", "Outbox"], ["audit", "Audit"], ["usage", "Usage"]]],
 ];
 
@@ -36,7 +37,7 @@ export default function App() {
   const health = useLoad(() => api.health(), [], 15000);
   const h = health.data;
   const page = {
-    tickets: <Tickets reviewer={reviewer.trim()} />, documents: <Documents />, outbox: <Outbox />,
+    tickets: <Tickets reviewer={reviewer.trim()} />, documents: <Documents />, askdocs: <AskDocs go={setTab} />, outbox: <Outbox />,
     audit: <Audit />, analytics: <Analytics />, usage: <Usage />,
   }[tab] || <Tickets reviewer={reviewer.trim()} />;
 

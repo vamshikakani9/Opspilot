@@ -50,6 +50,13 @@ def wrap_documents(docs: list[dict]) -> str:
     return f"<documents>\n{inner}\n</documents>"
 
 
+def wrap_sources(docs: list[dict]) -> str:
+    """Documents as numbered data, so an answer can cite them as [1], [2]. Text is escaped like any untrusted text.
+    `docs` items need `title` and `content` (the text to show Claude); the number is the position, from 1."""
+    inner = "\n".join(wrap("document", d.get("content", ""), n=i, title=d.get("title", "")) for i, d in enumerate(docs, 1))
+    return f"<documents>\n{inner}\n</documents>"
+
+
 # id -> (pattern, what to tell the reviewer). Deliberately narrow: each needs injection-style phrasing, not just a keyword.
 _PATTERNS: dict[str, tuple[re.Pattern, str]] = {
     "ignore_instructions": (

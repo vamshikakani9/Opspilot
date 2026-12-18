@@ -26,6 +26,7 @@ TASKS: dict[str, TaskSettings] = {
     "triage": TaskSettings(MODEL, max_tokens=2000, effort="low"),
     "draft": TaskSettings(MODEL, max_tokens=4000),
     "analytics": TaskSettings(MODEL, max_tokens=4000),
+    "ask_docs": TaskSettings(MODEL, max_tokens=3000, effort="low"),  # a short grounded answer: low effort keeps the first words fast
 }
 
 

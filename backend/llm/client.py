@@ -15,7 +15,7 @@ are the SDK's job (timeout and retry count come from config), so there is no ret
 import anthropic
 
 from app.config import ANTHROPIC_API_KEY, CLAUDE_MAX_RETRIES, CLAUDE_TIMEOUT_S
-from usage_tracking import atracked_create, record_batch_result, tracked_create
+from usage_tracking import atracked_create, record_batch_result, tracked_create, tracked_stream
 
 from . import models
 from .errors import check_response
@@ -41,6 +41,12 @@ async def acreate(task: str, **request):
     resp = await atracked_create(aclient, task, **models.request_kwargs(task), **request)
     check_response(resp)
     return resp
+
+
+def stream(task: str, **request):
+    """Opens a streamed Messages call for `task` as a context manager, logged through usage_tracking.
+    Iterate its text_stream, then run check_response on get_final_message() after the block so a refusal is caught."""
+    return tracked_stream(client, task, **models.request_kwargs(task), **request)
 
 
 def submit_batch(task: str, requests: dict[str, dict]):

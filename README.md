@@ -67,7 +67,7 @@ analytics return a clear "Claude is not configured" error, and the UI shows a ba
 | `backend/usage_tracking/` | Token counting, cost calculation, usage logging and the usage dashboard |
 | `mcp_server/` | The analytics MCP server (read-only) |
 | `db/` | `migrations/NNN_*.sql`, `migrate.py` (runner), `seed.sql` (demo data) |
-| `frontend/` | React UI: Tickets, Documents, Outbox, Audit, Analytics, Usage |
+| `frontend/` | React UI: Tickets, Documents, Ask Docs, Outbox, Audit, Analytics, Usage |
 | `evaluations/` | Unit, integration and AI-quality tests; see `evaluations/README.md` |
 | `.claude/` | Claude Code hooks and project skills for working on this repo |
 | `CLAUDE.md` | Architecture notes and conventions for Claude Code |

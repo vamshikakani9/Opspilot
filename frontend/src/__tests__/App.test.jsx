@@ -92,6 +92,15 @@ describe("App shell", () => {
     expect(await screen.findByText("Audit log")).toBeTruthy();
   });
 
+  it("opens Ask Docs from the sidebar and its upload button leads to the Documents page", async () => {
+    // Ask Docs sits between Documents and Analytics; its knowledge base card jumps to where files are uploaded.
+    render(<App />);
+    fireEvent.click(screen.getByText("Ask Docs"));
+    expect(await screen.findByText("Answers come only from your uploaded documents, with sources.")).toBeTruthy();
+    fireEvent.click(screen.getByText("Upload documents"));
+    expect(await screen.findByText("Upload a file")).toBeTruthy();
+  });
+
   it("stores the reviewer name when the field loses focus", () => {
     render(<App />);
     const input = screen.getByPlaceholderText("Your name");

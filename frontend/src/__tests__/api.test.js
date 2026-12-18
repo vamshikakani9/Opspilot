@@ -47,6 +47,66 @@ describe("api client", () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reviewer: "Sam", priority: "high" });
   });
 
+  describe("askDocs", () => {
+    // A fetch response whose body delivers the given text pieces as separate chunks.
+    const streamOf = (...pieces) => ({
+      ok: true,
+      body: new ReadableStream({
+        start(c) { const enc = new TextEncoder(); pieces.forEach((p) => c.enqueue(enc.encode(p))); c.close(); },
+      }),
+    });
+    const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
+
+    it("posts the question and passes each event to the callback in order", async () => {
+      // Whole events in separate chunks arrive one by one.
+      fetch.mockResolvedValue(streamOf(ev({ type: "documents", documents: [] }), ev({ type: "text", text: "Hi" }), ev({ type: "done", answer: "Hi" })));
+      const seen = [];
+      await api.askDocs("Q?", { onEvent: (e) => seen.push(e.type) });
+      expect(seen).toEqual(["documents", "text", "done"]);
+      expect(fetch.mock.calls[0][0]).toBe("/api/ask-docs");
+      expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ question: "Q?" });
+    });
+
+    it("rebuilds an event that arrives split across chunks", async () => {
+      // A chunk boundary in the middle of an event, even inside a multi-byte character, loses nothing.
+      const whole = ev({ type: "text", text: "caf\u00e9 [1]" });
+      fetch.mockResolvedValue(streamOf(whole.slice(0, 10), whole.slice(10, 22), whole.slice(22) + ev({ type: "done" })));
+      const seen = [];
+      await api.askDocs("Q", { onEvent: (e) => seen.push(e) });
+      expect(seen).toEqual([{ type: "text", text: "caf\u00e9 [1]" }, { type: "done" }]);
+    });
+
+    it("handles several events in one chunk and a last event without the closing blank line", async () => {
+      // Events are separated by blank lines, and the stream may end right after the final one.
+      fetch.mockResolvedValue(streamOf(ev({ type: "a" }) + ev({ type: "b" }) + 'data: {"type":"c"}'));
+      const seen = [];
+      await api.askDocs("Q", { onEvent: (e) => seen.push(e.type) });
+      expect(seen).toEqual(["a", "b", "c"]);
+    });
+
+    it("skips a malformed event and carries on", async () => {
+      // One bad line must not break the rest of the answer.
+      fetch.mockResolvedValue(streamOf("data: {not json}\n\n", ev({ type: "ok" })));
+      const seen = [];
+      await api.askDocs("Q", { onEvent: (e) => seen.push(e.type) });
+      expect(seen).toEqual(["ok"]);
+    });
+
+    it("rejects with the server's reason when the request is refused", async () => {
+      // A 422 or 503 before streaming starts is a normal JSON error.
+      fetch.mockResolvedValue(fail(422, { detail: "question cannot be empty" }));
+      await expect(api.askDocs("Q", {})).rejects.toThrow("question cannot be empty");
+    });
+
+    it("explains an unreachable backend and lets an abort through unchanged", async () => {
+      // A network failure gets the usual hint; an AbortError is the caller's own stop and stays as it is.
+      fetch.mockRejectedValue(new TypeError("Failed to fetch"));
+      await expect(api.askDocs("Q", {})).rejects.toThrow(/Cannot reach the backend/);
+      fetch.mockRejectedValue(Object.assign(new Error("aborted"), { name: "AbortError" }));
+      await expect(api.askDocs("Q", {})).rejects.toMatchObject({ name: "AbortError" });
+    });
+  });
+
   it("approve and reject include the reviewer", async () => {
     fetch.mockResolvedValue(ok({}));
     await api.approve(5, "Sam", "edited");

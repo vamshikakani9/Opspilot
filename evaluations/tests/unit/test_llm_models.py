@@ -13,8 +13,8 @@ def test_every_task_has_a_model_with_known_pricing():
         assert s.model in PRICING, f"{name}: no price for {s.model}, its cost would log as $0"
 
 
-def test_the_three_tasks_use_the_configured_model():
-    assert set(models.TASKS) == {"triage", "draft", "analytics"}
+def test_every_task_uses_the_configured_model():
+    assert set(models.TASKS) == {"triage", "draft", "analytics", "ask_docs"}
     assert {s.model for s in models.TASKS.values()} == {MODEL}
 
 

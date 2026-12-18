@@ -145,3 +145,49 @@ class FakeBatchClient:
             out = self.outcomes.get(req["custom_id"], self.default)
             result = NS(type="succeeded", message=out) if not isinstance(out, str) else NS(type=out)
             yield NS(custom_id=req["custom_id"], result=result)
+
+
+class FakeTextStream:
+    """Streaming context manager that yields scripted text chunks and then a final message.
+
+    If `exc` is given it is raised after `fail_after` chunks, as a dropped connection would."""
+
+    def __init__(self, chunks, final, exc=None, fail_after=0):
+        self.chunks, self.final, self.exc, self.fail_after = chunks, final, exc, fail_after
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    @property
+    def text_stream(self):
+        for i, chunk in enumerate(self.chunks):
+            if self.exc and i == self.fail_after:
+                raise self.exc
+            yield chunk
+        if self.exc and self.fail_after >= len(self.chunks):
+            raise self.exc
+
+    def get_final_message(self):
+        return self.final
+
+
+class FakeTextStreamClient:
+    """Fake client whose messages.stream(**kw) returns a FakeTextStream and records the request in `calls`.
+
+    `open_exc` is raised when the stream is opened (no credentials, rate limit)."""
+
+    def __init__(self, chunks=(), final=None, exc=None, fail_after=0, open_exc=None):
+        self.chunks = list(chunks)
+        self.final = final or message(text("".join(self.chunks)), msg_id="msg_fake_ask", stop_reason="end_turn")
+        self.exc, self.fail_after, self.open_exc = exc, fail_after, open_exc
+        self.calls = []
+        self.messages = self
+
+    def stream(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.open_exc:
+            raise self.open_exc
+        return FakeTextStream(self.chunks, self.final, self.exc, self.fail_after)
