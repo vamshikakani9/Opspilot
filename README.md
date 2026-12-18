@@ -1,0 +1,121 @@
+# OpsPilot
+
+A local, full-stack AI app that helps support teams handle tickets faster.
+
+- **Claude triages** each ticket (category, priority, sentiment).
+- **A tool-using agent** answers from your company documents and **drafts a reply**.
+- **A person approves every reply** before anything is sent. The agent has no tool that can send.
+- **A custom MCP server** lets managers ask analytics questions about the database in plain language.
+
+Stack: React (Vite) frontend, FastAPI backend (Python), SQL Server database, Claude API + MCP.
+
+```
+ browser (React)  ──/api──▶  FastAPI backend ──▶ SQL Server (tickets, replies, documents, audit_log, outbox, api_usage)
+                                  │
+                                  ├─ agent.py ───────▶ Claude API   (triage, search_docs + draft_reply tools)
+                                  │     └─ hooks/    pre/post-tool guards: block send tools, validate drafts, audit
+                                  └─ analytics.py ───▶ Claude API ⇄ MCP server (read-only SQL as db user `opspilot_ro`)
+                       every Claude call is wrapped by usage_tracking/ (tokens, cost, latency, errors)
+```
+
+## Quick start (Windows)
+
+Prerequisites: Python 3.12, Node 22+, SQL Server (Express is fine) with ODBC Driver 18.
+
+```powershell
+# 1. Python environment
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r backend\requirements.txt
+
+# 2. Configuration
+copy .env.example .env          # then put your ANTHROPIC_API_KEY in .env (see "Without a key" below)
+
+# 3. Database: creates it, applies migrations, loads demo data (safe to re-run)
+python db\migrate.py --seed
+
+# 4. Backend (terminal 1)
+cd backend
+..\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
+
+# 5. Frontend (terminal 2)
+cd frontend
+npm install
+npm run dev                     # open http://localhost:5173
+```
+
+`.env` settings: `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` (default `claude-sonnet-5-5`), `DB_CONN` (default: Windows
+auth to `.\SQLEXPRESS`, database `opspilot`), `OUTBOUND_TRANSPORT` (default `mock`), `CLAUDE_TIMEOUT_S`,
+`CLAUDE_MAX_RETRIES`.
+
+**Without a key:** the app starts and tickets, documents, outbox, audit log and usage all work. Triage, drafting and
+analytics return a clear "Claude is not configured" error, and the UI shows a banner. Leaving the key unset (or as the
+`sk-ant-...` placeholder) also lets a signed-in `ant auth login` profile work.
+
+**SQL Server note:** if `sqlcmd` times out connecting to `.\SQLEXPRESS`, prefix the server with `lpc:`
+(`sqlcmd -S "lpc:.\SQLEXPRESS" -E -C ...`). Python uses ODBC and is unaffected.
+
+## What's in the repo
+
+| Path | What it is |
+|---|---|
+| `backend/app/` | FastAPI app: `main.py` (API), `agent.py` (triage + draft agent), `analytics.py` (MCP chat), `search.py`, `outbox.py`, `ai_errors.py`, `prompts.py` |
+| `backend/prompts/` | Every prompt sent to Claude, versioned as `<name>/vN.md`; `manifest.json` picks the active version |
+| `backend/hooks/` | Pre/post-tool hooks wrapped around every agent tool call |
+| `backend/usage_tracking/` | Token counting, cost calculation, usage logging and the usage dashboard |
+| `mcp_server/` | The analytics MCP server (read-only) |
+| `db/` | `migrations/NNN_*.sql`, `migrate.py` (runner), `seed.sql` (demo data) |
+| `frontend/` | React UI: Tickets, Documents, Outbox, Audit, Analytics, Usage |
+| `evaluations/` | Unit, integration and AI-quality tests; see `evaluations/README.md` |
+| `.claude/` | Claude Code hooks and project skills for working on this repo |
+| `CLAUDE.md` | Architecture notes and conventions for Claude Code |
+
+## Safety design
+
+- **Human approval is structural, not a prompt.** The agent's only write tool saves a `pending` draft. Only the
+  approve endpoint releases a reply, through `outbox.deliver()`. A hook rejects any agent tool named send/approve/publish.
+- **Analytics is read-only at the database.** Queries run under a login-less database user with `SELECT` on three
+  tables, after a single-statement SELECT check.
+- **Everything is auditable.** Triage, tool calls, drafts, approvals and document changes are in `audit_log`,
+  with the prompt version used.
+- **Claude failures are handled.** Rate limits, timeouts, refusals and truncated answers return clear errors.
+
+## Development
+
+```powershell
+# backend + MCP + database tests (run from evaluations/)
+cd evaluations
+..\.venv\Scripts\python -m pytest                 # everything that doesn't cost money
+..\.venv\Scripts\python -m pytest tests/unit      # fast, needs no database
+..\.venv\Scripts\python -m pytest --cov=../backend --cov=../mcp_server --cov=../db
+
+# lint (from the repo root)
+.\.venv\Scripts\python -m ruff check backend mcp_server db evaluations
+
+# frontend
+cd frontend; npm test; npm run build
+
+# database
+python db\migrate.py --status
+```
+
+Live AI-quality evals call the real API and cost money, so they are skipped by default. See
+`evaluations/LIVE_RUN.md` for the first-run checklist and `evaluations/estimate_live_cost.py` for a cost estimate.
+
+CI (`.github/workflows/ci.yml`) runs lint and unit tests, integration tests against a SQL Server container, and the
+frontend tests and build.
+
+## Changing things safely
+
+- **Prompts:** never edit a released version. Add `vN+1.md` and update `manifest.json` (or try it with
+  `PROMPT_VERSION_<NAME>=v2`).
+- **Database:** add a new numbered file in `db/migrations/`. Applied migrations are checksummed and cannot be edited.
+- **Claude calls:** always go through `usage_tracking` (`tracked_create` and friends); a test enforces this.
+- **Dependencies:** edit `backend/requirements.txt`, then regenerate `backend/requirements.lock.txt`.
+
+## Status and known limits
+
+Built and tested against a scripted fake Claude; the real API has not been exercised yet (see
+`evaluations/LIVE_RUN.md`). Outbound sending uses a local mock transport (a real one such as SMTP is not wired up).
+There are no user logins: reviewers just enter a name. Document search is keyword ranking, not embeddings
+(SQL Server Full-Text Search isn't installed on Express).

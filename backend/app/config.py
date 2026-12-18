@@ -1,0 +1,33 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+
+
+def _is_placeholder(key: str) -> bool:
+    k = key.strip().lower()
+    return not k or "..." in k or "placeholder" in k or k.startswith("your") or k == "changeme"
+
+
+_raw_key = os.getenv("ANTHROPIC_API_KEY", "")
+if _is_placeholder(_raw_key):
+    # Treat a template value as "no key": remove it from the environment too, otherwise the SDK
+    # would read the placeholder itself and send it, shadowing a signed-in `ant auth login` profile.
+    os.environ.pop("ANTHROPIC_API_KEY", None)
+    ANTHROPIC_API_KEY = ""
+else:
+    ANTHROPIC_API_KEY = _raw_key.strip()
+HAS_API_KEY = bool(ANTHROPIC_API_KEY)
+
+MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5")
+CLAUDE_TIMEOUT_S = float(os.getenv("CLAUDE_TIMEOUT_S", "60"))
+CLAUDE_MAX_RETRIES = int(os.getenv("CLAUDE_MAX_RETRIES", "2"))  # SDK retries 429/5xx/timeouts with backoff
+
+DB_CONN = os.environ.get(
+    "DB_CONN",
+    r"DRIVER={ODBC Driver 18 for SQL Server};SERVER=.\SQLEXPRESS;DATABASE=opspilot;"
+    r"Trusted_Connection=yes;TrustServerCertificate=yes;",
+)
+MCP_SERVER_PATH = str(Path(__file__).resolve().parents[2] / "mcp_server" / "server.py")

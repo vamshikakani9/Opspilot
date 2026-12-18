@@ -1,0 +1,14 @@
+line-length = 120
+target-version = "py312"
+extend-exclude = [".venv", "frontend", "node_modules"]
+
+[lint]
+select = ["E", "W", "F", "I", "B", "UP"]
+ignore = ["E501"]   # long SQL/prompt strings are fine
+
+[lint.isort]
+known-first-party = ["app", "hooks", "usage_tracking", "helpers", "server", "migrate"]
+
+[lint.per-file-ignores]
+"evaluations/**" = ["B011", "E402"]
+"db/migrate.py" = ["E402"]

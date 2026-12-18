@@ -1,0 +1,45 @@
+# First live run checklist
+
+Everything so far was verified against a *fake* Claude. This is the order to follow the first time a real
+key is available. Stop at any step that fails and fix it before spending more.
+
+## 1. Credentials
+- [ ] Put the key in `.env` (`ANTHROPIC_API_KEY=sk-ant-...`), or sign in with `ant auth login` and leave the key unset.
+- [ ] Restart the backend. `GET http://localhost:8000/api/health` should show `"anthropic_key": true` (it shows
+      `false` for a profile login even though that works).
+
+## 2. See the cost before paying it
+- [ ] `cd evaluations; ..\.venv\Scripts\python estimate_live_cost.py` prints the estimate for the whole suite.
+      Last estimate: ~63 calls, about $0.27 to $1.09 for `claude-sonnet-5-5`, likely about $0.54.
+
+## 3. One cheap call first
+- [ ] `$env:RUN_LIVE_EVALS = "1"`
+- [ ] `..\.venv\Scripts\python -m pytest tests/evaluation -m live -s -k "tiny"` (one triage call).
+
+If this fails, the cause is almost certainly one of the **assumptions that have never met the real API**:
+
+| Assumption | Where | If wrong |
+|---|---|---|
+| `output_config={"effort": "low"}` is accepted | `agent.triage` | 400 error: remove it or change the value |
+| `strict: true` + `additionalProperties: false` on the tool is accepted | `agent.TRIAGE_TOOL` | 400 error: drop `strict` (the code already validates labels) |
+| No `tool_choice` still gets a `record_triage` call from prompt v2 | `prompts/triage/v2.md` | "did not return a valid classification": strengthen the prompt in a new `v3.md` |
+| `max_tokens` (2000 / 4000) leaves room for adaptive thinking | `agent.py`, `analytics.py` | "answer was cut off" errors: raise it |
+| Cache writes cost 1.25x input | `cost_calculator.CACHE_WRITE_MULTIPLIER` | cost numbers slightly off: check the published price |
+| Refusal fallbacks are not enabled | n/a | refusals surface as a 422 |
+
+## 4. Check the numbers are real
+- [ ] Open the **Usage** tab (or `python -m usage_tracking.usage_dashboard 1` from `backend/`).
+      Tokens, cost and latency should be non-zero and match what you expect for one call.
+- [ ] Compare the real per-call tokens with `ASSUMED` in `estimate_live_cost.py` and update it.
+
+## 5. Full suite
+- [ ] `..\.venv\Scripts\python -m pytest tests/evaluation -m live -s`
+- [ ] Read the triage table printed by `test_triage_accuracy` (accuracy floor is 75% for category and priority).
+- [ ] Failures in grounded-draft tests are usually *wording* (the draft says "thirty days"); decide whether the
+      expectation or the prompt is wrong before changing either. Never edit a released prompt version: add a new one
+      (see the `new-prompt-version` skill) and compare with `PROMPT_VERSION_<NAME>`.
+
+## 6. Then the app itself
+- [ ] Start both servers (see the `run-opspilot` skill), open a ticket, click Triage, then Draft reply, approve it,
+      and check the Outbox, Audit and Usage tabs tell the same story.
+- [ ] Ask the Analytics tab "How many tickets are in each status?".

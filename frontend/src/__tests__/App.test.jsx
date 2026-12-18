@@ -1,0 +1,129 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api.js";
+import App from "../App.jsx";
+import Documents from "../pages/Documents.jsx";
+
+vi.mock("../api.js", () => ({
+  api: {
+    health: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), createDocument: vi.fn(),
+    deleteDocument: vi.fn(), outbox: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
+  },
+}));
+
+const HEALTHY = { database: true, anthropic_key: true, model: "claude-sonnet-5-5", outbound_transport: "mock" };
+const USAGE = {
+  totals: { requests: 2, total_tokens: 1500, cost_usd: 0.0054, avg_latency_ms: 120, errors: 1 },
+  by_feature: [{ feature: "triage", requests: 2, total_tokens: 1500, cost_usd: 0.0054, avg_latency_ms: 120, errors: 1 }],
+  by_model: [], daily: [{ day: "2026-01-01", requests: 2, total_tokens: 1500, cost_usd: 0.0054 }],
+  recent_errors: [{ created_at: "2026-01-01", feature: "triage", error: "RateLimitError: boom" }],
+};
+
+beforeEach(() => {
+  api.health.mockResolvedValue(HEALTHY);
+  api.tickets.mockResolvedValue([]);
+  api.documents.mockResolvedValue([]);
+  api.outbox.mockResolvedValue([]);
+  api.audit.mockResolvedValue([]);
+  api.usage.mockResolvedValue(USAGE);
+});
+
+describe("App shell", () => {
+  it("shows no banner when everything is healthy", async () => {
+    render(<App />);
+    await waitFor(() => expect(api.health).toHaveBeenCalled());
+    expect(screen.queryByText(/ANTHROPIC_API_KEY/)).toBeNull();
+    expect(screen.queryByText(/database is unavailable/i)).toBeNull();
+  });
+
+  it("warns when there is no API key", async () => {
+    api.health.mockResolvedValue({ ...HEALTHY, anthropic_key: false });
+    render(<App />);
+    expect(await screen.findByText(/No ANTHROPIC_API_KEY in \.env/)).toBeTruthy();
+  });
+
+  it("warns when the database is down", async () => {
+    api.health.mockResolvedValue({ ...HEALTHY, database: false });
+    render(<App />);
+    expect(await screen.findByText(/The database is unavailable/)).toBeTruthy();
+  });
+
+  it("shows the connection error when the backend is unreachable", async () => {
+    api.health.mockRejectedValue(new Error("Cannot reach the backend. Is it running on port 8000?"));
+    render(<App />);
+    expect(await screen.findByText(/Cannot reach the backend/)).toBeTruthy();
+  });
+
+  it("switches between tabs and remembers the last one", async () => {
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByText("Documents"));
+    expect(await screen.findByText("Knowledge base")).toBeTruthy();
+    fireEvent.click(screen.getByText("Outbox"));
+    expect(await screen.findByText("No messages sent yet. Approve a draft to see it here.")).toBeTruthy();
+    fireEvent.click(screen.getByText("Audit"));
+    expect(await screen.findByText("Nothing logged yet.")).toBeTruthy();
+    unmount();
+    render(<App />);
+    expect(await screen.findByText("Audit log")).toBeTruthy();
+  });
+
+  it("stores the reviewer name when the field loses focus", () => {
+    render(<App />);
+    const input = screen.getByPlaceholderText("Your name");
+    fireEvent.change(input, { target: { value: "Sam" } });
+    expect(localStorage.getItem("opspilot.reviewer")).toBeNull();
+    fireEvent.blur(input);
+    expect(localStorage.getItem("opspilot.reviewer")).toBe("Sam");
+  });
+
+  it("renders the usage dashboard numbers", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByText("Usage"));
+    expect(await screen.findByText("$0.0054", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("1,500", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText(/RateLimitError: boom/)).toBeTruthy();
+  });
+});
+
+describe("Documents page", () => {
+  const DOC = { id: 3, title: "Refund Policy", content: "30 days.", created_at: "2026-01-01T00:00:00" };
+
+  it("lists documents", async () => {
+    api.documents.mockResolvedValue([DOC]);
+    render(<Documents />);
+    expect(await screen.findByText("Refund Policy")).toBeTruthy();
+    expect(screen.getByText("30 days.")).toBeTruthy();
+  });
+
+  it("adds a document and clears the form", async () => {
+    api.createDocument.mockResolvedValue({ id: 4 });
+    render(<Documents />);
+    fireEvent.change(screen.getByPlaceholderText("Title"), { target: { value: "Warranty" } });
+    fireEvent.change(screen.getByPlaceholderText("Content"), { target: { value: "12 months." } });
+    fireEvent.click(screen.getByText("Add"));
+    await waitFor(() => expect(api.createDocument).toHaveBeenCalledWith({ title: "Warranty", content: "12 months." }));
+    await waitFor(() => expect(screen.getByPlaceholderText("Title").value).toBe(""));
+  });
+
+  it("deletes only after confirmation", async () => {
+    api.documents.mockResolvedValue([DOC]);
+    api.deleteDocument.mockResolvedValue({ deleted: 3 });
+    render(<Documents />);
+    await screen.findByText("Refund Policy");
+    vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    fireEvent.click(screen.getByText("Delete"));
+    expect(api.deleteDocument).not.toHaveBeenCalled();
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+    fireEvent.click(screen.getByText("Delete"));
+    await waitFor(() => expect(api.deleteDocument).toHaveBeenCalledWith(3));
+  });
+
+  it("shows add failures", async () => {
+    api.createDocument.mockRejectedValue(new Error("title: String should have at least 1 character"));
+    render(<Documents />);
+    fireEvent.change(screen.getByPlaceholderText("Title"), { target: { value: "x" } });
+    fireEvent.change(screen.getByPlaceholderText("Content"), { target: { value: "y" } });
+    fireEvent.click(screen.getByText("Add"));
+    expect(await screen.findByText(/at least 1 character/)).toBeTruthy();
+  });
+});

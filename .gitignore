@@ -1,0 +1,19 @@
+# secrets and local config
+.env
+.claude/settings.local.json
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# node
+node_modules/
+dist/
+
+# misc
+*.log

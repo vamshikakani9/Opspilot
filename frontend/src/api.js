@@ -1,0 +1,45 @@
+function message(detail, fallback) {
+  if (Array.isArray(detail)) return detail.map((d) => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`).join("; ");
+  return typeof detail === "string" ? detail : fallback;
+}
+
+async function req(path, opts = {}) {
+  let r;
+  try {
+    r = await fetch(`/api${path}`, {
+      headers: { "Content-Type": "application/json" },
+      ...opts,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new Error("Cannot reach the backend. Is it running on port 8000?");
+  }
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}));
+    throw new Error(message(body.detail, r.statusText || `Request failed (${r.status})`));
+  }
+  return r.json();
+}
+
+const qs = (o) => {
+  const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== "" && v != null));
+  return p.toString() ? `?${p}` : "";
+};
+
+export const api = {
+  health: () => req("/health"),
+  tickets: (filters = {}) => req(`/tickets${qs(filters)}`),
+  ticket: (id) => req(`/tickets/${id}`),
+  createTicket: (t) => req("/tickets", { method: "POST", body: t }),
+  triage: (id) => req(`/tickets/${id}/triage`, { method: "POST" }),
+  draft: (id) => req(`/tickets/${id}/draft`, { method: "POST" }),
+  approve: (rid, reviewer, edited_draft) => req(`/replies/${rid}/approve`, { method: "POST", body: { reviewer, edited_draft } }),
+  reject: (rid, reviewer) => req(`/replies/${rid}/reject`, { method: "POST", body: { reviewer } }),
+  documents: () => req("/documents"),
+  createDocument: (d) => req("/documents", { method: "POST", body: d }),
+  deleteDocument: (id) => req(`/documents/${id}`, { method: "DELETE" }),
+  audit: (filters = {}) => req(`/audit${qs(filters)}`),
+  outbox: () => req("/outbox"),
+  usage: (days = 30) => req(`/usage/summary?days=${days}`),
+  ask: (question) => req("/analytics/ask", { method: "POST", body: { question } }),
+};

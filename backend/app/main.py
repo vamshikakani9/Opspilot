@@ -1,0 +1,221 @@
+import logging
+import os
+
+import anthropic
+import pyodbc
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from usage_tracking.usage_dashboard import router as usage_router
+
+from . import agent, analytics, db, outbox
+from .ai_errors import AIError, translate
+from .config import HAS_API_KEY, MODEL
+
+log = logging.getLogger("opspilot")
+app = FastAPI(title="OpsPilot")
+
+
+# ---- error handling: every Claude / database failure becomes a clear JSON error, never a bare 500 ----
+@app.exception_handler(AIError)
+async def _ai_error(_: Request, e: AIError):
+    return JSONResponse({"detail": e.detail}, status_code=e.status_code)
+
+
+@app.exception_handler(anthropic.AnthropicError)
+async def _anthropic_error(_: Request, e: anthropic.AnthropicError):
+    err = translate(e)
+    log.warning("Claude API error: %s: %s", type(e).__name__, e)
+    return JSONResponse({"detail": err.detail}, status_code=err.status_code)
+
+
+@app.exception_handler(TypeError)
+async def _type_error(_: Request, e: TypeError):
+    err = translate(e)  # the SDK raises TypeError when no credential is configured
+    if err.status_code == 500:
+        log.exception("unhandled TypeError")
+        return JSONResponse({"detail": "Internal server error"}, status_code=500)
+    return JSONResponse({"detail": err.detail}, status_code=err.status_code)
+
+
+@app.exception_handler(pyodbc.Error)
+async def _db_error(_: Request, e: pyodbc.Error):
+    log.error("database error: %s", e)
+    return JSONResponse({"detail": "The database is unavailable. Is SQL Server running?"}, status_code=503)
+
+
+@app.get("/api/health")
+def health():
+    try:
+        db.query("SELECT 1 AS ok")
+        database = True
+    except Exception:
+        database = False
+    return {"database": database, "anthropic_key": HAS_API_KEY, "model": MODEL,
+            "outbound_transport": os.getenv("OUTBOUND_TRANSPORT", "mock")}
+
+app.include_router(usage_router)
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
+                   allow_methods=["*"], allow_headers=["*"])
+
+EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+STATUSES = {"new", "triaged", "drafted", "resolved"}
+
+
+class TicketIn(BaseModel):
+    customer_email: str = Field(pattern=EMAIL, max_length=200)
+    subject: str = Field(min_length=1, max_length=300)
+    body: str = Field(min_length=1, max_length=10000)
+
+
+class DocumentIn(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    content: str = Field(min_length=1, max_length=100000)
+
+
+class Decision(BaseModel):
+    reviewer: str = Field(min_length=1, max_length=100)
+    edited_draft: str | None = Field(default=None, max_length=10000)
+
+
+class Question(BaseModel):
+    question: str
+
+
+# ---------------------------------------------------------------- tickets
+@app.get("/api/tickets")
+def list_tickets(status: str | None = None, q: str | None = None):
+    if status and status not in STATUSES:
+        raise HTTPException(422, f"status must be one of {sorted(STATUSES)}")
+    sql, params = "SELECT * FROM tickets WHERE 1=1", []
+    if status:
+        sql += " AND status=?"
+        params.append(status)
+    if q and q.strip():
+        sql += " AND (subject LIKE ? OR body LIKE ? OR customer_email LIKE ?)"
+        params += [f"%{q.strip()}%"] * 3
+    return db.query(sql + " ORDER BY created_at DESC, id DESC", tuple(params))
+
+
+@app.post("/api/tickets", status_code=201)
+def create_ticket(t: TicketIn):
+    tid = db.execute("INSERT tickets (customer_email, subject, body) VALUES (?,?,?)",
+                     (t.customer_email.strip(), t.subject.strip(), t.body.strip()))
+    db.audit("api", "ticket_created", f"ticket={tid}")
+    return db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]
+
+
+@app.get("/api/tickets/{tid}")
+def get_ticket(tid: int):
+    rows = db.query("SELECT * FROM tickets WHERE id=?", (tid,))
+    if not rows:
+        raise HTTPException(404, "ticket not found")
+    return {**rows[0], "replies": db.query("SELECT * FROM replies WHERE ticket_id=? ORDER BY id DESC", (tid,))}
+
+
+def _require_ticket(tid: int):
+    if not db.query("SELECT 1 AS x FROM tickets WHERE id=?", (tid,)):
+        raise HTTPException(404, "ticket not found")
+
+
+@app.post("/api/tickets/{tid}/triage")
+def triage(tid: int):
+    _require_ticket(tid)
+    return agent.triage(tid)
+
+
+@app.post("/api/tickets/{tid}/draft")
+def draft(tid: int):
+    _require_ticket(tid)
+    return {"reply_id": agent.draft(tid)}
+
+
+# ---------------------------------------------------------------- replies
+def _decide(rid: int, status: str, d: Decision):
+    rows = db.query("SELECT * FROM replies WHERE id=?", (rid,))
+    if not rows:
+        raise HTTPException(404, "reply not found")
+    reply = rows[0]
+    if reply["status"] != "pending":
+        raise HTTPException(409, f"reply already {reply['status']}")
+    reviewer = d.reviewer.strip()
+    if not reviewer:
+        raise HTTPException(422, "reviewer name is required")
+
+    if status == "approved":
+        if d.edited_draft is not None:
+            reply["draft"] = d.edited_draft
+            db.execute("UPDATE replies SET draft=? WHERE id=?", (d.edited_draft, rid))
+        ticket = db.query("SELECT * FROM tickets WHERE id=?", (reply["ticket_id"],))[0]
+        try:
+            outbox.deliver(reply, ticket)  # the only place a reply leaves the system
+        except RuntimeError as e:
+            db.audit(reviewer, "reply_delivery_failed", f"reply={rid} {e}")
+            raise HTTPException(502, str(e)) from e
+        db.execute("UPDATE replies SET status='sent', reviewer=?, decided_at=SYSUTCDATETIME() WHERE id=?",
+                   (reviewer, rid))
+        db.execute("UPDATE tickets SET status='resolved', resolved_at=SYSUTCDATETIME() WHERE id=?",
+                   (reply["ticket_id"],))
+    else:
+        db.execute("UPDATE replies SET status='rejected', reviewer=?, decided_at=SYSUTCDATETIME() WHERE id=?",
+                   (reviewer, rid))
+    db.audit(reviewer, f"reply_{status}", f"reply={rid}")
+    return {"reply_id": rid, "status": "sent" if status == "approved" else status}
+
+
+@app.post("/api/replies/{rid}/approve")
+def approve(rid: int, d: Decision):
+    return _decide(rid, "approved", d)
+
+
+@app.post("/api/replies/{rid}/reject")
+def reject(rid: int, d: Decision):
+    return _decide(rid, "rejected", d)
+
+
+# -------------------------------------------------------------- documents
+@app.get("/api/documents")
+def list_documents():
+    return db.query("SELECT id, title, content, created_at FROM documents ORDER BY created_at DESC, id DESC")
+
+
+@app.post("/api/documents", status_code=201)
+def create_document(doc: DocumentIn):
+    did = db.execute("INSERT documents (title, content) VALUES (?,?)", (doc.title.strip(), doc.content.strip()))
+    db.audit("api", "document_created", f"document={did}")
+    return db.query("SELECT id, title, content, created_at FROM documents WHERE id=?", (did,))[0]
+
+
+@app.delete("/api/documents/{did}")
+def delete_document(did: int):
+    if not db.query("SELECT 1 AS x FROM documents WHERE id=?", (did,)):
+        raise HTTPException(404, "document not found")
+    db.execute("DELETE FROM documents WHERE id=?", (did,))
+    db.audit("api", "document_deleted", f"document={did}")
+    return {"deleted": did}
+
+
+# ------------------------------------------------------ audit log / outbox
+@app.get("/api/audit")
+def list_audit(limit: int = Query(100, ge=1, le=500), actor: str | None = None, action: str | None = None):
+    sql, params = "SELECT TOP (?) * FROM audit_log WHERE 1=1", [limit]
+    if actor:
+        sql += " AND actor=?"
+        params.append(actor)
+    if action:
+        sql += " AND action LIKE ?"
+        params.append(f"%{action}%")
+    return db.query(sql + " ORDER BY id DESC", tuple(params))
+
+
+@app.get("/api/outbox")
+def list_outbox(limit: int = Query(100, ge=1, le=500)):
+    return db.query("SELECT TOP (?) * FROM outbox ORDER BY id DESC", (limit,))
+
+
+# -------------------------------------------------------------- analytics
+@app.post("/api/analytics/ask")
+async def ask(q: Question):
+    return {"answer": await analytics.ask(q.question)}
