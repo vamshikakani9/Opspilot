@@ -1,0 +1,12 @@
+{
+  "name": "opspilot-tools",
+  "owner": { "name": "OpsPilot team" },
+  "description": "Claude Code tooling for the OpsPilot repo: workflow skills, slash commands and safety hooks.",
+  "plugins": [
+    {
+      "name": "opspilot",
+      "source": "./plugins/opspilot",
+      "description": "Workflow skills, slash commands and safety hooks for working on the OpsPilot repo."
+    }
+  ]
+}

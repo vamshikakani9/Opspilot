@@ -1,0 +1,5 @@
+{
+  "name": "opspilot",
+  "version": "0.1.0",
+  "description": "OpsPilot team tooling: workflow skills, slash commands and safety hooks for working on the OpsPilot repo (prompts, agent tools, database, tests)."
+}

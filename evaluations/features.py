@@ -40,6 +40,7 @@ FILE_FEATURE = {
     "test_models_and_validation.py": "tickets",
     "test_outbox_delivery.py": "approval",
     "test_prompts.py": "prompts",
+    "test_plugin_sync.py": "test_tooling",
     "test_reporting.py": "test_tooling",
     "test_search_ranking.py": "search",
     "test_search_terms.py": "search",
