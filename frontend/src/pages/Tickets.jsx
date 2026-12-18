@@ -165,6 +165,8 @@ function describeStep(s) {
   switch (s.action) {
     case "triage": return { title: "Triage", note: s.outcome };
     case "tool:search_docs": return { title: "search_docs", mono: true, note: [input.query && `“${input.query}”`, s.outcome].filter(Boolean).join(" → ") };
+    case "tool:get_customer_history": return { title: "get_customer_history", mono: true, note: s.outcome };
+    case "tool:get_ticket": return { title: "get_ticket", mono: true, note: s.outcome || (input.ticket_id && `Ticket #${input.ticket_id}`) };
     case "tool:draft_reply": return { title: "draft_reply", mono: true, note: s.outcome || "Saved as pending" };
     case "security_flag": return { title: "Flagged", note: s.outcome };
     case "auto_triage_failed": return { title: "Automatic triage failed", note: `${s.outcome || "Unknown error"}. Press Triage to try again.` };

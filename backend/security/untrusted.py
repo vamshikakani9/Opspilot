@@ -50,6 +50,23 @@ def wrap_documents(docs: list[dict]) -> str:
     return f"<documents>\n{inner}\n</documents>"
 
 
+def wrap_history(tickets: list[dict]) -> str:
+    """A customer's earlier tickets as data: subjects and summaries come from the customer's own words.
+    Each item needs id, date, status, category, priority, subject, summary and reply_sent."""
+    if not tickets:
+        return wrap("customer_history", "No earlier tickets from this customer.")
+    keys = ("id", "date", "status", "category", "priority", "subject", "reply_sent")
+    inner = "\n".join(wrap("past_ticket", t.get("summary") or "(no summary)", **{k: t.get(k, "") for k in keys}) for t in tickets)
+    return f"<customer_history>\n{inner}\n</customer_history>"
+
+
+def wrap_past_ticket(meta: dict, subject, body, sent_replies: list) -> str:
+    """One earlier ticket in full as data. `meta` holds the short fields (id, date, status...), which are escaped too."""
+    attrs = "".join(f' {k}="{_attr(v)}"' for k, v in meta.items())
+    parts = [wrap("subject", subject), wrap("body", body), *[wrap("sent_reply", r) for r in sent_replies]]
+    return f"<past_ticket{attrs}>\n" + "\n".join(parts) + "\n</past_ticket>"
+
+
 def wrap_sources(docs: list[dict]) -> str:
     """Documents as numbered data, so an answer can cite them as [1], [2]. Text is escaped like any untrusted text.
     `docs` items need `title` and `content` (the text to show Claude); the number is the position, from 1."""

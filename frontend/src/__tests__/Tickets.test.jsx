@@ -560,6 +560,22 @@ describe("Tickets page", () => {
       expect(screen.getByText(/so Claude was asked again/)).toBeTruthy();
     });
 
+    it("shows the history tools in the agent steps with what they found", async () => {
+      // The reviewer can see that the agent looked at the customer's earlier tickets, and which one it read.
+      const step = (id, action, detail, outcome) => ({ id, actor: "agent", action, detail, outcome, created_at: "2026-01-01T00:00:00" });
+      api.steps.mockResolvedValue([
+        step(1, "tool:get_customer_history", "{}", "2 earlier ticket(s) found"),
+        step(2, "tool:get_ticket", '{"ticket_id": 4}', "Read earlier ticket #4"),
+      ]);
+      api.ticket.mockResolvedValue(detail([]));
+      render(<Tickets reviewer="Sam" />);
+      await open();
+      expect(await screen.findByText("get_customer_history")).toBeTruthy();
+      expect(screen.getByText("2 earlier ticket(s) found")).toBeTruthy();
+      expect(screen.getByText("get_ticket")).toBeTruthy();
+      expect(screen.getByText("Read earlier ticket #4")).toBeTruthy();
+    });
+
     it("shows a draft added from Ask Docs in the agent steps", async () => {
       api.steps.mockResolvedValue([{ id: 1, actor: "Sam", action: "reply_from_docs", detail: "ticket=1 reply=5 docs=7", outcome: "Draft added from an Ask Docs answer; it still needs approval.", created_at: "2026-01-01T00:00:00" }]);
       api.ticket.mockResolvedValue(detail([]));

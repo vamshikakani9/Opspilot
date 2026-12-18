@@ -7,7 +7,7 @@ Register hooks in PRE_HOOKS / POST_HOOKS below. "*" hooks run for every tool,
 then hooks registered for the specific tool name. Hooks run in listed order.
 """
 from .post_tool import audit_tool_call, truncate_result
-from .pre_tool import block_send_tools, block_unsafe_sql, validate_draft_reply
+from .pre_tool import block_send_tools, block_unsafe_sql, validate_draft_reply, validate_get_ticket
 
 
 class HookBlocked(Exception):
@@ -17,6 +17,7 @@ class HookBlocked(Exception):
 PRE_HOOKS = {
     "*": [block_send_tools.hook],
     "draft_reply": [validate_draft_reply.hook],
+    "get_ticket": [validate_get_ticket.hook],
     "run_select": [block_unsafe_sql.hook],
 }
 

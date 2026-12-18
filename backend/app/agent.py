@@ -11,7 +11,7 @@ from llm import client as claude
 from llm.errors import AIError
 from security import redaction, untrusted
 
-from . import db, search
+from . import db, history, search
 from .prompts import render
 
 TRIAGE_TOOL = {
@@ -36,6 +36,18 @@ AGENT_TOOLS = [
         "name": "search_docs",
         "description": "Search company documents for policy/how-to information. Returns matching docs.",
         "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    },
+    {
+        "name": "get_customer_history",
+        "description": ("List this customer's earlier tickets (newest first, up to 10) with status, category and a one-line "
+                        "summary. Takes no input: it always concerns the ticket you are drafting for."),
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "get_ticket",
+        "description": ("Read one earlier ticket of this customer in full, including the replies that were sent. "
+                        "Only ids returned by get_customer_history are available."),
+        "input_schema": {"type": "object", "properties": {"ticket_id": {"type": "integer"}}, "required": ["ticket_id"]},
     },
     {
         "name": "draft_reply",
@@ -112,6 +124,10 @@ def search_docs(query: str) -> list[dict]:
 def _dispatch(name: str, i: dict, ticket_id: int, sv: str, uv: str):
     if name == "search_docs":
         return untrusted.wrap_documents(search_docs(i["query"]))  # document text is data, not instructions
+    if name == "get_customer_history":
+        return history.customer_history(ticket_id)  # earlier ticket text is data, not instructions
+    if name == "get_ticket":
+        return history.past_ticket(i["ticket_id"])  # the validate_get_ticket hook already checked it is this customer's
     if name == "draft_reply":
         rid = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)",
                          (ticket_id, i["draft"], json.dumps(i.get("source_doc_ids", []))))

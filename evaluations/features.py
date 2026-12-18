@@ -72,6 +72,8 @@ FILE_FEATURE = {
     "test_ask_docs.py": "ask_docs",
     "test_ask_docs_logic.py": "ask_docs",
     "test_reply_from_docs.py": "ask_docs",
+    "test_customer_history.py": "drafting",
+    "test_customer_history_logic.py": "drafting",
     "test_streaming_usage.py": "usage",
     "test_ticket_lifecycle.py": "end_to_end",
     "test_usage_dashboard.py": "usage",
