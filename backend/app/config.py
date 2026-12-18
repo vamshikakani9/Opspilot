@@ -24,6 +24,8 @@ HAS_API_KEY = bool(ANTHROPIC_API_KEY)
 MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5")
 CLAUDE_TIMEOUT_S = float(os.getenv("CLAUDE_TIMEOUT_S", "60"))
 CLAUDE_MAX_RETRIES = int(os.getenv("CLAUDE_MAX_RETRIES", "2"))  # SDK retries 429/5xx/timeouts with backoff
+# Triage every new ticket in the background right after it is created. Each one is a paid Claude call; set 0 to turn it off.
+AUTO_TRIAGE = os.getenv("AUTO_TRIAGE", "1").strip().lower() not in ("0", "false", "no", "off", "")
 
 DB_CONN = os.environ.get(
     "DB_CONN",

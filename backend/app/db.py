@@ -32,6 +32,8 @@ def execute(sql: str, params: tuple = ()) -> int | None:
         return row[0] if row else None
 
 
-def audit(actor: str, action: str, detail: str = ""):
-    # audit_log is read by people and by Claude-adjacent tooling: never let a card number or key into it
-    execute("INSERT audit_log (actor, action, detail) VALUES (?,?,?)", (actor, action, redaction.redact(detail)))
+def audit(actor: str, action: str, detail: str = "", ticket_id: int | None = None, outcome: str | None = None):
+    """Append to audit_log. `ticket_id` ties the row to a ticket (shown as the agent's steps on the ticket page);
+    `outcome` is a short result note. Card numbers and keys never reach the log."""
+    execute("INSERT audit_log (actor, action, detail, ticket_id, outcome) VALUES (?,?,?,?,?)",
+            (actor, action, redaction.redact(detail), ticket_id, redaction.scrub(outcome, 400) if outcome else None))

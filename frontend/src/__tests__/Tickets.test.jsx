@@ -5,7 +5,7 @@ import Tickets from "../pages/Tickets.jsx";
 
 vi.mock("../api.js", () => ({
   api: {
-    tickets: vi.fn(), ticket: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
+    health: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
     draft: vi.fn(), approve: vi.fn(), reject: vi.fn(),
   },
 }));
@@ -20,6 +20,8 @@ const PENDING = { id: 5, status: "pending", draft: "Hello Ann", reviewer: null }
 beforeEach(() => {
   api.tickets.mockResolvedValue([T1, T2]);
   api.ticket.mockResolvedValue(detail([PENDING]));
+  api.steps.mockResolvedValue([]);
+  api.health.mockResolvedValue({ database: true, anthropic_key: true, auto_triage: true });
 });
 
 const open = async (title = "Refund please") => {
@@ -115,8 +117,96 @@ describe("Tickets page", () => {
     render(<Tickets reviewer="" />);
     await open();
     expect(screen.getByText("AI triage").parentElement.textContent).toMatch(/BillingUrgentNegativeTriaged|Category.*Billing.*Priority.*Urgent/);
-    expect(screen.getByText(/customer email and card numbers are not sent to Claude/)).toBeTruthy();
+    expect(screen.getByText(/emails, phone numbers and card numbers are masked before text reaches Claude/)).toBeTruthy();
     expect(screen.getByText(/No drafts yet/)).toBeTruthy();
+  });
+
+  it("shows the AI summary under the triage result, and nothing when there is none", async () => {
+    api.ticket.mockResolvedValue({ ...detail([]), category: "billing", priority: "high", sentiment: "negative", status: "triaged", summary: "Charged twice for INV-20931." });
+    const { unmount } = render(<Tickets reviewer="" />);
+    await open();
+    expect(screen.getByText("Charged twice for INV-20931.")).toBeTruthy();
+    unmount();
+    api.ticket.mockResolvedValue({ ...detail([]), category: "billing", priority: "high", sentiment: "negative", status: "triaged", summary: null });
+    render(<Tickets reviewer="" />);
+    await open();
+    expect(document.querySelector(".summary")).toBeNull();
+  });
+
+  it("lists the agent's steps in order with what each one did", async () => {
+    api.steps.mockResolvedValue([
+      { id: 1, actor: "agent", action: "triage", detail: "{}", outcome: "billing · high · negative", created_at: "2026-01-01T00:00:00" },
+      { id: 2, actor: "agent", action: "tool:search_docs", detail: '{"query": "refund duplicate"}', outcome: "1 document(s) found: Refund Policy", created_at: "2026-01-01T00:00:05" },
+      { id: 3, actor: "agent", action: "tool:draft_reply", detail: "{}", outcome: "Saved as pending, waiting for a human", created_at: "2026-01-01T00:00:09" },
+      { id: 4, actor: "Sam", action: "reply_approved", detail: "reply=5", outcome: null, created_at: "2026-01-01T00:01:00" },
+    ]);
+    render(<Tickets reviewer="" />);
+    await open();
+    const steps = [...document.querySelectorAll(".steps li")].map((li) => li.textContent);
+    expect(steps).toHaveLength(4);
+    expect(steps[0]).toContain("Triage");
+    expect(steps[0]).toContain("billing · high · negative");
+    expect(steps[1]).toContain("search_docs");
+    expect(steps[1]).toContain("“refund duplicate” → 1 document(s) found: Refund Policy");
+    expect(steps[2]).toContain("Saved as pending, waiting for a human");
+    expect(steps[3]).toContain("Approved");
+    expect(steps[3]).toContain("by Sam");
+  });
+
+  it("explains an empty step list and copes with unknown actions and unreadable detail", async () => {
+    const { unmount } = render(<Tickets reviewer="" />);
+    await open();
+    expect(screen.getByText(/Nothing yet\. Triage or draft/)).toBeTruthy();
+    unmount();
+    api.steps.mockResolvedValue([
+      { id: 9, actor: "agent", action: "tool:new_thing", detail: "not json{", outcome: null, created_at: "2026-01-01T00:00:00" },
+      { id: 10, actor: "agent", action: "security_flag", detail: "x", outcome: "Text looks like instructions to the AI: bypass_review", created_at: "2026-01-01T00:00:01" },
+    ]);
+    render(<Tickets reviewer="" />);
+    await open();
+    const steps = [...document.querySelectorAll(".steps li")].map((li) => li.textContent);
+    expect(steps[0]).toContain("new_thing");
+    expect(steps[1]).toContain("Flagged");
+  });
+
+  it("says triage is running for a brand-new untriaged ticket, and stops saying so once it has failed", async () => {
+    const fresh = new Date(Date.now() - 20_000).toISOString().replace("Z", "");
+    api.ticket.mockResolvedValue({ ...detail([]), created_at: fresh });
+    const { unmount } = render(<Tickets reviewer="" />);
+    await open();
+    expect(await screen.findByText("Triage is running automatically…")).toBeTruthy();
+    unmount();
+    api.steps.mockResolvedValue([{ id: 1, actor: "agent", action: "auto_triage_failed", detail: "x", outcome: "Claude is not configured: set ANTHROPIC_API_KEY", created_at: fresh }]);
+    render(<Tickets reviewer="" />);
+    await open();
+    await waitFor(() => expect(screen.queryByText("Triage is running automatically…")).toBeNull());
+    expect(screen.getByText(/Automatic triage failed/)).toBeTruthy();
+    expect(screen.getByText(/Claude is not configured.*Press Triage to try again\./)).toBeTruthy();
+  });
+
+  it("does not claim triage is running when automatic triage is off, or the ticket is old or already triaged", async () => {
+    const fresh = new Date(Date.now() - 20_000).toISOString().replace("Z", "");
+    api.health.mockResolvedValue({ auto_triage: false });
+    api.ticket.mockResolvedValue({ ...detail([]), created_at: fresh });
+    const { unmount } = render(<Tickets reviewer="" />);
+    await open();
+    expect(await screen.findByText(/Automatic triage is off/)).toBeTruthy();
+    unmount();
+    api.health.mockResolvedValue({ auto_triage: true });
+    api.ticket.mockResolvedValue(detail([]));   // created in 2026-01: long ago
+    render(<Tickets reviewer="" />);
+    await open();
+    expect(screen.queryByText("Triage is running automatically…")).toBeNull();
+    expect(screen.getByText("Not triaged yet. Press “Triage” to classify it.")).toBeTruthy();
+  });
+
+  it("refreshes the steps after triage", async () => {
+    api.triage.mockResolvedValue({ category: "billing" });
+    render(<Tickets reviewer="" />);
+    await open();
+    const before = api.steps.mock.calls.length;
+    fireEvent.click(screen.getByText("Triage"));
+    await waitFor(() => expect(api.steps.mock.calls.length).toBeGreaterThan(before));
   });
 
   it("says so when a ticket has not been triaged and goes back to the list", async () => {

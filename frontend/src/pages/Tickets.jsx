@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { Badge, LABELS, PageHeader, cap } from "../components.jsx";
 import { ago, fmt, useLoad } from "../hooks.js";
@@ -110,8 +110,57 @@ function Inbox({ onOpen }) {
   );
 }
 
+/** What the AI and the reviewers did on this ticket, oldest first (from the audit log). */
+function describeStep(s) {
+  const input = (() => { try { return JSON.parse(s.detail || "{}"); } catch { return {}; } })();
+  switch (s.action) {
+    case "triage": return { title: "Triage", note: s.outcome };
+    case "tool:search_docs": return { title: "search_docs", mono: true, note: [input.query && `“${input.query}”`, s.outcome].filter(Boolean).join(" → ") };
+    case "tool:draft_reply": return { title: "draft_reply", mono: true, note: s.outcome || "Saved as pending" };
+    case "security_flag": return { title: "Flagged", note: s.outcome };
+    case "auto_triage_failed": return { title: "Automatic triage failed", note: `${s.outcome || "Unknown error"}. Press Triage to try again.` };
+    case "ticket_created": return { title: "Ticket created", note: "" };
+    case "reply_approved": return { title: "Approved", note: `by ${s.actor}` };
+    case "reply_rejected": return { title: "Rejected", note: `by ${s.actor}` };
+    case "reply_delivery_failed": return { title: "Delivery failed", note: s.detail };
+    default: return { title: s.action.replace(/^tool:/, ""), mono: s.action.startsWith("tool:"), note: s.outcome || "" };
+  }
+}
+
+function AgentSteps({ steps }) {
+  return (
+    <div className="card">
+      <strong>Agent steps</strong>
+      {steps.length === 0 ? <p className="meta">Nothing yet. Triage or draft to see what the AI does.</p> : (
+        <ol className="steps">
+          {steps.map((s) => {
+            const d = describeStep(s);
+            return (
+              <li key={s.id}>
+                <div>{d.mono ? <code>{d.title}</code> : <strong>{d.title}</strong>}</div>
+                {d.note && <div className="meta">{d.note}</div>}
+                <div className="meta" title={fmt(s.created_at)}>{ago(s.created_at)}</div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function TicketDetail({ id, reviewer, onBack }) {
-  const { data: t, error: loadError, reload } = useLoad(() => api.ticket(id), [id], 10000);
+  // A brand-new ticket is triaged in the background within seconds, so check often until that has happened.
+  const [pollMs, setPollMs] = useState(3000);
+  const { data: t, error: loadError, reload: reloadTicket } = useLoad(() => api.ticket(id), [id], pollMs);
+  const { data: steps, reload: reloadSteps } = useLoad(() => api.steps(id), [id], pollMs);
+  const { data: health } = useLoad(() => api.health(), [id]);
+  const autoTriage = health?.auto_triage !== false;   // unknown (older backend) counts as on
+  const failed = (steps || []).some((s) => s.action === "auto_triage_failed");
+  const waiting = autoTriage && !failed && !!t && t.status === "new"
+    && Date.now() - new Date(t.created_at + (t.created_at.endsWith("Z") ? "" : "Z")).getTime() < 120000;
+  useEffect(() => { setPollMs(waiting || !t ? 3000 : 10000); }, [waiting, !!t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reload = async () => { await Promise.all([reloadTicket(), reloadSteps()]); };
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [edit, setEdit] = useState({});
@@ -189,11 +238,13 @@ function TicketDetail({ id, reviewer, onBack }) {
                 <div><dt>Sentiment</dt><dd>{cap(t.sentiment) || "—"}</dd></div>
                 <div><dt>Status</dt><dd>{LABELS[t.status] || t.status}</dd></div>
               </dl>
-            ) : <p className="meta">Not triaged yet. Press “Triage” to classify it.</p>}
+            ) : <p className="meta">{waiting ? "Triage is running automatically…" : (autoTriage ? "Not triaged yet. Press “Triage” to classify it." : "Not triaged yet. Automatic triage is off: press “Triage” to classify it.")}</p>}
+            {t.summary && <p className="summary">{t.summary}</p>}
           </div>
+          <AgentSteps steps={steps || []} />
           <p className="guardrails">
-            Guardrails: customer email and card numbers are not sent to Claude · ticket text is treated as data, not
-            instructions · nothing is sent until a person approves.
+            Guardrails: emails, phone numbers and card numbers are masked before text reaches Claude · ticket text is
+            treated as data, not instructions · nothing is sent until a person approves.
           </p>
         </aside>
       </div>

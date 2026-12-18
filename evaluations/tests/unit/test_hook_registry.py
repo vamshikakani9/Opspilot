@@ -71,6 +71,6 @@ def test_audit_hook_never_breaks_the_agent_when_the_database_fails(monkeypatch):
 
 def test_audit_hook_truncates_huge_inputs(monkeypatch):
     got = []
-    monkeypatch.setattr(db, "audit", lambda actor, action, detail="": got.append((actor, action, detail)))
+    monkeypatch.setattr(db, "audit", lambda actor, action, detail="", **k: got.append((actor, action, detail)))
     audit_tool_call.hook("search_docs", {"query": "x" * 5000}, "r")
     assert got[0][:2] == ("agent", "tool:search_docs") and len(got[0][2]) <= 1000

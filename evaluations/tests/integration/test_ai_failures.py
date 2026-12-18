@@ -94,7 +94,7 @@ def test_good_triage_still_works_through_the_api(api, make_ticket, monkeypatch):
     tid = make_ticket()
     monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("record_triage", GOOD_TRIAGE))))
     r = api.post(f"/api/tickets/{tid}/triage")
-    assert r.status_code == 200 and r.json() == GOOD_TRIAGE
+    assert r.status_code == 200 and r.json() == {**GOOD_TRIAGE, "summary": None}   # no summary sent, none stored
 
 
 def test_triage_request_does_not_force_tool_choice(make_ticket, monkeypatch):

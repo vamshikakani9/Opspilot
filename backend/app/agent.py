@@ -6,6 +6,7 @@ stores a row with status='pending'; a human must approve it via the API.
 import json
 
 from hooks import run_tool
+from hooks.context import current_ticket
 from llm import client as claude
 from llm.errors import AIError
 from security import redaction, untrusted
@@ -24,8 +25,9 @@ TRIAGE_TOOL = {
             "category": {"type": "string", "enum": ["billing", "account", "shipping", "technical", "other"]},
             "priority": {"type": "string", "enum": ["low", "medium", "high", "urgent"]},
             "sentiment": {"type": "string", "enum": ["positive", "neutral", "negative"]},
+            "summary": {"type": "string", "description": "One plain sentence saying what the customer wants or what went wrong."},
         },
-        "required": ["category", "priority", "sentiment"],
+        "required": ["category", "priority", "sentiment", "summary"],
     },
 }
 
@@ -51,13 +53,14 @@ AGENT_TOOLS = [
 
 
 def _ticket_for_claude(ticket_id: int) -> str:
-    """The ticket as data: card numbers and keys removed, wrapped so it cannot pose as instructions.
-    Possible injection phrasing is noted in the audit log (the UI warns the reviewer separately)."""
+    """The ticket as data: card numbers, keys, emails and phone numbers masked, wrapped so it cannot pose as
+    instructions. Possible injection phrasing is noted in the audit log (the UI warns the reviewer separately)."""
     t = db.query("SELECT subject, body FROM tickets WHERE id=?", (ticket_id,))[0]
     flags = untrusted.scan(f"{t['subject']}\n{t['body']}")
     if flags:
-        db.audit("agent", "security_flag", f"ticket={ticket_id} flags={','.join(flags)}")
-    return untrusted.wrap_ticket(redaction.redact(t["subject"]), redaction.redact(t["body"]))
+        db.audit("agent", "security_flag", f"ticket={ticket_id} flags={','.join(flags)}", ticket_id=ticket_id,
+                 outcome="Text looks like instructions to the AI: " + ", ".join(flags))
+    return untrusted.wrap_ticket(redaction.redact_pii(t["subject"]), redaction.redact_pii(t["body"]))
 
 
 def triage(ticket_id: int) -> dict:
@@ -67,12 +70,16 @@ def triage(ticket_id: int) -> dict:
     resp = claude.create("triage", tools=[TRIAGE_TOOL], messages=[{"role": "user", "content": prompt}])
     result = next((b.input for b in resp.content if b.type == "tool_use" and b.name == "record_triage"), None)
     props = TRIAGE_TOOL["input_schema"]["properties"]
-    if not result or any(result.get(k) not in props[k]["enum"] for k in props):
+    if not result or any(result.get(k) not in props[k]["enum"] for k in ("category", "priority", "sentiment")):
         raise AIError("Claude did not return a valid classification. Try again.", 502)
-    db.execute("UPDATE tickets SET category=?, priority=?, sentiment=?, status='triaged' WHERE id=?",
-               (result["category"], result["priority"], result["sentiment"], ticket_id))
-    db.audit("agent", "triage", json.dumps({"ticket_id": ticket_id, "prompt_version": pv, **result}))
-    return result
+    # A missing or blank summary is not worth failing the triage for: the classification is what drives the workflow.
+    summary = result.get("summary")
+    summary = redaction.redact_pii(summary).strip()[:500] if isinstance(summary, str) and summary.strip() else None
+    db.execute("UPDATE tickets SET category=?, priority=?, sentiment=?, summary=?, status='triaged' WHERE id=?",
+               (result["category"], result["priority"], result["sentiment"], summary, ticket_id))
+    db.audit("agent", "triage", json.dumps({"ticket_id": ticket_id, "prompt_version": pv, **result}), ticket_id=ticket_id,
+             outcome=f"{result['category']} · {result['priority']} · {result['sentiment']}")
+    return {**result, "summary": summary}
 
 
 def search_docs(query: str) -> list[dict]:
@@ -86,7 +93,8 @@ def _dispatch(name: str, i: dict, ticket_id: int, sv: str, uv: str):
         rid = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)",
                          (ticket_id, i["draft"], json.dumps(i.get("source_doc_ids", []))))
         db.execute("UPDATE tickets SET status='drafted' WHERE id=?", (ticket_id,))
-        db.audit("agent", "draft_reply", f"ticket={ticket_id} reply={rid} prompts=draft_system:{sv},draft_user:{uv}")
+        db.audit("agent", "draft_reply", f"ticket={ticket_id} reply={rid} prompts=draft_system:{sv},draft_user:{uv}",
+                 ticket_id=ticket_id)
         return {"reply_id": rid}
     raise ValueError(f"unknown tool {name}")
 
@@ -96,6 +104,14 @@ def draft(ticket_id: int, max_turns: int = 6) -> int:
     user_prompt, uv = render("draft_user", ticket=_ticket_for_claude(ticket_id))
     system, sv = render("draft_system")
     messages = [{"role": "user", "content": user_prompt}]
+    token = current_ticket.set(ticket_id)  # tool hooks attach their audit rows to this ticket
+    try:
+        return _draft_loop(ticket_id, system, sv, uv, messages, max_turns)
+    finally:
+        current_ticket.reset(token)
+
+
+def _draft_loop(ticket_id: int, system: str, sv: str, uv: str, messages: list, max_turns: int) -> int:
     for _ in range(max_turns):
         resp = claude.create("draft", system=system, tools=AGENT_TOOLS, messages=messages)
         messages.append({"role": "assistant", "content": resp.content})

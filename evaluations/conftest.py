@@ -8,6 +8,8 @@ from dotenv import load_dotenv
 
 import features
 
+os.environ.setdefault("AUTO_TRIAGE", "0")  # tests that want it monkeypatch app.main.AUTO_TRIAGE; set before app.config is imported
+
 ROOT = Path(__file__).resolve().parents[1]
 for p in (ROOT / "backend", ROOT / "mcp_server", ROOT / "db"):
     sys.path.insert(0, str(p))

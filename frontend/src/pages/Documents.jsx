@@ -51,8 +51,8 @@ export default function Documents() {
       </form>
       <form className="card" onSubmit={upload}>
         <strong>Upload a file</strong>
-        <p className="meta">Text files (.txt, .md, .csv, .json, .log) or PDFs with selectable text. Up to 5 MB.</p>
-        <input key={fileKey} type="file" aria-label="File" accept=".txt,.md,.markdown,.csv,.log,.json,.pdf"
+        <p className="meta">Text files (.txt, .md, .csv, .json, .log), Word documents (.docx) or PDFs with selectable text. Up to 5 MB.</p>
+        <input key={fileKey} type="file" aria-label="File" accept=".txt,.md,.markdown,.csv,.log,.json,.pdf,.docx"
                onChange={(e) => setFile(e.target.files?.[0] || null)} />
         <input placeholder="Title (optional, defaults to the file name)" value={upTitle}
                onChange={(e) => setUpTitle(e.target.value)} maxLength={300} />

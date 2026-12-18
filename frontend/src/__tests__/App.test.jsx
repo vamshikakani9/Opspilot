@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import App from "../App.jsx";
+import Analytics from "../pages/Analytics.jsx";
 import Documents from "../pages/Documents.jsx";
 
 vi.mock("../api.js", () => ({
@@ -147,6 +148,12 @@ describe("Documents page", () => {
     return file;
   };
 
+  it("offers Word documents for upload and says so", () => {
+    render(<Documents />);
+    expect(screen.getByLabelText("File").getAttribute("accept")).toContain(".docx");
+    expect(screen.getByText(/Word documents \(\.docx\)/)).toBeTruthy();
+  });
+
   it("keeps Upload disabled until a file is chosen", () => {
     render(<Documents />);
     expect(screen.getByText("Upload").disabled).toBe(true);
@@ -207,5 +214,54 @@ describe("Documents page", () => {
     fireEvent.change(screen.getByPlaceholderText("Content"), { target: { value: "y" } });
     fireEvent.click(screen.getByText("Add"));
     expect(await screen.findByText(/at least 1 character/)).toBeTruthy();
+  });
+});
+
+
+describe("Analytics page", () => {
+  const ask = async (q = "how many tickets?") => {
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\./), { target: { value: q } });
+    fireEvent.click(screen.getByText("Ask"));
+  };
+
+  it("shows the answer and hides the generated SQL until asked for", async () => {
+    api.ask.mockResolvedValue({ answer: "13 tickets.", queries: [{ sql: "SELECT COUNT(*) FROM tickets", ok: true }] });
+    render(<Analytics />);
+    await ask();
+    expect(await screen.findByText("13 tickets.")).toBeTruthy();
+    expect(screen.queryByText(/SELECT COUNT/)).toBeNull();
+    fireEvent.click(screen.getByText("Show generated SQL"));
+    expect(screen.getByText(/SELECT COUNT\(\*\) FROM tickets/)).toBeTruthy();
+    expect(screen.getByText(/-- read-only query SELECT COUNT/)).toBeTruthy();   // the browser folds the newline
+    fireEvent.click(screen.getByText("Hide generated SQL"));
+    expect(screen.queryByText(/SELECT COUNT/)).toBeNull();
+  });
+
+  it("numbers several queries and labels one that was rejected", async () => {
+    api.ask.mockResolvedValue({ answer: "ok", queries: [{ sql: "SELECT 1", ok: true }, { sql: "SELECT * FROM audit_log", ok: false }] });
+    render(<Analytics />);
+    await ask();
+    fireEvent.click(await screen.findByText("Show generated SQL"));
+    expect(screen.getByText(/-- read-only query 1 SELECT 1/)).toBeTruthy();
+    expect(screen.getByText(/-- read-only query 2 \(rejected or failed\) SELECT \* FROM audit_log/)).toBeTruthy();
+  });
+
+  it("offers no SQL button when no query ran or the backend sends none", async () => {
+    api.ask.mockResolvedValueOnce({ answer: "I do not need data for that.", queries: [] });
+    api.ask.mockResolvedValueOnce({ answer: "older backend" });
+    render(<Analytics />);
+    await ask("hi");
+    await screen.findByText("I do not need data for that.");
+    await ask("again");
+    await screen.findByText("older backend");
+    expect(screen.queryByText("Show generated SQL")).toBeNull();
+  });
+
+  it("shows a failed question as an error without a SQL button", async () => {
+    api.ask.mockRejectedValue(new Error("Claude is not configured"));
+    render(<Analytics />);
+    await ask();
+    expect(await screen.findByText("Error: Claude is not configured")).toBeTruthy();
+    expect(screen.queryByText("Show generated SQL")).toBeNull();
   });
 });

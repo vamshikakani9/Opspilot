@@ -64,6 +64,29 @@ def redact(text) -> str:
     return _SECRET.sub(SECRET_PLACEHOLDER, out)
 
 
+EMAIL_PLACEHOLDER = "[email removed]"
+PHONE_PLACEHOLDER = "[phone removed]"
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+# Phone numbers need visible structure so order numbers, dates and IPs are left alone:
+#   "+" followed by 8-15 digits (spaces, dots, dashes or brackets allowed), or
+#   groups of digits joined by a separator: 555-123-4567, (555) 123-4567, 020 7946 0958, +1 555 123 4567.
+_PHONE = re.compile(
+    r"(?<![\w.+])(?:"
+    r"\+\d{1,3}[ .-]?(?:\(\d{1,4}\)[ .-]?)?\d{1,4}(?:[ .-]?\d{2,4}){1,4}"
+    r"|(?:\(\d{2,4}\)[ .-]?|\d{2,4}[ .-])\d{3,4}[ .-]\d{3,4}"
+    r")(?![\w.]*\w)")
+
+
+def redact_pii(text) -> str:
+    """redact() plus email addresses and structured phone numbers: for ticket text that leaves for Claude.
+
+    Kept separate from redact() because the audit log must keep emails (they say who a reply went to).
+    Names and street addresses are not detected, and a bare run of digits with no separators is left alone.
+    """
+    out = _EMAIL.sub(EMAIL_PLACEHOLDER, redact(text))
+    return _PHONE.sub(PHONE_PLACEHOLDER, out)
+
+
 def scrub(text, limit: int | None = None) -> str:
     """redact, then cut to `limit` characters (for log and audit fields)."""
     out = redact(text)

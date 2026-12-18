@@ -8,15 +8,21 @@ from mcp.client.stdio import stdio_client
 from hooks import HookBlocked, run_post, run_pre
 from llm import client as claude
 from llm.errors import AIError
-from security import untrusted
+from security import redaction, untrusted
 
 from .config import MCP_SERVER_PATH
 from .prompts import render
 
 
 async def ask(question: str, max_turns: int = 8) -> str:
+    return (await ask_with_sql(question, max_turns))[0]
+
+
+async def ask_with_sql(question: str, max_turns: int = 8) -> tuple[str, list[dict]]:
+    """The answer plus every SQL query Claude ran to get it: [{"sql": ..., "ok": bool}], in order."""
+    queries: list[dict] = []
     try:
-        return await _ask(question, max_turns)
+        return await _ask(question, max_turns, queries), queries
     except BaseExceptionGroup as eg:
         # The MCP client runs in an anyio task group, which wraps any error raised inside it.
         # Unwrap so callers see the real exception (e.g. a Claude rate limit) and can handle it.
@@ -28,7 +34,7 @@ async def ask(question: str, max_turns: int = 8) -> str:
         raise err from None
 
 
-async def _ask(question: str, max_turns: int) -> str:
+async def _ask(question: str, max_turns: int, queries: list[dict]) -> str:
     params = StdioServerParameters(command=sys.executable, args=[MCP_SERVER_PATH])
     async with AsyncExitStack() as stack:
         read, write = await stack.enter_async_context(stdio_client(params))
@@ -53,6 +59,8 @@ async def _ask(question: str, max_turns: int) -> str:
                                     "content": f"Blocked by hook: {e}", "is_error": True})
                     continue
                 r = await session.call_tool(c.name, tool_in)
+                if c.name == "run_select":
+                    queries.append({"sql": redaction.redact(tool_in.get("sql", "")), "ok": not r.isError})
                 text = run_post(c.name, tool_in, "".join(x.text for x in r.content if hasattr(x, "text")))
                 # Query results hold stored customer text: hand them to Claude as data.
                 results.append({"type": "tool_result", "tool_use_id": c.id,

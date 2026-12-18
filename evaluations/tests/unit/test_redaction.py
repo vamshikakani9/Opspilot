@@ -64,3 +64,44 @@ def test_scrub_redacts_before_cutting_so_a_card_cannot_straddle_the_limit():
     text = "x" * 8 + VISA
     assert redaction.scrub(text, 12) == ("x" * 8 + CARD)[:12]
     assert VISA[:6] not in redaction.scrub(text, 12) and redaction.scrub("abc", None) == "abc"
+
+
+# ------------------------------------------------------------------ emails and phone numbers (text sent to Claude)
+EMAIL = redaction.EMAIL_PLACEHOLDER
+PHONE = redaction.PHONE_PLACEHOLDER
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("write to maria.lopez+billing@example.co.uk please", f"write to {EMAIL} please"),
+    ("a@b.io and c_d@e-f.org", f"{EMAIL} and {EMAIL}"),
+    ("(jo@example.com)", f"({EMAIL})"),
+])
+def test_emails_are_masked(text, expected):
+    assert redaction.redact_pii(text) == expected
+
+
+@pytest.mark.parametrize("number", [
+    "555-123-4567", "(555) 123-4567", "555 123 4567", "555.123.4567", "+1 555 123 4567", "+44 20 7946 0958",
+    "+15551234567", "020 7946 0958", "+91 98765 43210",
+])
+def test_phone_numbers_with_visible_structure_are_masked(number):
+    assert redaction.redact_pii(f"call me on {number} tomorrow") == f"call me on {PHONE} tomorrow"
+
+
+@pytest.mark.parametrize("text", [
+    "order 48213", "INV-20931 was charged twice", "date 2026-12-18 at 13:47:00", "version 1.2.3", "ip 192.168.1.100",
+    "tracking 1234567890", "ticket #4821", "amount $1,234.50", "pages 10-20", "call 555-1234", "",
+])
+def test_ordinary_numbers_are_not_mistaken_for_phones(text):
+    assert redaction.redact_pii(text) == text
+
+
+def test_redact_pii_also_does_everything_redact_does_and_is_idempotent():
+    text = f"card {VISA}, mail a@b.com, phone 555-123-4567, key sk-ant-api03-abcdefghijklmnopqrstuvwxyz"
+    once = redaction.redact_pii(text)
+    assert once == f"card {CARD}, mail {EMAIL}, phone {PHONE}, key {SECRET}"
+    assert redaction.redact_pii(once) == once
+
+
+def test_plain_redact_keeps_emails_and_phones_so_the_audit_log_can_say_who_was_written_to():
+    assert redaction.redact("sent to a@b.com 555-123-4567") == "sent to a@b.com 555-123-4567"

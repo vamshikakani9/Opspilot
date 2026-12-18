@@ -3,7 +3,7 @@ import os
 
 import anthropic
 import pyodbc
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -13,7 +13,7 @@ from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
 from . import agent, analytics, db, extract, outbox
-from .config import HAS_API_KEY, MODEL
+from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
 
 log = logging.getLogger("opspilot")
 app = FastAPI(title="OpsPilot")
@@ -54,7 +54,7 @@ def health():
         database = True
     except Exception:
         database = False
-    return {"database": database, "anthropic_key": HAS_API_KEY, "model": MODEL,
+    return {"database": database, "anthropic_key": HAS_API_KEY, "model": MODEL, "auto_triage": AUTO_TRIAGE,
             "outbound_transport": os.getenv("OUTBOUND_TRANSPORT", "mock")}
 
 app.include_router(usage_router)
@@ -100,11 +100,30 @@ def list_tickets(status: str | None = None, q: str | None = None):
     return db.query(sql + " ORDER BY created_at DESC, id DESC", tuple(params))
 
 
+def _auto_triage(tid: int) -> None:
+    """Triage a freshly created ticket after the response has been sent. Never raises: a Claude or database problem
+    must not affect the ticket, so it is written to the audit log (shown in the ticket's steps) and the ticket stays
+    'new' for a person to triage by hand."""
+    try:
+        rows = db.query("SELECT status FROM tickets WHERE id=?", (tid,))
+        if rows and rows[0]["status"] == "new":  # someone may have triaged it by hand already
+            agent.triage(tid)
+    except Exception as e:  # noqa: BLE001
+        reason = translate(e).detail
+        log.warning("auto-triage of ticket %s failed: %s: %s", tid, type(e).__name__, e)
+        try:
+            db.audit("agent", "auto_triage_failed", f"ticket={tid} {type(e).__name__}", ticket_id=tid, outcome=reason)
+        except Exception:  # noqa: BLE001
+            pass  # the database itself is down: nothing more to record
+
+
 @app.post("/api/tickets", status_code=201)
-def create_ticket(t: TicketIn):
+def create_ticket(t: TicketIn, background: BackgroundTasks):
     tid = db.execute("INSERT tickets (customer_email, subject, body) VALUES (?,?,?)",
                      (t.customer_email.strip(), t.subject.strip(), t.body.strip()))
-    db.audit("api", "ticket_created", f"ticket={tid}")
+    db.audit("api", "ticket_created", f"ticket={tid}", ticket_id=tid)
+    if AUTO_TRIAGE:
+        background.add_task(_auto_triage, tid)
     return db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]
 
 
@@ -121,6 +140,15 @@ def get_ticket(tid: int):
 def _require_ticket(tid: int):
     if not db.query("SELECT 1 AS x FROM tickets WHERE id=?", (tid,)):
         raise HTTPException(404, "ticket not found")
+
+
+@app.get("/api/tickets/{tid}/steps")
+def ticket_steps(tid: int):
+    """What the AI and the reviewers did on this ticket, oldest first (the 'Agent steps' panel)."""
+    _require_ticket(tid)
+    return db.query(
+        "SELECT id, actor, action, detail, outcome, created_at FROM audit_log "
+        "WHERE ticket_id=? AND action<>'draft_reply' ORDER BY id", (tid,))
 
 
 @app.post("/api/tickets/{tid}/triage")
@@ -155,7 +183,7 @@ def _decide(rid: int, status: str, d: Decision):
         try:
             outbox.deliver(reply, ticket)  # the only place a reply leaves the system
         except RuntimeError as e:
-            db.audit(reviewer, "reply_delivery_failed", f"reply={rid} {e}")
+            db.audit(reviewer, "reply_delivery_failed", f"reply={rid} {e}", ticket_id=reply["ticket_id"])
             raise HTTPException(502, str(e)) from e
         db.execute("UPDATE replies SET status='sent', reviewer=?, decided_at=SYSUTCDATETIME() WHERE id=?",
                    (reviewer, rid))
@@ -164,7 +192,7 @@ def _decide(rid: int, status: str, d: Decision):
     else:
         db.execute("UPDATE replies SET status='rejected', reviewer=?, decided_at=SYSUTCDATETIME() WHERE id=?",
                    (reviewer, rid))
-    db.audit(reviewer, f"reply_{status}", f"reply={rid}")
+    db.audit(reviewer, f"reply_{status}", f"reply={rid}", ticket_id=reply["ticket_id"])
     return {"reply_id": rid, "status": "sent" if status == "approved" else status}
 
 
@@ -243,4 +271,5 @@ def list_outbox(limit: int = Query(100, ge=1, le=500)):
 # -------------------------------------------------------------- analytics
 @app.post("/api/analytics/ask")
 async def ask(q: Question):
-    return {"answer": await analytics.ask(q.question)}
+    answer, queries = await analytics.ask_with_sql(q.question)
+    return {"answer": answer, "queries": queries}

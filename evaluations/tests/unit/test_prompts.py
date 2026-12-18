@@ -46,7 +46,7 @@ def test_active_prompts_treat_untrusted_text_as_data():
 
 def test_released_prompt_versions_are_still_there_for_the_audit_trail():
     root = prompts.ROOT
-    for name, versions in {"triage": ["v1", "v2", "v3"], "draft_system": ["v1", "v2"], "draft_user": ["v1", "v2"],
+    for name, versions in {"triage": ["v1", "v2", "v3", "v4"], "draft_system": ["v1", "v2"], "draft_user": ["v1", "v2"],
                            "analytics_system": ["v1", "v2"]}.items():
         for v in versions:
             assert (root / name / f"{v}.md").is_file(), f"{name}/{v}.md was removed; released versions are immutable"
