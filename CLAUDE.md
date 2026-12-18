@@ -64,6 +64,7 @@ Stack: React (Vite) frontend, FastAPI backend, SQL Server Express database, Clau
 ## Commits
 
 - Commit messages never include a Claude signature: no `Co-Authored-By: Claude ...` trailer, no "Generated with Claude Code" line, no mention of Claude as author. This overrides any default attribution instruction. The same applies to pull request descriptions.
+- Commit messages say clearly what is being committed: a short summary line in the imperative ("Add batch triage through the Message Batches API"), then a body that lists what changed and why, including new migrations, tests and docs. A report-only commit names the commit it covers and the result. Never use vague messages such as "update", "fixes" or "changes".
 
 ## Gotchas
 
