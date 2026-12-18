@@ -220,6 +220,12 @@ function TicketDetail({ id, reviewer, onBack }) {
     try { await fn(); await reload(); } catch (e) { setError(e.message); }
     setBusy("");
   };
+  // Rejects the draft and asks Claude for a new one; asks first if the reviewer has edited this draft, since edits are lost.
+  const regenerate = (r) => {
+    const edited = edit[r.id] !== undefined && edit[r.id] !== r.draft;
+    if (edited && !window.confirm("Discard your edits and have Claude write a new draft?")) return;
+    run("regenerate", () => api.regenerate(r.id, reviewer));
+  };
   const back = <button className="link back" onClick={onBack}>← All tickets</button>;
   if (loadError) return <main>{back}<p className="error">{loadError}</p></main>;
   if (!t) return <main>{back}<p className="meta">Loading…</p></main>;
@@ -264,13 +270,15 @@ function TicketDetail({ id, reviewer, onBack }) {
                 <>
                   <textarea rows={9} aria-label="Draft reply" value={edit[r.id] ?? r.draft}
                     onChange={(e) => setEdit({ ...edit, [r.id]: e.target.value })} />
-                  {!reviewer && <p className="meta">Enter your reviewer name (bottom left) to approve or reject.</p>}
+                  {!reviewer && <p className="meta">Enter your reviewer name (bottom left) to approve, reject or regenerate.</p>}
                   <div className="actions">
                     <button className="ok" disabled={!!busy || !reviewer}
                       onClick={() => run("approve", () => api.approve(r.id, reviewer, edit[r.id] ?? null))}>
                       Approve &amp; send</button>
                     <button className="danger" disabled={!!busy || !reviewer}
                       onClick={() => run("reject", () => api.reject(r.id, reviewer))}>Reject</button>
+                    <button disabled={!!busy || !reviewer} title="Reject this draft and have Claude write a new one"
+                      onClick={() => regenerate(r)}>{busy === "regenerate" ? "Drafting…" : "Regenerate"}</button>
                   </div>
                 </>
               ) : <pre>{r.draft}</pre>}

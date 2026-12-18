@@ -39,6 +39,7 @@ export const api = {
   triage: (id) => req(`/tickets/${id}/triage`, { method: "POST" }),
   draft: (id) => req(`/tickets/${id}/draft`, { method: "POST" }),
   approve: (rid, reviewer, edited_draft) => req(`/replies/${rid}/approve`, { method: "POST", body: { reviewer, edited_draft } }),
+  regenerate: (rid, reviewer) => req(`/replies/${rid}/regenerate`, { method: "POST", body: { reviewer } }),
   reject: (rid, reviewer) => req(`/replies/${rid}/reject`, { method: "POST", body: { reviewer } }),
   documents: () => req("/documents"),
   createDocument: (d) => req("/documents", { method: "POST", body: d }),

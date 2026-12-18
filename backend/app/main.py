@@ -193,7 +193,9 @@ def draft(tid: int):
 
 
 # ---------------------------------------------------------------- replies
-def _decide(rid: int, status: str, d: Decision):
+def _decide(rid: int, status: str, d: Decision, note: str = ""):
+    """Approves or rejects a pending reply on a reviewer's behalf; only approval delivers it.
+    `note` is appended to the audit detail (used when a rejection is part of a regeneration)."""
     rows = db.query("SELECT * FROM replies WHERE id=?", (rid,))
     if not rows:
         raise HTTPException(404, "reply not found")
@@ -221,7 +223,7 @@ def _decide(rid: int, status: str, d: Decision):
     else:
         db.execute("UPDATE replies SET status='rejected', reviewer=?, decided_at=SYSUTCDATETIME() WHERE id=?",
                    (reviewer, rid))
-    db.audit(reviewer, f"reply_{status}", f"reply={rid}", ticket_id=reply["ticket_id"])
+    db.audit(reviewer, f"reply_{status}", f"reply={rid}{note}", ticket_id=reply["ticket_id"])
     return {"reply_id": rid, "status": "sent" if status == "approved" else status}
 
 
@@ -233,6 +235,22 @@ def approve(rid: int, d: Decision):
 @app.post("/api/replies/{rid}/reject")
 def reject(rid: int, d: Decision):
     return _decide(rid, "rejected", d)
+
+
+@app.post("/api/replies/{rid}/regenerate")
+def regenerate(rid: int, d: Decision):
+    """Rejects a pending draft and has Claude write a new one for the same ticket.
+    The new draft is written first, so if Claude fails the current draft stays pending and untouched."""
+    rows = db.query("SELECT ticket_id, status FROM replies WHERE id=?", (rid,))
+    if not rows:
+        raise HTTPException(404, "reply not found")
+    if rows[0]["status"] != "pending":
+        raise HTTPException(409, f"reply already {rows[0]['status']}")
+    if not d.reviewer.strip():
+        raise HTTPException(422, "reviewer name is required")
+    new_id = agent.draft(rows[0]["ticket_id"])
+    _decide(rid, "rejected", d, note=f" regenerated as reply={new_id}")
+    return {"reply_id": new_id, "rejected_reply_id": rid}
 
 
 # -------------------------------------------------------------- documents

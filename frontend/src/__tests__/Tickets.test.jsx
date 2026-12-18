@@ -6,7 +6,7 @@ import Tickets from "../pages/Tickets.jsx";
 vi.mock("../api.js", () => ({
   api: {
     health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
-    draft: vi.fn(), approve: vi.fn(), reject: vi.fn(),
+    draft: vi.fn(), approve: vi.fn(), reject: vi.fn(), regenerate: vi.fn(),
   },
 }));
 
@@ -361,6 +361,7 @@ describe("Tickets page", () => {
     await open();
     expect(screen.getByText("Approve & send").disabled).toBe(true);
     expect(screen.getByText("Reject").disabled).toBe(true);
+    expect(screen.getByText("Regenerate").disabled).toBe(true);
     expect(screen.getByText(/Enter your reviewer name/)).toBeTruthy();
   });
 
@@ -387,6 +388,62 @@ describe("Tickets page", () => {
     await open();
     fireEvent.click(screen.getByText("Reject"));
     await waitFor(() => expect(api.reject).toHaveBeenCalledWith(5, "Sam"));
+  });
+
+  it("regenerates with the reviewer name and reloads the ticket", async () => {
+    api.regenerate.mockResolvedValue({ reply_id: 6, rejected_reply_id: 5 });
+    render(<Tickets reviewer="Sam" />);
+    await open();
+    const loads = api.ticket.mock.calls.length;
+    fireEvent.click(screen.getByText("Regenerate"));
+    await waitFor(() => expect(api.regenerate).toHaveBeenCalledWith(5, "Sam"));
+    await waitFor(() => expect(api.ticket.mock.calls.length).toBeGreaterThan(loads));
+  });
+
+  it("shows Drafting… and disables the buttons while a new draft is written", async () => {
+    let finish;
+    api.regenerate.mockReturnValue(new Promise((res) => { finish = res; }));
+    render(<Tickets reviewer="Sam" />);
+    await open();
+    fireEvent.click(screen.getByText("Regenerate"));
+    const busy = await screen.findByText("Drafting…");
+    expect(busy.disabled).toBe(true);
+    expect(screen.getByText("Approve & send").disabled).toBe(true);
+    expect(screen.getByText("Reject").disabled).toBe(true);
+    finish({ reply_id: 6 });
+    await waitFor(() => expect(screen.getByText("Regenerate").disabled).toBe(false));
+  });
+
+  it("asks before discarding the reviewer's own edits, and does nothing if declined", async () => {
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<Tickets reviewer="Sam" />);
+    await open();
+    fireEvent.change(screen.getByDisplayValue("Hello Ann"), { target: { value: "My own wording" } });
+    fireEvent.click(screen.getByText("Regenerate"));
+    expect(ask.mock.calls[0][0]).toMatch(/Discard your edits/);
+    expect(api.regenerate).not.toHaveBeenCalled();
+    ask.mockReturnValue(true);
+    fireEvent.click(screen.getByText("Regenerate"));
+    await waitFor(() => expect(api.regenerate).toHaveBeenCalledWith(5, "Sam"));
+  });
+
+  it("does not ask when the draft was not edited", async () => {
+    const ask = vi.spyOn(window, "confirm");
+    api.regenerate.mockResolvedValue({ reply_id: 6 });
+    render(<Tickets reviewer="Sam" />);
+    await open();
+    fireEvent.click(screen.getByText("Regenerate"));
+    await waitFor(() => expect(api.regenerate).toHaveBeenCalled());
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's reason when regenerating fails and keeps the draft", async () => {
+    api.regenerate.mockRejectedValue(new Error("Claude's answer was cut off before it finished. Try again."));
+    render(<Tickets reviewer="Sam" />);
+    await open();
+    fireEvent.click(screen.getByText("Regenerate"));
+    expect(await screen.findByText(/cut off before it finished/)).toBeTruthy();
+    expect(screen.getByDisplayValue("Hello Ann")).toBeTruthy();
   });
 
   it("shows an API failure from approve without losing the draft", async () => {
