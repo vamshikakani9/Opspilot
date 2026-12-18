@@ -1,9 +1,12 @@
+import json
 import os
 import sys
 from pathlib import Path
 
 import pytest
 from dotenv import load_dotenv
+
+import features
 
 ROOT = Path(__file__).resolve().parents[1]
 for p in (ROOT / "backend", ROOT / "mcp_server", ROOT / "db"):
@@ -16,16 +19,77 @@ def _real_key() -> bool:
     return k.startswith("sk-ant-") and "..." not in k and "placeholder" not in k
 
 
+def pytest_configure(config):
+    for name, description in features.FEATURES.items():
+        config.addinivalue_line("markers", f"{name}: feature: {description}")
+
+
+def pytest_addoption(parser):
+    parser.addoption("--results-json", default=None,
+                     help="write one record per test (feature, layer, outcome, message) to this JSON file")
+
+
+# nodeid -> {"feature", "layer", "live"}, filled at collection and read by the results recorder below
+_INFO: dict[str, dict] = {}
+_RESULTS: dict[str, dict] = {}
+
+
 def pytest_collection_modifyitems(config, items):
     run_live = os.getenv("RUN_LIVE_EVALS") == "1" and _real_key()
     skip = pytest.mark.skip(reason="live eval: set RUN_LIVE_EVALS=1 and a real ANTHROPIC_API_KEY (spends money)")
+    unmapped = []
     for item in items:
-        parts = Path(str(item.fspath)).parts
-        for kind in ("unit", "integration", "evaluation"):
-            if kind in parts:
-                item.add_marker(getattr(pytest.mark, kind))
+        path = Path(str(item.fspath))
+        layer = next((k for k in ("unit", "integration", "evaluation") if k in path.parts), "other")
+        if layer != "other":
+            item.add_marker(getattr(pytest.mark, layer))
+        feature = features.feature_for(path.name, item.name)
+        if feature is None:
+            unmapped.append(path.name)
+        else:
+            item.add_marker(getattr(pytest.mark, feature))
+        _INFO[item.nodeid] = {"feature": feature, "layer": layer, "live": item.get_closest_marker("live") is not None}
         if "live" in item.keywords and not run_live:
             item.add_marker(skip)
+    if unmapped:
+        raise pytest.UsageError(
+            "Test file(s) not assigned to a feature: " + ", ".join(sorted(set(unmapped)))
+            + ". Add them to FILE_FEATURE in evaluations/features.py.")
+
+
+def _short_message(report) -> str:
+    crash = getattr(report.longrepr, "reprcrash", None)
+    if crash is not None:
+        return crash.message.strip().splitlines()[0][:500] if crash.message.strip() else ""
+    return str(report.longrepr)[:500] if report.longrepr else ""
+
+
+def pytest_runtest_logreport(report):
+    info = _INFO.get(report.nodeid, {"feature": None, "layer": "other", "live": False})
+    base = {"nodeid": report.nodeid, **info}
+    if report.when == "call":
+        _RESULTS[report.nodeid] = {**base, "outcome": report.outcome, "duration": report.duration,
+                                   "message": _short_message(report) if report.failed else "",
+                                   "detail": report.longreprtext[-3000:] if report.failed else ""}
+    elif report.when == "setup" and report.outcome != "passed":
+        if report.skipped:
+            reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else str(report.longrepr)
+            _RESULTS[report.nodeid] = {**base, "outcome": "skipped", "duration": report.duration,
+                                       "message": reason.removeprefix("Skipped: "), "detail": ""}
+        else:
+            _RESULTS[report.nodeid] = {**base, "outcome": "error", "duration": report.duration,
+                                       "message": "setup failed: " + _short_message(report),
+                                       "detail": report.longreprtext[-3000:]}
+    elif report.when == "teardown" and report.failed:
+        prior = _RESULTS.get(report.nodeid, {**base, "duration": 0.0})
+        _RESULTS[report.nodeid] = {**prior, "outcome": "error", "message": "teardown failed: " + _short_message(report),
+                                   "detail": report.longreprtext[-3000:]}
+
+
+def pytest_sessionfinish(session):
+    out = session.config.getoption("--results-json")
+    if out:
+        Path(out).write_text(json.dumps(list(_RESULTS.values()), indent=1), encoding="utf-8")
 
 
 @pytest.fixture

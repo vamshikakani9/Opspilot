@@ -1,0 +1,99 @@
+"""Which product feature each test belongs to.
+
+Every test belongs to exactly one feature. Most test files map to one feature (FILE_FEATURE); a few files cover
+several, so RULES picks the feature from the test's name (first matching pattern wins, otherwise the file's default).
+conftest.py applies the result as a pytest marker (`pytest -m documents`) and FAILS the run for any test it cannot
+place, so a new test file must be added here before it can run.
+"""
+import re
+
+FEATURES = {
+    "tickets": "Create, list, filter and view tickets; request validation",
+    "triage": "AI triage: category, priority and sentiment as validated structured output",
+    "drafting": "AI draft agent: searches documents, saves a pending reply, defers to a human",
+    "approval": "Human approval: approve/reject, reviewer name, delivery, failure handling",
+    "documents": "Knowledge-base documents: add, delete, upload (text files and PDFs)",
+    "search": "Document search and ranking",
+    "analytics": "Manager analytics chat and the MCP server tools",
+    "safety": "Guardrails: no send tool for the agent, tool hooks, read-only SQL, SQL validation",
+    "claude_errors": "Claude failure handling (rate limit, timeout, refusal, truncation) and API-key config",
+    "usage": "Token counting, cost calculation, usage logging and the usage dashboard",
+    "prompts": "Versioned prompts",
+    "database": "Database migrations and seed data",
+    "audit_outbox": "Audit log and outbox",
+    "end_to_end": "Whole ticket lifecycle across the system",
+    "ai_quality": "AI quality evaluation: dataset checks and live evals (live ones need a key)",
+    "test_tooling": "The test report and feature map themselves",
+}
+
+FILE_FEATURE = {
+    # unit
+    "test_agent_definition.py": "safety",
+    "test_ai_errors.py": "claude_errors",
+    "test_config_key.py": "claude_errors",
+    "test_cost_calculator.py": "usage",
+    "test_extract.py": "documents",
+    "test_hook_registry.py": "safety",
+    "test_hooks.py": "safety",
+    "test_mcp_sql_validation.py": "safety",
+    "test_migrate_tool.py": "database",
+    "test_models_and_validation.py": "tickets",
+    "test_outbox_delivery.py": "approval",
+    "test_prompts.py": "prompts",
+    "test_reporting.py": "test_tooling",
+    "test_search_ranking.py": "search",
+    "test_search_terms.py": "search",
+    "test_token_counter.py": "usage",
+    "test_usage_guard.py": "usage",
+    # integration
+    "test_agent_flow.py": "drafting",
+    "test_ai_failures.py": "claude_errors",
+    "test_analytics_loop.py": "analytics",
+    "test_api.py": "tickets",
+    "test_mcp_tools.py": "analytics",
+    "test_migrations.py": "database",
+    "test_readonly_enforcement.py": "safety",
+    "test_search.py": "search",
+    "test_streaming_usage.py": "usage",
+    "test_ticket_lifecycle.py": "end_to_end",
+    "test_usage_dashboard.py": "usage",
+    # evaluation
+    "test_dataset.py": "ai_quality",
+    "test_live_quality.py": "ai_quality",
+}
+
+RULES = {
+    "test_api.py": [
+        (r"^test_(approve|reviewer_name|reply_cannot|reject|failed_delivery|unknown_transport|approval_is|unknown_reply)", "approval"),
+        (r"^test_document", "documents"),
+        (r"^test_(audit|outbox)", "audit_outbox"),
+        (r"^test_usage", "usage"),
+    ],
+    "test_agent_flow.py": [
+        (r"^test_triage", "triage"),
+        (r"^test_agent_can_never_send", "safety"),
+        (r"^test_(every_claude_call|failed_claude_call)", "usage"),
+        (r"^test_tool_calls_are_audited", "audit_outbox"),
+    ],
+    "test_agent_definition.py": [(r"^test_triage", "triage")],
+    "test_hooks.py": [(r"^test_(empty_draft|oversized_draft|draft_is_trimmed)", "drafting")],
+    "test_models_and_validation.py": [
+        (r"^test_(token_usage|usage_record|zero_usage|cost_breakdown)", "usage"),
+        (r"^test_document_and_decision", "documents"),
+    ],
+}
+
+assert set(FILE_FEATURE.values()) <= set(FEATURES), "FILE_FEATURE uses an unknown feature"
+assert all(f in FEATURES for rules in RULES.values() for _, f in rules), "RULES uses an unknown feature"
+
+
+def feature_for(filename: str, test_name: str) -> str | None:
+    """The feature for a test, or None if its file is not in FILE_FEATURE (an unmapped file)."""
+    default = FILE_FEATURE.get(filename)
+    if default is None:
+        return None
+    base = test_name.split("[", 1)[0]
+    for pattern, feature in RULES.get(filename, []):
+        if re.search(pattern, base):
+            return feature
+    return default

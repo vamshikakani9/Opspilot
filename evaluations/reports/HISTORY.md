@@ -1,0 +1,7 @@
+# Test run history
+
+One row per run of `python evaluations/run_report.py`, newest first. Each report lists every test by feature.
+
+| Date | Time | Status | Passed | Failed | Skipped | Commit | Report |
+|---|---|---|---:|---:|---:|---|---|
+| 2026-12-18 | 13:16:55 | ✅ PASS | 355 | 0 | 25 | `2ce7f1f` +dirty | [2026-12-18_13-16-55_PASS.md](2026-12-18_13-16-55_PASS.md) |
