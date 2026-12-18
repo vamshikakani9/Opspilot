@@ -61,7 +61,7 @@ def test_triage_summary_is_masked_and_capped(make_ticket, monkeypatch):
 
 def test_an_invalid_category_is_still_rejected_and_nothing_is_stored(make_ticket, monkeypatch):
     tid = make_ticket()
-    monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("record_triage", {**TRIAGE, "category": "nonsense"}))))
+    monkeypatch.setattr(llm_client, "client", FakeClient(*[message(tool_use("record_triage", {**TRIAGE, "category": "nonsense"}))] * 2))   # first try and the retry
     with pytest.raises(Exception, match="valid classification"):
         agent.triage(tid)
     assert db.query("SELECT summary, status FROM tickets WHERE id=?", (tid,))[0] == {"summary": None, "status": "new"}

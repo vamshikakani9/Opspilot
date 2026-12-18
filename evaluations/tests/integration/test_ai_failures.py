@@ -65,7 +65,7 @@ def test_truncated_draft_saves_nothing(api, make_ticket, monkeypatch):
 
 def test_triage_without_the_tool_call_is_a_502(api, make_ticket, monkeypatch):
     tid = make_ticket()
-    monkeypatch.setattr(llm_client, "client", FakeClient(message(text("It looks like billing."), stop_reason="end_turn")))
+    monkeypatch.setattr(llm_client, "client", FakeClient(*[message(text("It looks like billing."), stop_reason="end_turn")] * 2))   # first try and the retry
     r = api.post(f"/api/tickets/{tid}/triage")
     assert r.status_code == 502 and "valid classification" in r.json()["detail"]
     assert _status(tid)["category"] is None
@@ -78,7 +78,7 @@ def test_triage_without_the_tool_call_is_a_502(api, make_ticket, monkeypatch):
 ])
 def test_triage_with_invalid_labels_is_rejected(api, make_ticket, monkeypatch, bad):
     tid = make_ticket()
-    monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("record_triage", bad))))
+    monkeypatch.setattr(llm_client, "client", FakeClient(*[message(tool_use("record_triage", bad))] * 2))   # first try and the retry
     assert api.post(f"/api/tickets/{tid}/triage").status_code == 502
     assert _status(tid)["category"] is None
 

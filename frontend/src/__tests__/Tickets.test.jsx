@@ -539,6 +539,17 @@ describe("Tickets page", () => {
       expect(screen.getByText("Save changes").disabled).toBe(false);
     });
 
+    it("shows a triage retry in the agent steps", async () => {
+      api.steps.mockResolvedValue([
+        { id: 1, actor: "agent", action: "triage_retry", detail: "ticket=1", outcome: "The first answer was not a valid classification, so Claude was asked again.", created_at: "2026-01-01T00:00:00" },
+      ]);
+      api.ticket.mockResolvedValue(detail([]));
+      render(<Tickets reviewer="Sam" />);
+      await open();
+      expect(await screen.findByText("Triage retried")).toBeTruthy();
+      expect(screen.getByText(/so Claude was asked again/)).toBeTruthy();
+    });
+
     it("shows the edit in the agent steps", async () => {
       api.steps.mockResolvedValue([{ id: 1, actor: "Sam", action: "ticket_edited", detail: "ticket=1 fields=priority", outcome: "priority: low → high", created_at: "2026-01-01T00:00:00" }]);
       api.ticket.mockResolvedValue(detail([]));

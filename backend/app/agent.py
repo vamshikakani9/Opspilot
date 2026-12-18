@@ -70,20 +70,31 @@ def triage_request(ticket_id: int) -> tuple[dict, str]:
     return {"tools": [TRIAGE_TOOL], "messages": [{"role": "user", "content": prompt}]}, pv
 
 
+class InvalidClassification(AIError):
+    """Claude's answer had no usable record_triage call (missing tool call or a value outside the allowed lists)."""
+
+
 def triage(ticket_id: int) -> dict:
     """Triages one ticket with a live Claude call and stores the result.
-    Model, max_tokens and effort come from llm.models.TASKS["triage"]."""
+    An invalid classification is retried once with the same request (a second paid call, logged in the ticket's
+    steps); refusals, cut-off answers and API errors are not retried here. Settings come from llm.models.TASKS["triage"].
+    """
     request, pv = triage_request(ticket_id)
+    try:
+        return apply_triage(ticket_id, claude.create("triage", **request).content, pv)
+    except InvalidClassification:
+        db.audit("agent", "triage_retry", f"ticket={ticket_id}", ticket_id=ticket_id,
+                 outcome="The first answer was not a valid classification, so Claude was asked again.")
     return apply_triage(ticket_id, claude.create("triage", **request).content, pv)
 
 
 def apply_triage(ticket_id: int, content: list, pv: str) -> dict:
-    """Validates Claude's record_triage answer and stores it on the ticket; raises AIError if it is not valid.
-    Shared by the live call and by batch results, so both go through the same checks."""
+    """Validates Claude's record_triage answer and stores it on the ticket; raises InvalidClassification if it is not valid.
+    Shared by the live call and by batch results, so both go through the same checks (batch results are not retried)."""
     result = next((b.input for b in content if b.type == "tool_use" and b.name == "record_triage"), None)
     props = TRIAGE_TOOL["input_schema"]["properties"]
     if not result or any(result.get(k) not in props[k]["enum"] for k in ("category", "priority", "sentiment")):
-        raise AIError("Claude did not return a valid classification. Try again.", 502)
+        raise InvalidClassification("Claude did not return a valid classification. Try again.", 502)
     # A missing or blank summary is not worth failing the triage for: the classification is what drives the workflow.
     summary = result.get("summary")
     summary = redaction.redact_pii(summary).strip()[:500] if isinstance(summary, str) and summary.strip() else None

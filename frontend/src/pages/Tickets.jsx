@@ -169,6 +169,7 @@ function describeStep(s) {
     case "security_flag": return { title: "Flagged", note: s.outcome };
     case "auto_triage_failed": return { title: "Automatic triage failed", note: `${s.outcome || "Unknown error"}. Press Triage to try again.` };
     case "ticket_created": return { title: "Ticket created", note: "" };
+    case "triage_retry": return { title: "Triage retried", note: s.outcome };
     case "ticket_edited": return { title: "Edited", note: `by ${s.actor}: ${s.outcome}` };
     case "reply_approved": return { title: "Approved", note: `by ${s.actor}` };
     case "reply_rejected": return { title: "Rejected", note: `by ${s.actor}` };
