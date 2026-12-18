@@ -7,7 +7,7 @@ import Documents from "../pages/Documents.jsx";
 
 vi.mock("../api.js", () => ({
   api: {
-    health: vi.fn(), backlogStatus: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), createDocument: vi.fn(),
+    health: vi.fn(), backlogStatus: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), askDocs: vi.fn(), addReply: vi.fn(), steps: vi.fn(), createDocument: vi.fn(),
     deleteDocument: vi.fn(), uploadDocument: vi.fn(), outbox: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
   },
 }));
@@ -99,6 +99,31 @@ describe("App shell", () => {
     expect(await screen.findByText("Answers come only from your uploaded documents, with sources.")).toBeTruthy();
     fireEvent.click(screen.getByText("Upload documents"));
     expect(await screen.findByText("Upload a file")).toBeTruthy();
+  });
+
+  it("goes from an Ask Docs answer to the ticket it was added to", async () => {
+    // "Use in a reply" then "Open ticket" lands on that ticket's page, ready to review the new draft.
+    localStorage.setItem("opspilot.reviewer", "Sam");   // stored as plain text; removed again below so other tests start clean
+    const ticket = { id: 12, subject: "Refund for annual plan", status: "triaged", customer_email: "a@x.com", created_at: "2026-01-01T00:00:00", body: "Please refund", replies: [], priority: null, category: null };
+    api.tickets.mockResolvedValue([ticket]);
+    api.ticket.mockResolvedValue(ticket);
+    api.steps.mockResolvedValue([]);
+    api.addReply.mockResolvedValue({ reply_id: 5, ticket_id: 12 });
+    api.askDocs.mockImplementation(async (q, { onEvent }) => {
+      onEvent({ type: "documents", documents: [{ n: 1, id: 7, title: "Refund policy" }] });
+      onEvent({ type: "done", answer: "30 days [1].", found: true, sources: [{ n: 1, id: 7, title: "Refund policy" }], warning: null, seconds: 1 });
+    });
+    render(<App />);
+    fireEvent.click(screen.getByText("Ask Docs"));
+    fireEvent.change(await screen.findByLabelText("Question"), { target: { value: "Refund window?" } });
+    fireEvent.click(screen.getByText("Ask"));
+    fireEvent.click(await screen.findByText("Use in a reply"));
+    fireEvent.change(await screen.findByLabelText("Add to which ticket?"), { target: { value: "12" } });
+    fireEvent.click(screen.getByText("Add to draft"));
+    await waitFor(() => expect(api.addReply).toHaveBeenCalledWith(12, "Sam", "30 days.", [7]));
+    fireEvent.click(await screen.findByText("Open ticket"));
+    expect(await screen.findByText("#12 · Refund for annual plan")).toBeTruthy();
+    localStorage.removeItem("opspilot.reviewer");
   });
 
   it("stores the reviewer name when the field loses focus", () => {

@@ -186,6 +186,16 @@ describe("Tickets page", () => {
     }, 10000);
   });
 
+  it("opens the ticket another page asked for, and tells the caller it did", async () => {
+    // Used when Ask Docs sends you to the ticket you just added a draft to.
+    const onOpened = vi.fn();
+    api.ticket.mockResolvedValue(detail([PENDING]));
+    render(<Tickets reviewer="Sam" openId={1} onOpened={onOpened} />);
+    expect(await screen.findByText("Replies")).toBeTruthy();
+    expect(api.ticket).toHaveBeenCalledWith(1);
+    expect(onOpened).toHaveBeenCalledTimes(1);
+  });
+
   it("shows an empty state and server errors", async () => {
     api.tickets.mockResolvedValueOnce([]);
     const { unmount } = render(<Tickets reviewer="" />);
@@ -548,6 +558,14 @@ describe("Tickets page", () => {
       await open();
       expect(await screen.findByText("Triage retried")).toBeTruthy();
       expect(screen.getByText(/so Claude was asked again/)).toBeTruthy();
+    });
+
+    it("shows a draft added from Ask Docs in the agent steps", async () => {
+      api.steps.mockResolvedValue([{ id: 1, actor: "Sam", action: "reply_from_docs", detail: "ticket=1 reply=5 docs=7", outcome: "Draft added from an Ask Docs answer; it still needs approval.", created_at: "2026-01-01T00:00:00" }]);
+      api.ticket.mockResolvedValue(detail([]));
+      render(<Tickets reviewer="Sam" />);
+      await open();
+      expect(await screen.findByText("Draft added from Ask Docs")).toBeTruthy();
     });
 
     it("shows the edit in the agent steps", async () => {

@@ -34,10 +34,12 @@ export default function App() {
   const [tab, setTab] = useStoredState("opspilot.tab", "tickets");
   const [reviewer, setReviewer] = useStoredState("opspilot.reviewer", "");
   const [draftName, setDraftName] = useState(reviewer);
+  const [openTicket, setOpenTicket] = useState(null);   // a ticket another page asked the Tickets page to open
   const health = useLoad(() => api.health(), [], 15000);
   const h = health.data;
   const page = {
-    tickets: <Tickets reviewer={reviewer.trim()} />, documents: <Documents />, askdocs: <AskDocs go={setTab} />, outbox: <Outbox />,
+    tickets: <Tickets reviewer={reviewer.trim()} openId={openTicket} onOpened={() => setOpenTicket(null)} />, documents: <Documents />,
+    askdocs: <AskDocs go={setTab} reviewer={reviewer.trim()} onOpenTicket={(id) => { setOpenTicket(id); setTab("tickets"); }} />, outbox: <Outbox />,
     audit: <Audit />, analytics: <Analytics />, usage: <Usage />,
   }[tab] || <Tickets reviewer={reviewer.trim()} />;
 

@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import AskDocs from "../pages/AskDocs.jsx";
 
-vi.mock("../api.js", () => ({ api: { documents: vi.fn(), askDocs: vi.fn() } }));
+vi.mock("../api.js", () => ({ api: { documents: vi.fn(), askDocs: vi.fn(), tickets: vi.fn(), addReply: vi.fn() } }));
 
 const DOCS = [{ n: 1, id: 7, title: "Refund policy" }, { n: 2, id: 9, title: "Billing SOP" }];
 
 // Starts a question and returns the stream handler plus a way to finish or fail the request.
-async function ask(question = "What is the refund window?") {
+async function ask(question = "What is the refund window?", props = {}) {
   let handler;
   let finish;
   let fail;
@@ -16,7 +16,7 @@ async function ask(question = "What is the refund window?") {
     handler = opts.onEvent;
     return new Promise((res, rej) => { finish = res; fail = rej; });
   });
-  render(<AskDocs go={vi.fn()} />);
+  render(<AskDocs go={vi.fn()} {...props} />);
   fireEvent.change(screen.getByLabelText("Question"), { target: { value: question } });
   fireEvent.click(screen.getByText("Ask"));
   await screen.findByText("Searching the documents…");
@@ -184,5 +184,84 @@ describe("Ask Docs page", () => {
     expect(screen.getByText("First?")).toBeTruthy();
     await waitFor(() => expect(screen.getByText("Billing SOP")).toBeTruthy());
     expect(screen.queryByText("Refund policy")).toBeNull();
+  });
+
+  describe("Use in a reply", () => {
+    const OPEN = [
+      { id: 12, subject: "Refund for annual plan", status: "triaged" },
+      { id: 13, subject: "Already closed", status: "resolved" },
+      { id: 14, subject: "Login broken", status: "new" },
+    ];
+    // Gets a finished, found answer on screen and opens the picker.
+    const openPicker = async (props = { reviewer: "Sam", onOpenTicket: vi.fn() }) => {
+      api.tickets.mockResolvedValue(OPEN);
+      const s = await ask("What is the refund window?", props);
+      await s.send({ type: "documents", documents: DOCS });
+      await s.send({ type: "done", answer: "Annual plans can be refunded within 30 days [1]. After that it is prorated [1][2].", found: true, sources: DOCS, warning: null, seconds: 1 });
+      await s.finish();
+      fireEvent.click(screen.getByText("Use in a reply"));
+      await screen.findByText("Add to which ticket?");
+      return props;
+    };
+
+    it("is offered only for a finished answer that was found", async () => {
+      // Not while the answer is still streaming, and not for a not-found answer.
+      const s = await ask();
+      await s.send({ type: "text", text: "Writing" });
+      expect(screen.queryByText("Use in a reply")).toBeNull();
+      await s.send({ type: "done", answer: "I couldn't find this in the documents.", found: false, sources: [], warning: null, seconds: 0.1 });
+      await s.finish();
+      expect(screen.queryByText("Use in a reply")).toBeNull();
+    });
+
+    it("lists only open tickets and keeps Add disabled until one is chosen", async () => {
+      // A resolved ticket is not offered because it cannot take a reply.
+      await openPicker();
+      const options = [...screen.getByLabelText("Add to which ticket?").querySelectorAll("option")].map((o) => o.textContent);
+      expect(options).toEqual(["Choose a ticket…", "#12 · Refund for annual plan", "#14 · Login broken"]);
+      expect(screen.getByText("Add to draft").disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText("Add to which ticket?"), { target: { value: "12" } });
+      expect(screen.getByText("Add to draft").disabled).toBe(false);
+    });
+
+    it("needs a reviewer name", async () => {
+      // The addition is audited, so a name is required just as for approving.
+      await openPicker({ reviewer: "", onOpenTicket: vi.fn() });
+      fireEvent.change(screen.getByLabelText("Add to which ticket?"), { target: { value: "12" } });
+      expect(screen.getByText("Add to draft").disabled).toBe(true);
+      expect(screen.getByText(/Enter your reviewer name \(bottom left\) to add a draft/)).toBeTruthy();
+    });
+
+    it("saves the answer without source numbers, with the cited document ids, then offers to open the ticket", async () => {
+      // The customer-facing text has no [n] markers; the document ids travel separately as the reply's sources.
+      api.addReply.mockResolvedValue({ reply_id: 5, ticket_id: 12 });
+      const props = await openPicker();
+      fireEvent.change(screen.getByLabelText("Add to which ticket?"), { target: { value: "12" } });
+      fireEvent.click(screen.getByText("Add to draft"));
+      await waitFor(() => expect(api.addReply).toHaveBeenCalledWith(12, "Sam", "Annual plans can be refunded within 30 days. After that it is prorated.", [7, 9]));
+      expect(await screen.findByText(/Added as a draft on ticket #12\. Nothing is sent until you approve it there\./)).toBeTruthy();
+      fireEvent.click(screen.getByText("Open ticket"));
+      expect(props.onOpenTicket).toHaveBeenCalledWith(12);
+    });
+
+    it("shows the server's reason and keeps the picker when adding fails", async () => {
+      // For example the ticket already has a draft waiting for approval.
+      api.addReply.mockRejectedValue(new Error("This ticket already has a draft waiting for approval. Edit or reject it first."));
+      await openPicker();
+      fireEvent.change(screen.getByLabelText("Add to which ticket?"), { target: { value: "14" } });
+      fireEvent.click(screen.getByText("Add to draft"));
+      expect((await screen.findByRole("alert")).textContent).toMatch(/already has a draft waiting/);
+      expect(screen.getByText("Add to draft").disabled).toBe(false);
+    });
+
+    it("closes with Cancel and says when there are no open tickets", async () => {
+      // The picker can be dismissed, and an empty list is explained.
+      await openPicker();
+      fireEvent.click(screen.getByText("Cancel"));
+      expect(screen.queryByText("Add to which ticket?")).toBeNull();
+      api.tickets.mockResolvedValue([{ id: 13, subject: "Closed", status: "resolved" }]);
+      fireEvent.click(screen.getByText("Use in a reply"));
+      expect(await screen.findByText("There are no open tickets.")).toBeTruthy();
+    });
   });
 });

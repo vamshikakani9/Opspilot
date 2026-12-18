@@ -107,6 +107,15 @@ describe("api client", () => {
     });
   });
 
+  it("addReply posts the draft text, the reviewer and the source document ids", async () => {
+    // The body carries everything the backend needs to save a pending draft.
+    fetch.mockResolvedValue(ok({ reply_id: 3 }));
+    await api.addReply(12, "Sam", "Refunds take 30 days.", [7, 9]);
+    expect(fetch.mock.calls[0][0]).toBe("/api/tickets/12/replies");
+    expect(fetch.mock.calls[0][1].method).toBe("POST");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reviewer: "Sam", draft: "Refunds take 30 days.", source_doc_ids: [7, 9] });
+  });
+
   it("approve and reject include the reviewer", async () => {
     fetch.mockResolvedValue(ok({}));
     await api.approve(5, "Sam", "edited");

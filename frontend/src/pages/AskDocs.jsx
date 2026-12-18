@@ -15,9 +15,62 @@ function CitedText({ text, docs }) {
   });
 }
 
+/** Turns an answer into text fit for a customer: the [n] source markers are removed (the sources are kept separately). */
+const forCustomer = (answer) => answer.replace(/\s*\[\d+\]/g, "").trim();
+
+/** "Use in a reply": saves an answer as a pending draft on a chosen open ticket. Nothing is sent; the draft still needs approval. */
+function UseInReply({ turn, reviewer, onOpenTicket, onClose }) {
+  const { data: tickets, error: loadError } = useLoad(() => api.tickets(), []);
+  const [tid, setTid] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [added, setAdded] = useState(null);
+  const open = (tickets || []).filter((t) => t.status !== "resolved");
+  // Saves the cleaned answer, with the ids of the documents it cites, as a draft on the chosen ticket.
+  const add = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await api.addReply(Number(tid), reviewer, forCustomer(turn.answer), turn.sources.map((s) => s.id));
+      setAdded(Number(tid));
+    } catch (e) {
+      setError(e.message);
+    }
+    setSaving(false);
+  };
+  if (added) {
+    return (
+      <div className="card use-reply" role="status">
+        <p>Added as a draft on ticket #{added}. Nothing is sent until you approve it there.</p>
+        <div className="actions"><button className="ok" onClick={() => onOpenTicket(added)}>Open ticket</button><button onClick={onClose}>Close</button></div>
+      </div>
+    );
+  }
+  return (
+    <div className="card use-reply">
+      <label>Add to which ticket?
+        <select value={tid} onChange={(e) => setTid(e.target.value)}>
+          <option value="">Choose a ticket…</option>
+          {open.map((t) => <option key={t.id} value={t.id}>#{t.id} · {t.subject}</option>)}
+        </select>
+      </label>
+      {loadError && <p className="error">{loadError}</p>}
+      {tickets && open.length === 0 && <p className="meta">There are no open tickets.</p>}
+      <p className="meta">The source numbers are removed, and you can edit the text on the ticket before approving.</p>
+      {!reviewer && <p className="meta">Enter your reviewer name (bottom left) to add a draft.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button className="ok" disabled={!tid || !reviewer || saving} onClick={add}>{saving ? "Adding…" : "Add to draft"}</button>
+        <button disabled={saving} onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 /** One question and its answer: streams in, then shows citations, a warning if none were given, or the not-found note. */
-function Turn({ t }) {
+function Turn({ t, reviewer, onOpenTicket }) {
   const [copied, setCopied] = useState(false);
+  const [using, setUsing] = useState(false);
   // Copies the answer text to the clipboard and briefly shows "Copied"; a blocked clipboard just leaves the label alone.
   const copy = async () => {
     try { await navigator.clipboard.writeText(t.answer); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { setCopied(false); }
@@ -36,17 +89,19 @@ function Turn({ t }) {
         {(t.status === "done" || t.status === "stopped") && t.answer && (
           <div className="da-foot">
             <button onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+            {t.status === "done" && t.found && <button onClick={() => setUsing(!using)} aria-expanded={using}>Use in a reply</button>}
             {t.seconds != null && <span className="meta">Answered in {t.seconds} s</span>}
           </div>
         )}
         {working && t.answer && <span className="meta">Writing…</span>}
       </div>
+      {using && <UseInReply turn={t} reviewer={reviewer} onOpenTicket={onOpenTicket} onClose={() => setUsing(false)} />}
     </>
   );
 }
 
 /** Answers questions from the uploaded documents only, streamed, with numbered sources (BR-05, BR-06). */
-export default function AskDocs({ go }) {
+export default function AskDocs({ go, reviewer = "", onOpenTicket }) {
   const [q, setQ] = useState("");
   const [turns, setTurns] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -89,7 +144,7 @@ export default function AskDocs({ go }) {
       <div className="askdocs">
         <div>
           {turns.length === 0 && <p className="empty">Ask a question about your documents. If they do not hold the answer, you will be told so instead of getting a guess.</p>}
-          {turns.map((t) => <Turn key={t.id} t={t} />)}
+          {turns.map((t) => <Turn key={t.id} t={t} reviewer={reviewer} onOpenTicket={onOpenTicket} />)}
           <form onSubmit={submit} className="ask">
             <input aria-label="Question" value={q} maxLength={2000} onChange={(e) => setQ(e.target.value)} placeholder="Ask anything about your docs…" />
             {busy ? <button type="button" onClick={() => abort.current?.abort()}>Stop</button> : <button disabled={!q.trim()}>Ask</button>}

@@ -170,6 +170,7 @@ function describeStep(s) {
     case "auto_triage_failed": return { title: "Automatic triage failed", note: `${s.outcome || "Unknown error"}. Press Triage to try again.` };
     case "ticket_created": return { title: "Ticket created", note: "" };
     case "triage_retry": return { title: "Triage retried", note: s.outcome };
+    case "reply_from_docs": return { title: "Draft added from Ask Docs", note: `by ${s.actor}` };
     case "ticket_edited": return { title: "Edited", note: `by ${s.actor}: ${s.outcome}` };
     case "reply_approved": return { title: "Approved", note: `by ${s.actor}` };
     case "reply_rejected": return { title: "Rejected", note: `by ${s.actor}` };
@@ -376,8 +377,9 @@ function TicketDetail({ id, reviewer, onBack }) {
   );
 }
 
-export default function Tickets({ reviewer }) {
-  const [sel, setSel] = useState(null);
+export default function Tickets({ reviewer, openId = null, onOpened }) {
+  const [sel, setSel] = useState(openId);   // another page can open a specific ticket (for example Ask Docs after adding a draft)
+  useEffect(() => { if (openId) onOpened?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return sel
     ? <TicketDetail key={sel} id={sel} reviewer={reviewer} onBack={() => setSel(null)} />
     : <Inbox onOpen={setSel} />;

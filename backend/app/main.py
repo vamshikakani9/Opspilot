@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -90,6 +91,12 @@ class TicketUpdate(BaseModel):
     status: str | None = None
     category: str | None = None
     priority: str | None = None
+
+
+class ReplyIn(BaseModel):
+    reviewer: str = Field(min_length=1, max_length=100)
+    draft: str = Field(min_length=1, max_length=10000)
+    source_doc_ids: list[int] = Field(default_factory=list, max_length=20)
 
 
 class DocumentIn(BaseModel):
@@ -236,6 +243,32 @@ def start_backlog(background: BackgroundTasks):
 def triage(tid: int):
     _require_ticket(tid)
     return agent.triage(tid)
+
+
+@app.post("/api/tickets/{tid}/replies", status_code=201)
+def add_reply(tid: int, r: ReplyIn):
+    """Saves text a reviewer chose (such as an Ask Docs answer) as a pending draft on the ticket.
+    It is not sent: like every draft it waits for approval. Refused if the ticket is resolved or already has a draft waiting."""
+    rows = db.query("SELECT status FROM tickets WHERE id=?", (tid,))
+    if not rows:
+        raise HTTPException(404, "ticket not found")
+    reviewer, draft = r.reviewer.strip(), r.draft.strip()
+    if not reviewer:
+        raise HTTPException(422, "reviewer name is required")
+    if not draft:
+        raise HTTPException(422, "draft cannot be empty")
+    if rows[0]["status"] == "resolved":
+        raise HTTPException(409, "This ticket is already resolved. Reopen it before adding a reply.")
+    if db.query("SELECT 1 AS x FROM replies WHERE ticket_id=? AND status='pending'", (tid,)):
+        raise HTTPException(409, "This ticket already has a draft waiting for approval. Edit or reject it first.")
+    ids = list(dict.fromkeys(r.source_doc_ids))
+    found = {d["id"] for d in db.query(f"SELECT id FROM documents WHERE id IN ({','.join('?' * len(ids))})", tuple(ids))} if ids else set()
+    known = [i for i in ids if i in found]  # keeps the order given and drops documents that no longer exist
+    rid = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)", (tid, draft, json.dumps(known)))
+    db.execute("UPDATE tickets SET status='drafted' WHERE id=?", (tid,))
+    db.audit(reviewer, "reply_from_docs", f"ticket={tid} reply={rid} docs={','.join(map(str, known))}", ticket_id=tid,
+             outcome="Draft added from an Ask Docs answer; it still needs approval.")
+    return {"reply_id": rid, "ticket_id": tid}
 
 
 @app.post("/api/tickets/{tid}/draft")
