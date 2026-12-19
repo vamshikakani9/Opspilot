@@ -46,6 +46,7 @@ FILE_FEATURE = {
     "test_outbox_delivery.py": "approval",
     "test_prompts.py": "prompts",
     "test_plugin_sync.py": "test_tooling",
+    "test_claude_code_hook.py": "test_tooling",
     "test_reporting.py": "test_tooling",
     "test_redaction.py": "security",
     "test_search_ranking.py": "search",
