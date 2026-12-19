@@ -7,7 +7,6 @@ paths:
 
 # Analytics API, table and chart (BR-11)
 
-- `backend/app/analytics.py`: backend is the MCP *client*; spawns `mcp_server/server.py` as a stdio subprocess per question, forwards its tools to Claude, runs the tool loop. (The server's read-only rules are in `mcp-and-readonly-sql.md`.)
 - `POST /api/analytics/ask` returns `{answer, queries:[{sql, ok}], table}`; the page shows SQL on request. `analytics.ask_detailed` returns all three; `ask_with_sql` drops the table; `ask` returns just the text.
 - `table` is `{columns, rows, total_rows}` parsed by `app/result_table.py` from the raw text of the last `run_select` that returned more than a single value (a later lone count does not erase it).
   - Rows masked with `redact()`, capped at 50 (`total_rows` keeps the real count).
