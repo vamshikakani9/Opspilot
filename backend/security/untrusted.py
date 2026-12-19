@@ -37,9 +37,11 @@ def wrap(tag: str, text, **attrs) -> str:
     return f"<{tag}{attr_text}>\n{escape(text)}\n</{tag}>"
 
 
-def wrap_ticket(subject, body) -> str:
-    """A customer ticket as data. Only the subject and body go in: the customer's email is not needed to draft."""
-    return f"<ticket>\n{wrap('subject', subject)}\n{wrap('body', body)}\n</ticket>"
+def wrap_ticket(subject, body, pdfs=()) -> str:
+    """A customer ticket as data. Only the subject and body go in: the customer's email is not needed to draft.
+    `pdfs` are the text of attached PDFs as {name, text}, each in its own <attachment> tag inside the ticket."""
+    parts = [wrap("subject", subject), wrap("body", body)] + [wrap("attachment", p["text"], name=p["name"], type="pdf") for p in pdfs]
+    return "<ticket>\n" + "\n".join(parts) + "\n</ticket>"
 
 
 def wrap_documents(docs: list[dict]) -> str:

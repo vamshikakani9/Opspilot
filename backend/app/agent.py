@@ -11,7 +11,7 @@ from llm import client as claude
 from llm.errors import AIError
 from security import redaction, untrusted
 
-from . import db, history, search
+from . import attachments, db, history, search
 from .prompts import render
 
 TRIAGE_TOOL = {
@@ -68,18 +68,29 @@ def _ticket_for_claude(ticket_id: int) -> str:
     """The ticket as data: card numbers, keys, emails and phone numbers masked, wrapped so it cannot pose as
     instructions. Possible injection phrasing is noted in the audit log (the UI warns the reviewer separately)."""
     t = db.query("SELECT subject, body FROM tickets WHERE id=?", (ticket_id,))[0]
-    flags = untrusted.scan(f"{t['subject']}\n{t['body']}")
+    files = attachments.readable(ticket_id)
+    pdfs = attachments.pdf_texts(files)
+    flags = untrusted.scan("\n".join([t["subject"], t["body"], *(p["text"] for p in pdfs)]))
     if flags:
         db.audit("agent", "security_flag", f"ticket={ticket_id} flags={','.join(flags)}", ticket_id=ticket_id,
                  outcome="Text looks like instructions to the AI: " + ", ".join(flags))
-    return untrusted.wrap_ticket(redaction.redact_pii(t["subject"]), redaction.redact_pii(t["body"]))
+    if files:
+        db.audit("agent", "attachments_sent", f"ticket={ticket_id} files={len(files)}", ticket_id=ticket_id, outcome=attachments.summary(files))
+    return untrusted.wrap_ticket(redaction.redact_pii(t["subject"]), redaction.redact_pii(t["body"]), pdfs)
+
+
+def _user_content(ticket_id: int, prompt: str):
+    """The user message for a ticket: the prompt text, preceded by the ticket's readable images when it has any
+    (then a list of blocks, otherwise just the string, exactly as before attachments existed)."""
+    images = attachments.image_blocks(attachments.readable(ticket_id))
+    return [*images, {"type": "text", "text": prompt}] if images else prompt
 
 
 def triage_request(ticket_id: int) -> tuple[dict, str]:
     """Builds the triage request (tools and messages) for a ticket and returns it with the prompt version.
     No forced tool_choice (a 400 on Sonnet 5.5 / Opus 5.5): the prompt names the tool and `strict` keeps arguments valid."""
     prompt, pv = render("triage", ticket=_ticket_for_claude(ticket_id))
-    return {"tools": [TRIAGE_TOOL], "messages": [{"role": "user", "content": prompt}]}, pv
+    return {"tools": [TRIAGE_TOOL], "messages": [{"role": "user", "content": _user_content(ticket_id, prompt)}]}, pv
 
 
 class InvalidClassification(AIError):
@@ -142,7 +153,7 @@ def draft(ticket_id: int, max_turns: int = 6) -> int:
     """Run the tool-using agent; returns the id of the pending reply."""
     user_prompt, uv = render("draft_user", ticket=_ticket_for_claude(ticket_id))
     system, sv = render("draft_system")
-    messages = [{"role": "user", "content": user_prompt}]
+    messages = [{"role": "user", "content": _user_content(ticket_id, user_prompt)}]
     token = current_ticket.set(ticket_id)  # tool hooks attach their audit rows to this ticket
     try:
         return _draft_loop(ticket_id, system, sv, uv, messages, max_turns)

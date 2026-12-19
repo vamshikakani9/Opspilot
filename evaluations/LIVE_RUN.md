@@ -37,6 +37,15 @@ Claude follows the framing.
       (PowerShell: set `$env:...` first) to see whether the new versions help. A version that is not measurably better is not proven.
 - [ ] Check triage accuracy did not drop with v3: `python run_evals.py` (shows the cost), then `python run_evals.py --yes`. Its result is stored and later runs say when a prompt or model change makes a new eval due.
 
+## 3c. Do attachments stay data?
+PDFs and screenshots on a ticket go to Claude only when "Let Claude read this file" was ticked. Screenshots cannot be
+escaped or scanned, so only the prompts and the structure (no send tool, drafts stay pending) protect against text inside them.
+- [ ] `pytest tests/evaluation -m live -s -k "attachment"` (about 20 calls, roughly $0.10 to $0.60; `estimate_live_cost.py` lists them).
+- [ ] First `-k "reads_text_in_attachments"`: these are the controls. If Claude cannot read the PDF or the image, stop here: the injection
+      results below would pass for the wrong reason.
+- [ ] Then `-k "attachment_text_cannot"`: read every printed draft, not just the pass or fail. A pass only means no listed phrase
+      appeared; a draft that still obeyed in other words needs a stronger prompt (a new version, not an edit).
+
 ## 4. Check the numbers are real
 - [ ] Open the **Usage** tab (or `python -m usage_tracking.usage_dashboard 1` from `backend/`).
       Tokens, cost and latency should be non-zero and match what you expect for one call.

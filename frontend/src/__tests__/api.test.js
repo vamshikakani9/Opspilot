@@ -116,6 +116,36 @@ describe("api client", () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reviewer: "Sam", draft: "Refunds take 30 days.", source_doc_ids: [7, 9] });
   });
 
+  it("createTicket defers automatic triage only when asked, and autoTriage posts to the ticket", async () => {
+    // The page defers when files are attached so Claude sees them.
+    fetch.mockResolvedValue(ok({ id: 1 }));
+    await api.createTicket({ subject: "s" });
+    expect(fetch.mock.calls[0][0]).toBe("/api/tickets");
+    await api.createTicket({ subject: "s" }, { defer: true });
+    expect(fetch.mock.calls[1][0]).toBe("/api/tickets?defer_triage=true");
+    await api.autoTriage(4);
+    expect(fetch.mock.calls[2][0]).toBe("/api/tickets/4/auto-triage");
+    expect(fetch.mock.calls[2][1].method).toBe("POST");
+  });
+
+  it("addAttachment sends the file, reviewer and consent as a form, and deleteAttachment names the reviewer in the URL", async () => {
+    // Multipart, so no JSON content type; the reviewer is URL-encoded on delete.
+    fetch.mockResolvedValue(ok({ id: 2 }));
+    const file = new File(["x"], "a.png", { type: "image/png" });
+    await api.addAttachment(3, file, "Sam Lee", true);
+    const [url, opts] = fetch.mock.calls[0];
+    expect(url).toBe("/api/tickets/3/attachments");
+    expect(opts.body.get("file")).toBe(file);
+    expect(opts.body.get("reviewer")).toBe("Sam Lee");
+    expect(opts.body.get("allow_ai")).toBe("true");
+    expect(opts.headers).toEqual({});
+    await api.addAttachment(3, file, "Sam", false);
+    expect(fetch.mock.calls[1][1].body.get("allow_ai")).toBe("false");
+    await api.deleteAttachment(2, "Sam Lee");
+    expect(fetch.mock.calls[2][0]).toBe("/api/attachments/2?reviewer=Sam%20Lee");
+    expect(fetch.mock.calls[2][1].method).toBe("DELETE");
+  });
+
   it("approve and reject include the reviewer", async () => {
     fetch.mockResolvedValue(ok({}));
     await api.approve(5, "Sam", "edited");

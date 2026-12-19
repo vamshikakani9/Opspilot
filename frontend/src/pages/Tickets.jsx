@@ -13,19 +13,50 @@ const FILTERS = [
   ["resolved", "Resolved", (t) => t.status === "resolved"],
 ];
 
-function NewTicket({ onCreated, onCancel }) {
+const AI_WARNING = "Images are sent to Claude as they are, so personal data in a screenshot is not masked. "
+  + "PDFs are read as text, with emails, phone numbers and card numbers masked.";
+const FILE_TYPES = "image/png,image/jpeg,image/gif,image/webp,application/pdf";
+
+/** Picks screenshots or PDFs and asks whether Claude may read them. Files without the tick are kept for people only. */
+function AttachmentPicker({ files, onFiles, allowAi, onAllowAi }) {
+  return (
+    <div className="attach-pick">
+      <label>Attach screenshots or PDFs (optional)
+        <input type="file" multiple accept={FILE_TYPES} onChange={(e) => onFiles([...e.target.files])} />
+      </label>
+      {files.length > 0 && (
+        <label className="check">
+          <input type="checkbox" checked={allowAi} onChange={(e) => onAllowAi(e.target.checked)} />
+          Let Claude read {files.length === 1 ? "this file" : "these files"}
+        </label>
+      )}
+      {files.length > 0 && <p className="meta">{allowAi ? AI_WARNING : "Not shared with Claude: only people can open the file."}</p>}
+    </div>
+  );
+}
+
+function NewTicket({ onCreated, onCancel, reviewer = "" }) {
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState([]);
+  const [allowAi, setAllowAi] = useState(false);
+  const [made, setMade] = useState(null);   // a ticket that was created but had a file that could not be attached
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  // Creates the ticket, then attaches the files and only then starts automatic triage, so Claude sees the files it may read.
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     setErr("");
     try {
-      const t = await api.createTicket(f);
+      const t = await api.createTicket(f, { defer: files.length > 0 });
+      const problems = [];
+      for (const file of files) {
+        try { await api.addAttachment(t.id, file, reviewer, allowAi); } catch (x) { problems.push(`${file.name}: ${x.message}`); }
+      }
+      if (files.length > 0) await api.autoTriage(t.id).catch(() => {});
       setF(EMPTY);
-      onCreated(t.id);
+      if (problems.length) { setMade(t.id); setErr(`Ticket #${t.id} was created, but ${problems.join("; ")}`); } else onCreated(t.id);
     } catch (x) {
       setErr(x.message);
     }
@@ -37,9 +68,12 @@ function NewTicket({ onCreated, onCancel }) {
       <input type="email" placeholder="Customer email" value={f.customer_email} onChange={set("customer_email")} required />
       <input placeholder="Subject" value={f.subject} onChange={set("subject")} required maxLength={300} />
       <textarea rows={5} placeholder="Describe the issue" value={f.body} onChange={set("body")} required />
+      <AttachmentPicker files={files} onFiles={setFiles} allowAi={allowAi} onAllowAi={setAllowAi} />
+      {files.length > 0 && !reviewer && <p className="meta">Enter your reviewer name (bottom left) to attach files.</p>}
       {err && <p className="error">{err}</p>}
       <div className="actions">
-        <button className="ok" disabled={busy}>{busy ? "Creating…" : "Create"}</button>
+        {made ? <button type="button" className="ok" onClick={() => onCreated(made)}>Open ticket #{made}</button>
+          : <button className="ok" disabled={busy || (files.length > 0 && !reviewer)}>{busy ? "Creating…" : "Create"}</button>}
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -97,7 +131,7 @@ function Stat({ label, value, tone = "" }) {
   return <div className="stat"><div className="meta">{label}</div><strong className={tone}>{value}</strong></div>;
 }
 
-function Inbox({ onOpen }) {
+function Inbox({ onOpen, reviewer }) {
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
@@ -114,7 +148,7 @@ function Inbox({ onOpen }) {
         <BacklogTriage pending={all.filter((t) => t.status === "new").length} onActive={setBatchActive} />
         <button className="ok" onClick={() => setCreating(!creating)}>{creating ? "Close form" : "+ New ticket"}</button>
       </PageHeader>
-      {creating && <NewTicket onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); onOpen(id); }} />}
+      {creating && <NewTicket reviewer={reviewer} onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); onOpen(id); }} />}
       <div className="stats">
         <Stat label="Open tickets" value={all.filter((t) => t.status !== "resolved").length} />
         <Stat label="High priority" value={all.filter(FILTERS[1][2]).length} tone="warn" />
@@ -173,6 +207,9 @@ function describeStep(s) {
     case "ticket_created": return { title: "Ticket created", note: "" };
     case "triage_retry": return { title: "Triage retried", note: s.outcome };
     case "reply_from_docs": return { title: "Draft added from Ask Docs", note: `by ${s.actor}` };
+    case "attachment_added": return { title: "Attachment added", note: `by ${s.actor}: ${s.outcome}` };
+    case "attachment_deleted": return { title: "Attachment removed", note: `by ${s.actor}` };
+    case "attachments_sent": return { title: "Attachments read by Claude", note: s.outcome };
     case "ticket_edited": return { title: "Edited", note: `by ${s.actor}: ${s.outcome}` };
     case "reply_approved": return { title: "Approved", note: `by ${s.actor}` };
     case "reply_rejected": return { title: "Rejected", note: `by ${s.actor}` };
@@ -259,6 +296,62 @@ function EditTicket({ t, reviewer, hasPending, onSaved, onCancel }) {
   );
 }
 
+/** The ticket's screenshots and PDFs, with who may read each, and a form to add more. Anyone can open a file; Claude only reads ticked ones. */
+function Attachments({ t, reviewer, onChanged }) {
+  const [files, setFiles] = useState([]);
+  const [allowAi, setAllowAi] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notes, setNotes] = useState([]);
+  const list = t.attachments || [];
+  // Adds each chosen file in turn and reports the ones that were refused or that Claude cannot read.
+  const add = async () => {
+    setBusy(true);
+    setError("");
+    setNotes([]);
+    const problems = [];
+    const warnings = [];
+    for (const file of files) {
+      try {
+        const r = await api.addAttachment(t.id, file, reviewer, allowAi);
+        if (r.warning) warnings.push(`${file.name}: ${r.warning}`);
+      } catch (x) { problems.push(`${file.name}: ${x.message}`); }
+    }
+    setFiles([]);
+    setAllowAi(false);
+    setError(problems.join("; "));
+    setNotes(warnings);
+    setBusy(false);
+    await onChanged();
+  };
+  const remove = async (a) => {
+    if (!window.confirm(`Remove ${a.filename}?`)) return;
+    try { await api.deleteAttachment(a.id, reviewer); await onChanged(); } catch (x) { setError(x.message); }
+  };
+  const access = (a) => (!a.allow_ai ? "Not shared with Claude" : a.kind === "pdf" && !a.has_text ? "Claude cannot read it (no text, looks like a scan)" : "Claude can read this");
+  return (
+    <section className="attachments">
+      <h3>Attachments</h3>
+      {list.length === 0 && <p className="empty">No attachments.</p>}
+      <ul>
+        {list.map((a) => (
+          <li key={a.id}>
+            {a.kind === "image" && <img src={`/api/attachments/${a.id}`} alt={a.filename} width="56" height="56" />}
+            <span><a href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer">{a.filename}</a>
+              <span className="meta"> · {a.kind === "pdf" ? "PDF" : "image"} · {Math.max(1, Math.round(a.size_bytes / 1024))} KB · {access(a)}</span></span>
+            <button className="danger" disabled={!reviewer} onClick={() => remove(a)} aria-label={`Remove ${a.filename}`}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <AttachmentPicker files={files} onFiles={setFiles} allowAi={allowAi} onAllowAi={setAllowAi} />
+      {files.length > 0 && !reviewer && <p className="meta">Enter your reviewer name (bottom left) to attach files.</p>}
+      {files.length > 0 && <div className="actions"><button className="ok" disabled={busy || !reviewer} onClick={add}>{busy ? "Adding…" : "Add"}</button></div>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {notes.map((n, i) => <p key={i} className="meta" role="status">{n}</p>)}
+    </section>
+  );
+}
+
 function TicketDetail({ id, reviewer, onBack }) {
   // A brand-new ticket is triaged in the background within seconds, so check often until that has happened.
   const [pollMs, setPollMs] = useState(3000);
@@ -328,6 +421,7 @@ function TicketDetail({ id, reviewer, onBack }) {
             </button>
           </div>
           {error && <p className="error">{error}</p>}
+          <Attachments t={t} reviewer={reviewer} onChanged={reload} />
           <h3>Replies</h3>
           {t.replies.length === 0 && <p className="empty">No drafts yet. “Draft reply” asks Claude to search the documents and write one for you to review.</p>}
           {t.replies.map((r) => (
@@ -384,5 +478,5 @@ export default function Tickets({ reviewer, openId = null, onOpened }) {
   useEffect(() => { if (openId) onOpened?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return sel
     ? <TicketDetail key={sel} id={sel} reviewer={reviewer} onBack={() => setSel(null)} />
-    : <Inbox onOpen={setSel} />;
+    : <Inbox onOpen={setSel} reviewer={reviewer} />;
 }

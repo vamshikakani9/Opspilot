@@ -643,7 +643,7 @@ describe("Tickets page", () => {
     fireEvent.change(screen.getByPlaceholderText("Describe the issue"), { target: { value: "It broke" } });
     fireEvent.click(screen.getByText("Create"));
     await waitFor(() => expect(api.createTicket).toHaveBeenCalledWith(
-      { customer_email: "new@x.com", subject: "Help", body: "It broke" }));
+      { customer_email: "new@x.com", subject: "Help", body: "It broke" }, { defer: false }));
     await waitFor(() => expect(api.ticket).toHaveBeenCalledWith(1));
   });
 

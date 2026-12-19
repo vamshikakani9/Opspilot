@@ -36,7 +36,16 @@ export const api = {
   backlogStatus: () => req("/triage/backlog"),
   startBacklog: () => req("/triage/backlog", { method: "POST" }),
   updateTicket: (id, reviewer, fields) => req(`/tickets/${id}`, { method: "PATCH", body: { reviewer, ...fields } }),
-  createTicket: (t) => req("/tickets", { method: "POST", body: t }),
+  createTicket: (t, { defer = false } = {}) => req(`/tickets${defer ? "?defer_triage=true" : ""}`, { method: "POST", body: t }),
+  autoTriage: (id) => req(`/tickets/${id}/auto-triage`, { method: "POST" }),
+  addAttachment: (id, file, reviewer, allowAi) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("reviewer", reviewer);
+    form.append("allow_ai", allowAi ? "true" : "false");
+    return req(`/tickets/${id}/attachments`, { method: "POST", body: form });
+  },
+  deleteAttachment: (id, reviewer) => req(`/attachments/${id}?reviewer=${encodeURIComponent(reviewer)}`, { method: "DELETE" }),
   triage: (id) => req(`/tickets/${id}/triage`, { method: "POST" }),
   draft: (id) => req(`/tickets/${id}/draft`, { method: "POST" }),
   addReply: (id, reviewer, draft, source_doc_ids) => req(`/tickets/${id}/replies`, { method: "POST", body: { reviewer, draft, source_doc_ids } }),

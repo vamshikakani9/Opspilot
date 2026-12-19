@@ -2,19 +2,20 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 
 import anthropic
 import pyodbc
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from llm.errors import AIError, translate
 from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
-from . import agent, analytics, ask_docs, batch, db, extract, outbox
+from . import agent, analytics, ask_docs, attachments, batch, db, extract, outbox
 from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
 
 log = logging.getLogger("opspilot")
@@ -150,13 +151,63 @@ def _auto_triage(tid: int) -> None:
 
 
 @app.post("/api/tickets", status_code=201)
-def create_ticket(t: TicketIn, background: BackgroundTasks):
+def create_ticket(t: TicketIn, background: BackgroundTasks, defer_triage: bool = False):
+    """Creates a ticket and, unless defer_triage is set, queues its automatic triage. The page defers when files are
+    being attached, so Claude sees them, and then calls /auto-triage."""
     tid = db.execute("INSERT tickets (customer_email, subject, body) VALUES (?,?,?)",
                      (t.customer_email.strip(), t.subject.strip(), t.body.strip()))
     db.audit("api", "ticket_created", f"ticket={tid}", ticket_id=tid)
-    if AUTO_TRIAGE:
+    if AUTO_TRIAGE and not defer_triage:
         background.add_task(_auto_triage, tid)
     return db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]
+
+
+@app.post("/api/tickets/{tid}/auto-triage", status_code=202)
+def start_auto_triage(tid: int, background: BackgroundTasks):
+    """Queues the automatic triage of a ticket created with defer_triage (a no-op when AUTO_TRIAGE is off)."""
+    if not db.query("SELECT 1 AS x FROM tickets WHERE id=?", (tid,)):
+        raise HTTPException(404, "ticket not found")
+    if AUTO_TRIAGE:
+        background.add_task(_auto_triage, tid)
+    return {"queued": bool(AUTO_TRIAGE)}
+
+
+# ---------------------------------------------------------- attachments (BR-17)
+@app.post("/api/tickets/{tid}/attachments", status_code=201)
+async def add_attachment(tid: int, file: UploadFile = File(...), reviewer: str = Form(...), allow_ai: bool = Form(False)):
+    """Attaches a screenshot or PDF to a ticket. Claude reads it only if allow_ai is true (see attachments.py)."""
+    if not db.query("SELECT 1 AS x FROM tickets WHERE id=?", (tid,)):
+        raise HTTPException(404, "ticket not found")
+    if not reviewer.strip():
+        raise HTTPException(422, "reviewer name is required")
+    data = await file.read(attachments.MAX_PDF_BYTES + 1)
+    try:
+        return attachments.add(tid, file.filename or "", data, allow_ai, reviewer.strip()[:100])
+    except attachments.AttachmentError as e:
+        raise HTTPException(e.status, str(e)) from e
+
+
+@app.get("/api/attachments/{aid}")
+def download_attachment(aid: int):
+    """Returns the file's bytes. Images show inline; a PDF is offered as a download. Served as the sniffed type with
+    nosniff and a sandboxing policy, so a hostile file cannot run in the app's origin."""
+    a = attachments.fetch(aid)
+    if a is None:
+        raise HTTPException(404, "attachment not found")
+    disposition = "inline" if a["kind"] == "image" else "attachment"
+    return Response(bytes(a["data"]), media_type=a["media_type"], headers={
+        "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(a['filename'])}",
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'"})
+
+
+@app.delete("/api/attachments/{aid}")
+def delete_attachment(aid: int, reviewer: str = Query(..., min_length=1, max_length=100)):
+    """Removes an attachment (audited with the reviewer's name)."""
+    if not reviewer.strip():
+        raise HTTPException(422, "reviewer name is required")
+    if attachments.remove(aid, reviewer.strip()) is None:
+        raise HTTPException(404, "attachment not found")
+    return {"deleted": aid}
 
 
 @app.get("/api/tickets/{tid}")
@@ -165,6 +216,7 @@ def get_ticket(tid: int):
     if not rows:
         raise HTTPException(404, "ticket not found")
     return {**rows[0], "replies": db.query("SELECT * FROM replies WHERE ticket_id=? ORDER BY id DESC", (tid,)),
+            "attachments": attachments.for_ticket(tid),
             # hints for the reviewer only: phrasing that looks like an attempt to instruct the AI
             "security_flags": untrusted.warnings(f"{rows[0]['subject']}\n{rows[0]['body']}")}
 

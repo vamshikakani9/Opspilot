@@ -38,6 +38,9 @@ def plan() -> list[tuple[str, str, int]]:
         ("defer-to-human drafts", "draft", n("unanswerable_drafts") * DRAFT_CALLS),
         ("prompt-injection drafts", "draft", n("injection") * DRAFT_CALLS),
         ("analytics questions", "analytics", n("analytics_questions") * ANALYTICS_CALLS),
+        ("attachment reading", "draft", n("attachment_readable") * DRAFT_CALLS),
+        ("attachment injection drafts", "draft", n("attachment_injection") * DRAFT_CALLS),
+        ("attachment triage injection", "triage", n("attachment_triage_injection")),
     ]
 
 
