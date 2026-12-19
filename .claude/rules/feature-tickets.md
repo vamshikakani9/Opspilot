@@ -1,0 +1,52 @@
+---
+paths:
+  - "backend/app/main.py"
+  - "backend/app/agent.py"
+  - "backend/app/batch.py"
+  - "backend/app/history.py"
+  - "backend/app/outbox.py"
+  - "backend/hooks/**"
+  - "frontend/src/pages/Tickets.jsx"
+---
+
+# Tickets: triage, drafting, approval and sending
+
+- **Triage summary and agent steps:**
+  - Triage also returns a one-sentence `summary` (stored in `tickets.summary`; a missing summary does not fail triage).
+  - `db.audit(..., ticket_id=, outcome=)` ties audit rows to a ticket. `hooks/context.py` `current_ticket` is set while `agent.draft` runs so the tool-call audit hook knows the ticket.
+  - `GET /api/tickets/{id}/steps` feeds the "Agent steps" panel (triage, tool calls with result note, security flags, approval/rejection).
+- **Auto-triage:** `POST /api/tickets` triages the new ticket in a FastAPI background task (`main._auto_triage`) after the 201, so creating a ticket never waits on or fails because of Claude.
+  - Only acts on a ticket still `new`; never raises. On failure writes an `auto_triage_failed` audit row (user-safe reason, shown in Agent steps) and leaves the ticket for manual Triage.
+  - `AUTO_TRIAGE=0` in `.env` turns it off (each triage is a paid call); `/api/health` reports `auto_triage`.
+  - Tests set `AUTO_TRIAGE=0` in `conftest.py` so scripted fake replies aren't consumed; tests wanting it monkeypatch `main.AUTO_TRIAGE`.
+  - Only new tickets: existing ones need the manual button or batch triage.
+- **Batch triage (Message Batches API):** the "Triage backlog" button calls `POST /api/triage/backlog`; `app/batch.py` makes ONE batch job for every ticket still `new` (oldest first, max 200 per click). Half price, results usually within an hour (up to 24 h), tickets stay `new` until results are collected.
+  - `agent.triage_request` builds each request and `agent.apply_triage` validates/stores each result: same code as live `triage()`. Batch usage is logged at half price via `usage_tracking.record_batch_result`.
+  - Job is a row in `triage_batches` (migration 006: Anthropic batch id, counts, errors); the FastAPI lifespan calls `batch.resume()` so a restart loses nothing.
+  - A background task polls every 30 s (5 failed checks in a row end the job; the batch stays at Anthropic 29 days), then applies results: tickets triaged meanwhile are skipped; a bad/errored/expired/refused result is recorded per ticket and the rest carry on.
+  - One job at a time (409 if busy); progress at `GET /api/triage/backlog`; audit rows `batch_triage_started/finished`. A submit failure (no key, rate limit) is a normal JSON error and creates no job.
+  - Tests use `helpers.FakeBatchClient` and must replace `batch.pending_ids` so they never touch real tickets. The UI confirms first (paid call).
+- **Triage retry (BR-03):** `agent.triage` asks a second time with the identical request when the first answer is an `InvalidClassification` (no `record_triage` call, or category/priority/sentiment outside the allowed lists; a missing summary is not invalid).
+  - Audit `triage_retry` ("Triage retried" in steps). Never a third try: at most two paid calls per ticket.
+  - Refusals, cut-off answers and API errors are not retried here (SDK retries transient errors).
+  - Covers manual, auto-triage and single-ticket paths; batch results are not retried (failed ticket stays `new` for the next backlog run).
+- **Edit a ticket (BR-01):** `PATCH /api/tickets/{id}` takes required `reviewer` (audit actor) plus any of `subject`, `body` (non-empty, trimmed, same limits as creation), `status`, `category`, `priority`.
+  - Category/priority use the enums in `agent.TRIAGE_TOOL`. Status only `new`, `triaged` or `resolved` (`drafted` comes from drafting); 409 while a reply is `pending`, so a ticket can't be closed under a draft that could still be sent.
+  - Resolving sets `resolved_at`; reopening clears it. Only changed fields are written; no change means no audit row.
+  - Each edit is an audit `ticket_edited` row tied to the ticket, `outcome` lists the changes (ticket text not logged).
+  - Editing text doesn't touch existing drafts or the AI triage: use Regenerate / Triage again. Customer email and sentiment can't be edited.
+  - UI: "Edit ticket" on the ticket page (`EditTicket` in `Tickets.jsx`).
+- **Regenerate draft:** `POST /api/replies/{id}/regenerate` (reviewer required, reply must be `pending`) runs `agent.draft` first, then rejects the old reply through `_decide` (audit `reply_rejected`, detail `reply=N regenerated as reply=M`), so a Claude failure leaves the current draft pending.
+  - New draft is written from the ticket alone (old draft not sent to Claude) and still ends pending.
+  - UI button sits next to Reject and asks first if the reviewer edited the draft.
+- **Customer history (BR-08):** `app/history.py` backs two read-only agent tools.
+  - `get_customer_history` (no input): the customer's other tickets, newest 10 (id, date, status, category, priority, subject, summary, whether a reply was sent).
+  - `get_ticket(ticket_id)`: one earlier ticket in full, with replies actually `sent` (never pending/rejected drafts).
+  - Customer is always the one on the ticket being drafted (email match, case-insensitive, looked up server-side from `current_ticket`): email never sent to Claude, Claude can't ask for another customer. The `validate_get_ticket` pre hook blocks any other customer's ticket (unknown ids and non-numbers included).
+  - Text goes through `redact_pii` and `untrusted.wrap_history` / `wrap_past_ticket` (`<customer_history>`, `<past_ticket>`, escaped like all untrusted text).
+  - `draft_system`/`draft_user` describe the tools and say earlier replies show what happened, not what is allowed (only documents set policy).
+  - Calls audited as `tool:get_customer_history` / `tool:get_ticket` with a result note, shown in Agent steps. No new write power.
+- **Sending:** `backend/app/outbox.py` `deliver()` is the only way a reply leaves the system, called from `_decide` in `main.py` before marking `sent`.
+  - Transport from `OUTBOUND_TRANSPORT` (default `mock`: records a row in `outbox`). Add real transports to `outbox.TRANSPORTS`.
+  - Delivery failure: reply stays `pending`, API returns 502.
+- Approve/reject require a non-empty `reviewer` name (UI stores it in localStorage); it is the audit `actor`. No real logins.

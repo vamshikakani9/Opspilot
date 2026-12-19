@@ -1,3 +1,8 @@
+# Route groups and the rule file to read before changing them (the rules load only for files they list):
+# tickets, triage, replies, approve/reject/regenerate, outbox -> .claude/rules/feature-tickets.md
+# attachments (and defer_triage) -> .claude/rules/feature-attachments.md
+# documents, upload, ask-docs -> .claude/rules/feature-documents.md
+# analytics/ask -> .claude/rules/feature-analytics.md
 import json
 import logging
 import os

@@ -21,3 +21,6 @@ Other rules:
 - `mcp` must stay pinned `<2`; v2 renamed `FastMCP` and this code uses `mcp.server.fastmcp`.
 - Each analytics question spawns a fresh stdio server process. Do not change that without measuring.
 - Any change here needs `tests/unit/test_mcp_sql_validation.py` and `tests/integration/test_readonly_enforcement.py` to pass, and new bypass attempts get a test first.
+
+- The server's read-only tools are `get_schema`, `run_select`, `ticket_summary` (`mcp_server/server.py`); the backend is the MCP client (`backend/app/analytics.py`, see `feature-analytics.md`). Run it standalone: `.\.venv\Scripts\python mcp_server\server.py` (stdio).
+- `opspilot_ro` is created by `db/readonly_schema.sql`.

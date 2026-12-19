@@ -13,3 +13,8 @@ paths:
 - Reply drafts are editable but never sent automatically: sending only happens through the approve endpoint.
 - `useStoredState` must keep working when storage is blocked.
 - Change behaviour, change a test: `cd frontend; npm test` and `npm run build` must both pass.
+
+## Details moved from CLAUDE.md
+
+- `App.jsx`: sidebar shell (Tickets/Documents/Ask Docs/Analytics, then a System group Outbox/Audit/Usage; reviewer name and connection status at the bottom). The ticket list loads once and filters/searches in the page; a ticket opens as its own page with a back link. Layout follows `UI designs/`, minus what the backend cannot do yet.
+- `src/components.jsx`: `PageHeader`, `Badge`, status labels.
