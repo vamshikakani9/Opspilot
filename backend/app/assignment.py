@@ -147,6 +147,24 @@ def validate(people: list, username: str, category: str) -> Result:
     return Result(True)
 
 
+def roster_text(people: list) -> str:
+    """Describes the team for Claude: who can be chosen now (active, a free slot) and who is at capacity.
+    Inactive people are left out. The format matches the few-shot examples in assign_examples."""
+    def expertise(p, with_also):
+        """Writes one person's expertise as text; 'every category' when they cover all five."""
+        main = ", ".join(sorted(p.main)) or "none"
+        every = set(CATEGORIES) <= set(p.main | p.also)
+        also = "every category" if every else ", ".join(sorted(p.also))
+        return f"(main: {main}; also: {also})" if with_also and also else f"(main: {main})"
+    working = [p for p in people if can_work(p)]
+    free = [f"{p.username} {expertise(p, True)} {p.open_count}/{p.max_open} open" for p in working if p.free > 0]
+    full = [f"{p.username} {expertise(p, False)} {p.open_count}/{p.max_open}" for p in working if p.free <= 0]
+    lines = ["Available now: " + ("; ".join(free) + "." if free else "nobody.")]
+    if full:
+        lines.append("At capacity, not selectable: " + "; ".join(full) + ".")
+    return "\n".join(lines)
+
+
 def load_roster() -> list:
     """Reads every ops user with their expertise, capacity and open-ticket count (status not resolved, drafts included)."""
     rows = db.query(
@@ -172,21 +190,22 @@ def continuity_resolver(similar_ticket_id: int | None, customer_email: str) -> i
 
 
 def assign(ticket_id: int, user_id: int, source: str, reason: str, actor: str, similar_ticket_id: int | None = None,
-           allow_over_capacity: bool = False) -> Result:
+           allow_over_capacity: bool = False, note: str = "") -> Result:
     """Assigns a ticket in one transaction that locks the person's profile, so two calls cannot take the last slot.
-    A refusal changes nothing; over-capacity is allowed only for source manual (the lead's override)."""
+    A refusal changes nothing; over-capacity is allowed only for source manual. `note` (e.g. the prompt version) goes in the audit detail."""
     if source not in SOURCES or source == "needs_lead":
         return Result(False, f"unknown assignment source {source!r}")
     c = db.conn()
     try:
         cur = c.cursor()
-        prof = cur.execute("SELECT p.max_open, p.active, u.is_active, u.role, u.username FROM dbo.ops_profiles p WITH (UPDLOCK, HOLDLOCK) "
+        prof = cur.execute("SELECT p.max_open, p.active, u.is_active, u.role, u.username, u.display_name FROM dbo.ops_profiles p WITH (UPDLOCK, HOLDLOCK) "
                            "JOIN dbo.users u ON u.id = p.user_id WHERE p.user_id = ?", (user_id,)).fetchone()
         if prof is None or prof.role not in OPS_ROLES:
             return _refuse(c, "not an ops user")
         if not (prof.active and prof.is_active):
             return _refuse(c, f"{prof.username} is not active")
-        t = cur.execute("SELECT category, status, assigned_to FROM dbo.tickets WITH (UPDLOCK) WHERE id = ?", (ticket_id,)).fetchone()
+        t = cur.execute("SELECT category, status, assigned_to, DATEDIFF(SECOND, created_at, SYSUTCDATETIME()) AS age FROM dbo.tickets "
+                        "WITH (UPDLOCK) WHERE id = ?", (ticket_id,)).fetchone()
         if t is None:
             return _refuse(c, "ticket not found")
         if t.status == "resolved":
@@ -203,8 +222,14 @@ def assign(ticket_id: int, user_id: int, source: str, reason: str, actor: str, s
         cur.execute("UPDATE dbo.tickets SET assigned_to = ?, assignment_reason = ?, assignment_source = ?, similar_ticket_id = ?, "
                     "assigned_at = SYSUTCDATETIME() WHERE id = ?", (user_id, reason[:500], source, similar_ticket_id, ticket_id))
         detail = f"ticket={ticket_id} assignee={prof.username} source={source} previous={t.assigned_to or 'none'} reason={reason}"
+        if note:
+            detail += f" {note}"
+        outcome = f"{prof.display_name} ({source}): {reason}"
+        if over:
+            outcome += f" · over capacity {opened + 1}/{prof.max_open}"
+        outcome += f" · {t.age}s after the ticket was created"
         cur.execute("INSERT dbo.audit_log (actor, action, detail, ticket_id, outcome) VALUES (?,?,?,?,?)",
-                    (actor, "ticket_assigned", redaction.redact(detail), ticket_id, f"over capacity {opened + 1}/{prof.max_open}" if over else None))
+                    (actor, "ticket_assigned", redaction.redact(detail), ticket_id, redaction.scrub(outcome, 400)))
         c.commit()
         return Result(True)
     except Exception:
@@ -227,5 +252,5 @@ def mark_needs_lead(ticket_id: int, reason: str, actor: str) -> bool:
         return False
     db.execute("UPDATE tickets SET assigned_to = NULL, assignment_reason = ?, assignment_source = 'needs_lead', assigned_at = NULL WHERE id = ?",
                (reason[:500], ticket_id))
-    db.audit(actor, "needs_lead", f"ticket={ticket_id} reason={reason}", ticket_id=ticket_id)
+    db.audit(actor, "needs_lead", f"ticket={ticket_id} reason={reason}", ticket_id=ticket_id, outcome=redaction.scrub(reason, 400))
     return True

@@ -7,7 +7,7 @@ import time
 from llm import client as claude
 from llm.errors import translate
 
-from . import agent, db
+from . import agent, config, cost_cap, db
 
 MAX_PER_RUN = 200  # caps the spend of a single click; run it again for the rest
 POLL_SECONDS = 30
@@ -20,6 +20,10 @@ _lock = threading.Lock()
 
 class Busy(RuntimeError):
     """Raised when a batch is already in progress."""
+
+
+class CostCapReached(Busy):
+    """Raised when the daily automatic analysis cost cap leaves no room for the batch (shown as a 409)."""
 
 
 def _idle() -> dict:
@@ -70,6 +74,12 @@ def start(ids: list[int] | None = None) -> tuple[dict, int | None]:
         if latest and latest["status"] == "processing":
             raise Busy("A batch analysis is already running.")
         ids = pending_ids() if ids is None else list(ids)
+        if ids and cost_cap.reached():
+            raise CostCapReached("The daily automatic analysis cost cap is reached. Nothing was submitted; try again tomorrow (UTC) or raise DAILY_AUTO_COST_CAP_USD.")
+        left = config.DAILY_AUTO_COST_CAP_USD - cost_cap.spent_today()
+        if ids and cost_cap.projected_batch(len(ids)) > left:
+            raise CostCapReached(f"This batch of {len(ids)} tickets is projected to cost more than the ${max(left, 0):.2f} left of today's "
+                                 "automatic analysis cap. Nothing was submitted.")
         requests, versions, skipped = {}, set(), 0
         for tid in ids:
             try:
@@ -81,7 +91,7 @@ def start(ids: list[int] | None = None) -> tuple[dict, int | None]:
             versions.add(pv)
         if not requests:
             return {**_idle(), "total": len(ids), "skipped": skipped}, None
-        submitted = claude.submit_batch("triage", requests)
+        submitted = claude.submit_batch("auto_triage", requests)
         job = db.execute("INSERT triage_batches (anthropic_batch_id, prompt_version, total, skipped) VALUES (?,?,?,?)",
                          (submitted.id, ",".join(sorted(versions)), len(ids), skipped))
     _audit("batch_triage_started", f"tickets={len(requests)} batch={submitted.id}")
@@ -92,7 +102,7 @@ def _collect(job: dict) -> None:
     """Applies every result of an ended batch to its ticket and closes the job.
     A ticket triaged by hand in the meantime is skipped; a bad or failed result is recorded and the rest carry on."""
     done, failed, skipped, errors = 0, 0, job["skipped"], []
-    for custom_id, message, error in claude.batch_results(job["anthropic_batch_id"], "triage"):
+    for custom_id, message, error in claude.batch_results(job["anthropic_batch_id"], "auto_triage"):
         tid = int(custom_id.removeprefix(ID_PREFIX))
         rows = db.query("SELECT status FROM tickets WHERE id=?", (tid,))
         if not rows or rows[0]["status"] != "new":

@@ -18,10 +18,11 @@ paths:
 - **Tool calls** go through `run_pre` / `run_post`. Add guards in `backend/hooks/` (skill `add-agent-tool-hook`), not inline. A pre hook may modify input or raise `HookBlocked` (the reason goes to Claude as an error result).
 - **Request rules (Sonnet 5.5 / Opus 5.5):**
   - Never force `tool_choice` (`any` / `tool` is a 400): use `strict: true` tools and name the tool in the prompt.
-  - `max_tokens` leaves room for adaptive thinking (triage 2000 with `effort: low`; draft and analytics 4000).
+  - `max_tokens` leaves room for adaptive thinking (triage and auto_triage 2000 with `effort: low`; draft and analytics 4000).
   - No retry loops: the SDK retries (`CLAUDE_MAX_RETRIES` 2, `CLAUDE_TIMEOUT_S` 60).
   - `check_response()` turns `refusal` and `max_tokens` into errors. Refusal fallbacks are not enabled (unverified).
 - **Errors:** `llm.errors.translate()` maps SDK exceptions to `AIError` (429, 503 auth/overload, 504 timeout, 502 connection). Endpoints return JSON, never a bare 500 (also for a missing-credential `TypeError` and `pyodbc.Error`, 503). `analytics.ask` unwraps `ExceptionGroup`s from the MCP task group.
 - **Key:** `config.py` treats empty or template (`sk-ant-...`) values as unset and removes them from `os.environ`, so the SDK falls back to the `ant auth login` profile.
-- **Prices:** on a model or price change update `cost_calculator.PRICING` and its tests (a missing model logs $0).
+- **Prices:** on a model or price change update `cost_calculator.PRICING` and its tests (a missing model is counted at the highest known price and flagged `pricing_known=False`).
+- **Prompt cache (triage):** `tools` then `system` must stay byte-identical across tickets (tested); the cache breakpoint is on the system block. Check `cached_tokens > 0` on the second automatic analysis in the live run.
 - **Unverified:** none of this has run against the real API (`evaluations/LIVE_RUN.md`); never say a Claude-facing change "works" from fake-client tests alone.

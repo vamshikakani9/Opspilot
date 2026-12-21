@@ -58,7 +58,9 @@ def wrap_history(tickets: list[dict]) -> str:
     if not tickets:
         return wrap("customer_history", "No earlier tickets from this customer.")
     keys = ("id", "date", "status", "category", "priority", "subject", "reply_sent")
-    inner = "\n".join(wrap("past_ticket", t.get("summary") or "(no summary)", **{k: t.get(k, "") for k in keys}) for t in tickets)
+    optional = ("resolved_by", "references")  # only shown when the caller supplies them (analysis history)
+    inner = "\n".join(wrap("past_ticket", t.get("summary") or "(no summary)", **{k: t.get(k, "") for k in keys},
+                            **{k: t[k] for k in optional if k in t}) for t in tickets)
     return f"<customer_history>\n{inner}\n</customer_history>"
 
 

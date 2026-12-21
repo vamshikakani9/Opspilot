@@ -204,6 +204,10 @@ function describeStep(s) {
     case "security_flag": return { title: "Flagged", note: s.outcome };
     case "auto_triage_failed": return { title: "Automatic analysis failed", note: `${s.outcome || "Unknown error"}. Press Analyse ticket to try again.` };
     case "ticket_created": return { title: "Ticket created", note: "" };
+    case "ticket_assigned": return { title: "Assigned", note: s.outcome };
+    case "needs_lead": return /not configured/.test(s.outcome || "")
+      ? { title: "AI analysis is off (no API key).", note: "A lead assigns this ticket by hand." }
+      : { title: "Needs a lead", note: s.outcome };
     case "triage_retry": return { title: "Analysis retried", note: s.outcome };
     case "reply_from_docs": return { title: "Draft added from Ask Docs", note: `by ${s.actor}` };
     case "attachment_added": return { title: "Attachment added", note: `by ${s.actor}: ${s.outcome}` };
@@ -356,7 +360,7 @@ function TicketDetail({ id, onBack }) {
   const { data: steps, reload: reloadSteps } = useLoad(() => api.steps(id), [id], pollMs);
   const { data: health } = useLoad(() => api.health(), [id]);
   const autoTriage = health?.auto_triage !== false;   // unknown (older backend) counts as on
-  const failed = (steps || []).some((s) => s.action === "auto_triage_failed");
+  const failed = (steps || []).some((s) => s.action === "auto_triage_failed" || s.action === "needs_lead");
   const waiting = autoTriage && !failed && !!t && t.status === "new"
     && Date.now() - new Date(t.created_at + (t.created_at.endsWith("Z") ? "" : "Z")).getTime() < 120000;
   useEffect(() => { setPollMs(waiting || !t ? 3000 : 10000); }, [waiting, !!t]); // eslint-disable-line react-hooks/exhaustive-deps

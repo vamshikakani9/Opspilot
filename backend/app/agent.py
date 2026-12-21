@@ -11,12 +11,14 @@ from llm import client as claude
 from llm.errors import AIError
 from security import redaction, untrusted
 
-from . import attachments, db, history, search
+from . import assignment, attachments, auto_assign, db, history, search
 from .prompts import render
 
+# Static on purpose: the cache prefix is tools, then system, then messages, so a schema that changed per request
+# (say an enum of today's roster) would miss the prompt cache every time. Code validates assignee and similar_ticket_id.
 TRIAGE_TOOL = {
     "name": "record_triage",
-    "description": "Record the triage classification of a support ticket.",
+    "description": "Record the triage classification of a support ticket and suggest who should handle it.",
     "strict": True,
     "input_schema": {
         "additionalProperties": False,
@@ -25,9 +27,12 @@ TRIAGE_TOOL = {
             "category": {"type": "string", "enum": ["billing", "account", "shipping", "technical", "other"]},
             "priority": {"type": "string", "enum": ["low", "medium", "high", "urgent"]},
             "sentiment": {"type": "string", "enum": ["positive", "neutral", "negative"]},
-            "summary": {"type": "string", "description": "One plain sentence saying what the customer wants or what went wrong."},
+            "summary": {"type": "string", "description": "One plain sentence saying what the customer wants or what went wrong; keeps order and invoice numbers."},
+            "similar_ticket_id": {"type": ["integer", "null"], "description": "Id of the customer's earlier ticket about the same issue, or null."},
+            "assignee": {"type": ["string", "null"], "description": "Username chosen from 'Available now' in the team list, or null if nobody is available."},
+            "reason": {"type": "string", "description": "One sentence saying why that person."},
         },
-        "required": ["category", "priority", "sentiment", "summary"],
+        "required": ["category", "priority", "sentiment", "summary", "similar_ticket_id", "assignee", "reason"],
     },
 }
 
@@ -86,33 +91,45 @@ def _user_content(ticket_id: int, prompt: str):
     return [*images, {"type": "text", "text": prompt}] if images else prompt
 
 
+def triage_system() -> list:
+    """Returns the static system block (instructions, rules, few-shot examples) with a cache breakpoint after it.
+    Everything that varies (roster, history, ticket) comes later in the user message, so this prefix caches."""
+    examples, _ = render("assign_examples")
+    text, _ = render("triage_system", examples=examples)
+    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+
+
 def triage_request(ticket_id: int) -> tuple[dict, str]:
-    """Builds the triage request (tools and messages) for a ticket and returns it with the prompt version.
+    """Builds the triage request (tools, system, messages) for a ticket and returns it with the prompt version.
     No forced tool_choice (a 400 on Sonnet 5.5 / Opus 5.5): the prompt names the tool and `strict` keeps arguments valid."""
-    prompt, pv = render("triage", ticket=_ticket_for_claude(ticket_id))
-    return {"tools": [TRIAGE_TOOL], "messages": [{"role": "user", "content": _user_content(ticket_id, prompt)}]}, pv
+    past, _ = history.analysis_history(ticket_id)
+    prompt, pv = render("triage", ticket=_ticket_for_claude(ticket_id), history=past,
+                        roster=assignment.roster_text(assignment.load_roster()))
+    return {"tools": [TRIAGE_TOOL], "system": triage_system(),
+            "messages": [{"role": "user", "content": _user_content(ticket_id, prompt)}]}, pv
 
 
 class InvalidClassification(AIError):
     """Claude's answer had no usable record_triage call (missing tool call or a value outside the allowed lists)."""
 
 
-def triage(ticket_id: int) -> dict:
-    """Triages one ticket with a live Claude call and stores the result.
+def triage(ticket_id: int, task: str = "triage") -> dict:
+    """Analyses one ticket with a live Claude call, stores the result and assigns it (see auto_assign).
     An invalid classification is retried once with the same request (a second paid call, logged in the ticket's
-    steps); refusals, cut-off answers and API errors are not retried here. Settings come from llm.models.TASKS["triage"].
+    steps); refusals, cut-off answers and API errors are not retried here. `task` picks the settings in llm.models.TASKS
+    ("auto_triage" for the automatic run, whose spend is capped per day).
     """
     request, pv = triage_request(ticket_id)
     try:
-        return apply_triage(ticket_id, claude.create("triage", **request).content, pv)
+        return apply_triage(ticket_id, claude.create(task, **request).content, pv)
     except InvalidClassification:
         db.audit("agent", "triage_retry", f"ticket={ticket_id}", ticket_id=ticket_id,
                  outcome="The first answer was not a valid classification, so Claude was asked again.")
-    return apply_triage(ticket_id, claude.create("triage", **request).content, pv)
+    return apply_triage(ticket_id, claude.create(task, **request).content, pv)
 
 
 def apply_triage(ticket_id: int, content: list, pv: str) -> dict:
-    """Validates Claude's record_triage answer and stores it on the ticket; raises InvalidClassification if it is not valid.
+    """Validates Claude's record_triage answer, stores it on the ticket and assigns it; raises InvalidClassification if invalid.
     Shared by the live call and by batch results, so both go through the same checks (batch results are not retried)."""
     result = next((b.input for b in content if b.type == "tool_use" and b.name == "record_triage"), None)
     props = TRIAGE_TOOL["input_schema"]["properties"]
@@ -125,6 +142,7 @@ def apply_triage(ticket_id: int, content: list, pv: str) -> dict:
                (result["category"], result["priority"], result["sentiment"], summary, ticket_id))
     db.audit("agent", "triage", json.dumps({"ticket_id": ticket_id, "prompt_version": pv, **result}), ticket_id=ticket_id,
              outcome=f"{result['category']} · {result['priority']} · {result['sentiment']}")
+    auto_assign.settle(ticket_id, result, pv)
     return {**result, "summary": summary}
 
 

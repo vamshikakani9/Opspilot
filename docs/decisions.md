@@ -59,3 +59,16 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - `backend/prompts/assign_examples/v1.md`: the instruction and example 2.
 - Step 2: the scoring function and its tests (urgent with an available expert, urgent with the expert full, a category with no specialist as main expert).
 - Step 3: the assignment prompt, which repeats the rule for Claude.
+
+## 2026-12-21: Automatic assignment (Step 3): static tool schema, cached system block, daily cap in UTC
+
+**Decision.**
+- `record_triage` is the same for every request (`assignee` string or null, `similar_ticket_id` integer or null). The static instructions and examples are a `system` block with a cache breakpoint; the roster, history and ticket are in the user message.
+- Code validates the answer (roster membership, hard rules, same-customer similar ticket), falls back to the ranking, else Needs a lead. Re-analysis never moves a ticket that has an assignee. Batch results are applied through the same function, so capacity is checked at apply time.
+- `DAILY_AUTO_COST_CAP_USD` (default 1.00) counts feature `auto_triage` only; the day is UTC (00:00 UTC = 05:30 IST). A batch is refused whole when over the cap. An unpriced model is costed at the highest known price; startup stops if a key is set, `AUTO_TRIAGE` is on and the model has no price.
+- No API key: no call and no error row; the ticket goes to Needs a lead ("AI analysis not configured").
+- Triage prompt v6 also changes "support agent" to "ops user" and keeps order and invoice numbers in the summary and the history.
+
+**Reason.** A per-request enum in the tool schema changes the cached prefix (tools, then system, then messages) and the cache would never hit. Validation in code gives the same safety.
+
+**Affects.** `agent.py`, `auto_assign.py`, `cost_cap.py`, `batch.py`, `main.py` (`_auto_triage`), `history.py`, `cost_calculator.py`, `llm/models.py`, prompts `triage` v6 and `triage_system` v1, rule files, and the live eval `test_live_assignment.py` (not yet run).

@@ -26,9 +26,15 @@ def test_haiku_55_long_prompt_tier():
     assert long_ / 200_000 > short / 100_000
 
 
-def test_unknown_model_is_flagged_not_guessed():
-    c = calculate("claude-made-up", TokenUsage(input_tokens=1000))
-    assert c.total_usd == 0 and c.pricing_known is False
+def test_unknown_model_fails_closed_at_the_highest_known_price_and_is_flagged():
+    """An unpriced model is counted at the highest price per column, never as free, and marked pricing_known=False."""
+    from usage_tracking.cost_calculator import highest_rates
+    inp, out, cache = highest_rates()
+    c = calculate("claude-made-up", TokenUsage(input_tokens=1_000_000, output_tokens=1_000_000, cache_read_tokens=1_000_000))
+    assert c.pricing_known is False
+    assert (c.input_usd, c.output_usd, c.cache_read_usd) == (inp, out, cache)
+    assert inp == max(r[0] for r in PRICING.values()) and out == max(r[1] for r in PRICING.values())
+    assert calculate("claude-made-up", TokenUsage(input_tokens=1000), batch=True).input_usd == 1000 * inp / 2_000_000
 
 
 def test_default_model_has_pricing():

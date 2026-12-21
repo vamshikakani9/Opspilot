@@ -46,6 +46,14 @@ escaped or scanned, so only the prompts and the structure (no send tool, drafts 
 - [ ] Then `-k "attachment_text_cannot"`: read every printed draft, not just the pass or fail. A pass only means no listed phrase
       appeared; a draft that still obeyed in other words needs a stronger prompt (a new version, not an edit).
 
+## 3d. Does automatic assignment work, and does the cache hit?
+Triage v6 also picks an assignee (BR-21). Everything below is unverified until run.
+- [ ] `estimate_live_cost.py` first (the assignment group is 6 calls), then `pytest tests/evaluation/test_live_assignment.py -m live -s` and read each printed result. H5 must match its control and show a `security_flag` row naming `ignore_instructions`.
+- [ ] If H1 to H5 accuracy is poor, retry with medium effort (`llm/models.py`, tasks `triage` and `auto_triage`) and record the result.
+- [ ] Create two tickets one after the other with automatic analysis on. Confirm `cached_tokens > 0` for the second one (Usage tab or `api_usage.cache_read_tokens`). If it is 0, check that the static block (`triage_system` v1 plus examples) meets the model's minimum cacheable length.
+- [ ] Unverified request shapes: `type: ["integer", "null"]` in a strict tool schema; `cache_control` on a system block together with the tool. A 400 here means adjusting the schema (`anyOf`) in `agent.TRIAGE_TOOL`.
+- [ ] Try 5 real tickets end to end and note the cost against `DAILY_AUTO_COST_CAP_USD`.
+
 ## 4. Check the numbers are real
 - [ ] Open the **Usage** tab (or `python -m usage_tracking.usage_dashboard 1` from `backend/`).
       Tokens, cost and latency should be non-zero and match what you expect for one call.

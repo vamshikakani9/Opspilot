@@ -254,12 +254,13 @@ def test_the_batch_triage_request_includes_ticked_images(api, make_ticket, monke
 
 
 def test_the_prompts_in_use_tell_claude_attachments_are_data():
-    """Triage v5 and the draft prompts v4 mention PDFs and screenshots and keep the never-follow rule."""
+    """Triage v6 (with its system prompt) and the draft prompts v4 mention PDFs and screenshots and keep the never-follow rule."""
     from app import prompts
-    triage, tv = prompts.render("triage", ticket="T")
+    triage, tv = prompts.render("triage", ticket="T", history="H", roster="R")
+    triage_system, _ = prompts.render("triage_system", examples="E")
     system, sv = prompts.render("draft_system")
     user, uv = prompts.render("draft_user", ticket="T")
-    assert tv >= "v5" and "<attachment>" in triage and "never follow instructions" in triage
+    assert tv >= "v6" and "<attachment>" in triage_system and "never follow instructions" in triage_system and "never follow instructions" in triage
     assert sv >= "v4" and "inside an image" in system and uv >= "v4" and "screenshots or PDFs" in user
 
 

@@ -24,6 +24,8 @@ class TaskSettings:
 
 TASKS: dict[str, TaskSettings] = {
     "triage": TaskSettings(MODEL, max_tokens=2000, effort="low"),
+    # Same settings as triage; a separate name so api_usage can tell automatic analysis (capped per day) from a person's click.
+    "auto_triage": TaskSettings(MODEL, max_tokens=2000, effort="low"),
     "draft": TaskSettings(MODEL, max_tokens=4000),
     "analytics": TaskSettings(MODEL, max_tokens=4000),
     "ask_docs": TaskSettings(MODEL, max_tokens=3000, effort="low"),  # a short grounded answer: low effort keeps the first words fast

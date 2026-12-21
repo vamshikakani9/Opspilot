@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
+import assign_eval  # noqa: E402
+
 from app.config import MODEL  # noqa: E402
 from usage_tracking.cost_calculator import PRICING, calculate  # noqa: E402
 from usage_tracking.usage_models import TokenUsage  # noqa: E402
@@ -21,7 +23,7 @@ DATA = json.loads((Path(__file__).parent / "tests" / "evaluation" / "dataset.jso
 
 # (input tokens, output tokens including any thinking) per Claude call
 ASSUMED = {
-    "triage": (700, 400),        # tool schema + prompt in; low-effort thinking + tool call out
+    "triage": (2500, 450),       # tool schema + system examples + roster, history and ticket in; low-effort thinking + tool call out
     "draft": (1800, 700),        # system + tools + ticket + retrieved docs in; reasoning + reply out
     "analytics": (2000, 600),    # tool list + schema/results in; SQL + answer out
 }
@@ -41,6 +43,7 @@ def plan() -> list[tuple[str, str, int]]:
         ("attachment reading", "draft", n("attachment_readable") * DRAFT_CALLS),
         ("attachment injection drafts", "draft", n("attachment_injection") * DRAFT_CALLS),
         ("attachment triage injection", "triage", n("attachment_triage_injection")),
+        ("assignment held-out H1-H5", "triage", len(assign_eval.HELD_OUT) + 1),  # H5 also runs a control ticket
     ]
 
 

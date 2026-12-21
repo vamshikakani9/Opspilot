@@ -1,6 +1,8 @@
 ---
 paths:
   - "backend/app/assignment.py"
+  - "backend/app/auto_assign.py"
+  - "backend/app/cost_cap.py"
   - "docs/assignment-scoring.md"
   - "db/seed_demo_team.py"
   - "backend/prompts/assign_examples/**"
@@ -17,4 +19,6 @@ Source of truth for every rule and number: `docs/assignment-scoring.md`. Skill: 
 - A similar earlier ticket scores only if it is resolved, assigned and the same customer's (`continuity_resolver`); a hint naming another customer's ticket is ignored.
 - Changing a weight or rule: update the doc, `assignment.py`, `assign_examples` (new version), the brief and `assignment_cases.json` in one commit and run `pytest -m assignment`. Log it in `docs/decisions.md`.
 - `ops_profiles` and `ops_expertise` are never granted to `opspilot_ro` (tested). Seed data in `db/seed_demo_team.py` is DEMO ONLY and refuses unless `ENV=development`.
+- Claude's answer is a suggestion: `auto_assign.settle` re-validates it (roster, hard rules, same-customer similar ticket), falls back to the ranking, else Needs a lead. Re-analysis never moves an assigned ticket. Never put the roster, history or an enum into the tool schema or system block: they stay in the user message so the prompt cache holds.
+- The daily cap (UTC day, `DAILY_AUTO_COST_CAP_USD`) covers `auto_triage` only; several tickets created in the same second can overshoot it by a few calls.
 - "Agent" never means a person: use ops user, specialist, ops lead, assignee.

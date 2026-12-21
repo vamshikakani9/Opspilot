@@ -119,6 +119,16 @@ frontend tests and build.
 - **Claude calls:** always go through `llm.client` (which uses `usage_tracking`); change a task's model, token budget or effort in `llm/models.py`. Tests enforce both.
 - **Dependencies:** edit `backend/requirements.txt`, then regenerate `backend/requirements.lock.txt`.
 
+## Going live (adding a real Claude key)
+
+Without a key the app runs: new tickets are saved and wait in Needs a lead ("AI analysis not configured"). To switch AI on:
+
+1. Put `ANTHROPIC_API_KEY` in your local environment file yourself and restart the backend.
+2. Set a spending limit in the Anthropic Console, and keep `DAILY_AUTO_COST_CAP_USD` low (the day is UTC; 00:00 UTC is 05:30 IST).
+3. Run the live evals one group at a time, cheapest first (`evaluations/LIVE_RUN.md`): triage, assignment H1 to H5, injection. If H1 to H5 accuracy is poor, retry with medium effort and record the result.
+4. Create 5 real tickets and check the steps panel, the assignee and `cached_tokens` on the second one.
+5. Record the results and the cost in the test report.
+
 ## Status and known limits
 
 Built and tested against a scripted fake Claude; the real API has not been exercised yet (see

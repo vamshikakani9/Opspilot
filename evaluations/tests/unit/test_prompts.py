@@ -6,7 +6,7 @@ from app import prompts
 
 
 def test_render_fills_variables_and_reports_version():
-    text, version = prompts.render("triage", ticket="<ticket>Refund please, it broke</ticket>")
+    text, version = prompts.render("triage", ticket="<ticket>Refund please, it broke</ticket>", history="H", roster="R")
     assert "Refund please, it broke" in text
     assert "{{" not in text
     assert version == prompts.active_version("triage")
@@ -37,7 +37,7 @@ def test_every_version_file_is_nonempty():
 
 def test_active_prompts_treat_untrusted_text_as_data():
     """The prompts that receive customer, document or query text must say so, and name the tag that wraps it."""
-    for name, tag, variables in [("triage", "<ticket>", {"ticket": "T"}), ("draft_system", "<documents>", {}),
+    for name, tag, variables in [("triage", "<ticket>", {"ticket": "T", "history": "H", "roster": "R"}), ("draft_system", "<documents>", {}),
                                  ("draft_user", "<ticket>", {"ticket": "T"}), ("analytics_system", "<query_result>", {})]:
         text, _ = prompts.render(name, **variables)
         if name != "draft_user":  # draft_user is mostly the ticket itself; its system prompt carries the rule
@@ -46,7 +46,7 @@ def test_active_prompts_treat_untrusted_text_as_data():
 
 def test_released_prompt_versions_are_still_there_for_the_audit_trail():
     root = prompts.ROOT
-    for name, versions in {"triage": ["v1", "v2", "v3", "v4", "v5"], "draft_system": ["v1", "v2", "v3", "v4"], "draft_user": ["v1", "v2", "v3", "v4"],
+    for name, versions in {"triage": ["v1", "v2", "v3", "v4", "v5", "v6"], "triage_system": ["v1"], "draft_system": ["v1", "v2", "v3", "v4"], "draft_user": ["v1", "v2", "v3", "v4"],
                            "analytics_system": ["v1", "v2", "v3"], "ask_docs_system": ["v1"], "ask_docs_user": ["v1"]}.items():
         for v in versions:
             assert (root / name / f"{v}.md").is_file(), f"{name}/{v}.md was removed; released versions are immutable"

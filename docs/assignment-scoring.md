@@ -46,7 +46,7 @@ If two people have the same score, the one with fewer open tickets wins.
 
 Claude does the reading and judging. Code sets the limits and has the final say.
 
-1. **Code prepares a roster.** Before the call, code leaves out ops users who are inactive or at capacity. It passes the rest to Claude with their expertise and open/max counts, plus a note of who is at capacity, so the reason can be explained. The assignee choices in the tool schema list only people on that roster.
+1. **Code prepares a roster.** Before the call, code leaves out ops users who are inactive or at capacity. It passes the rest to Claude with their expertise and open/max counts, plus a note of who is at capacity, so the reason can be explained. The tool schema stays the same for every ticket (so the prompt cache works): the roster and history are in the message, and code checks the answer against the live roster afterwards.
 2. **Claude answers once.** It reads the masked ticket and the customer’s last 10 tickets, then returns the category, priority, sentiment, summary, a similar earlier ticket (if any), an assignee from the roster, and a one-sentence reason.
 3. **Code validates.** Now that the category is known, code checks the expertise rule and checks capacity again, in one atomic step so two tickets cannot take the last free slot. If both pass, the ticket is saved with `assignment_source = claude`.
 4. **Fallback.** If the call succeeded but the assignee breaks a hard rule, code scores everyone who passes the rules, using Claude’s category, priority and similar ticket, and picks the top score. It records `assignment_source = fallback`.

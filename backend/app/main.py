@@ -20,7 +20,7 @@ from llm.errors import AIError, translate
 from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
-from . import agent, analytics, ask_docs, attachments, auth, batch, db, extract, outbox
+from . import agent, analytics, ask_docs, assignment, attachments, auth, batch, cost_cap, db, extract, outbox
 from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
 
 log = logging.getLogger("opspilot")
@@ -28,7 +28,8 @@ log = logging.getLogger("opspilot")
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
-    """Restarts the wait for any batch triage that was still running when the server stopped."""
+    """Refuses to start if automatic analysis could run on an unpriced model, then restarts any unfinished batch triage."""
+    cost_cap.check_startup(MODEL, AUTO_TRIAGE, HAS_API_KEY)
     batch.resume()
     yield
 
@@ -141,18 +142,26 @@ def list_tickets(status: str | None = None, q: str | None = None):
 
 
 def _auto_triage(tid: int) -> None:
-    """Triage a freshly created ticket after the response has been sent. Never raises: a Claude or database problem
-    must not affect the ticket, so it is written to the audit log (shown in the ticket's steps) and the ticket stays
-    'new' for a person to triage by hand."""
+    """Analyses and assigns a freshly created ticket after the response has been sent. Never raises: a Claude or
+    database problem must not affect the ticket, so it is written to the audit log (shown in the ticket's steps), the
+    ticket goes to Needs a lead and stays 'new' for a person to analyse by hand. With no API key, or once the daily
+    automatic cost cap is reached, Claude is not called at all."""
     try:
         rows = db.query("SELECT status FROM tickets WHERE id=?", (tid,))
-        if rows and rows[0]["status"] == "new":  # someone may have triaged it by hand already
-            agent.triage(tid)
+        if not rows or rows[0]["status"] != "new":  # someone may have triaged it by hand already
+            return
+        if not HAS_API_KEY:
+            assignment.mark_needs_lead(tid, "AI analysis not configured", "agent")
+        elif cost_cap.reached():
+            assignment.mark_needs_lead(tid, "daily automatic analysis cost cap reached", "agent")
+        else:
+            agent.triage(tid, task="auto_triage")
     except Exception as e:  # noqa: BLE001
         reason = translate(e).detail
         log.warning("auto-triage of ticket %s failed: %s: %s", tid, type(e).__name__, e)
         try:
             db.audit("agent", "auto_triage_failed", f"ticket={tid} {type(e).__name__}", ticket_id=tid, outcome=reason)
+            assignment.mark_needs_lead(tid, f"analysis failed: {reason}"[:300], "agent")
         except Exception:  # noqa: BLE001
             pass  # the database itself is down: nothing more to record
 

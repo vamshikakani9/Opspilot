@@ -64,7 +64,7 @@ def test_the_retry_is_recorded_in_the_ticket_steps(api, make_ticket, monkeypatch
     monkeypatch.setattr(llm_client, "client", FakeClient(reply(BAD_CATEGORY), reply(GOOD)))
     api.post(f"/api/tickets/{tid}/triage")
     steps = api.get(f"/api/tickets/{tid}/steps").json()
-    assert [s["action"] for s in steps] == ["triage_retry", "triage"]
+    assert [s["action"] for s in steps] == ["triage_retry", "triage", "ticket_assigned"]
     assert "asked again" in steps[0]["outcome"]
 
 
@@ -100,6 +100,7 @@ def test_an_api_error_is_not_retried_here(make_ticket, monkeypatch):
 
 def test_auto_triage_gets_the_retry_too(make_ticket, monkeypatch):
     from app import main
+    monkeypatch.setattr(main, "HAS_API_KEY", True)
     tid = make_ticket()
     fake = FakeClient(reply(BAD_CATEGORY), reply(GOOD))
     monkeypatch.setattr(llm_client, "client", fake)

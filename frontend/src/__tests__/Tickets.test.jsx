@@ -295,6 +295,24 @@ describe("Tickets page", () => {
     expect(screen.getByText(/Claude is not configured.*Press Analyse ticket to try again\./)).toBeTruthy();
   });
 
+  it("shows who a ticket was assigned to and why, and when it needs a lead or AI analysis is off", async () => {
+    const at = new Date(Date.now() - 20_000).toISOString().replace("Z", "");
+    const step = (id, action, outcome) => ({ id, actor: "agent", action, detail: "x", outcome, created_at: at });
+    api.steps.mockResolvedValue([step(1, "ticket_assigned", "Anita Rao (claude): Billing is Anita's main area. · 4s after the ticket was created"),
+      step(2, "needs_lead", "no specialist for shipping has free capacity")]);
+    const { unmount } = render(<Tickets />);
+    await open();
+    expect(await screen.findByText(/Anita Rao \(claude\): Billing is Anita's main area/)).toBeTruthy();
+    expect(screen.getByText("Needs a lead")).toBeTruthy();
+    expect(screen.getByText("no specialist for shipping has free capacity")).toBeTruthy();
+    unmount();
+    api.steps.mockResolvedValue([step(3, "needs_lead", "AI analysis not configured")]);
+    render(<Tickets />);
+    await open();
+    expect(await screen.findByText("AI analysis is off (no API key).")).toBeTruthy();
+    expect(screen.queryByText("Analysis is running automatically…")).toBeNull();
+  });
+
   it("does not claim triage is running when automatic triage is off, or the ticket is old or already triaged", async () => {
     const fresh = new Date(Date.now() - 20_000).toISOString().replace("Z", "");
     api.health.mockResolvedValue({ auto_triage: false });

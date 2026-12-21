@@ -27,6 +27,13 @@ CLAUDE_MAX_RETRIES = int(os.getenv("CLAUDE_MAX_RETRIES", "2"))  # SDK retries 42
 # Triage every new ticket in the background right after it is created. Each one is a paid Claude call; set 0 to turn it off.
 AUTO_TRIAGE = os.getenv("AUTO_TRIAGE", "1").strip().lower() not in ("0", "false", "no", "off", "")
 
+# Most Claude spend OpsPilot may start by itself in one day (automatic analysis and batch only; drafting and Ask Docs
+# are started by a person and are not capped). The day runs 00:00 to 24:00 UTC, which is 05:30 to 05:30 IST.
+try:
+    DAILY_AUTO_COST_CAP_USD = float(os.getenv("DAILY_AUTO_COST_CAP_USD", "1.00"))
+except ValueError:
+    DAILY_AUTO_COST_CAP_USD = 1.00
+
 # "development" allows the DEMO ONLY user seed; anything else refuses it.
 ENV = os.getenv("ENV", "").strip().lower()
 # Set 1 when the app is served over https, so the session cookie is only sent encrypted.

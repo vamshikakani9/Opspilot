@@ -36,7 +36,7 @@ def test_triage_asks_for_a_summary_in_the_strict_schema_and_the_prompt(make_tick
     agent.triage(tid)
     tool = fake.calls[0]["tools"][0]
     assert "summary" in tool["input_schema"]["required"] and tool["strict"] is True
-    assert "summary" in fake.calls[0]["messages"][0]["content"].lower()
+    assert "summary" in fake.calls[0]["system"][0]["text"].lower()
 
 
 @pytest.mark.parametrize("summary", [None, "", "   ", 42])
@@ -85,7 +85,7 @@ def test_steps_show_triage_then_each_tool_call_in_order_with_what_it_did(api, ma
         ))
         assert api.post(f"/api/tickets/{tid}/triage").status_code == 200
         assert api.post(f"/api/tickets/{tid}/draft").status_code == 200
-        steps = _steps(api, tid)
+        steps = [s for s in _steps(api, tid) if s["action"] != "ticket_assigned"]  # the assignment has its own tests
         assert [s["action"] for s in steps] == ["triage", "tool:search_docs", "tool:draft_reply"]
         assert steps[0]["outcome"] == "billing · high · negative"
         assert steps[1]["outcome"] == "1 document(s) found: EVAL Refund Policy" and "zzstep" in steps[1]["detail"]
@@ -112,7 +112,9 @@ def test_steps_of_one_ticket_never_include_another_tickets(api, make_ticket, mon
                                                           message(tool_use("record_triage", TRIAGE))))
     api.post(f"/api/tickets/{a}/triage")
     api.post(f"/api/tickets/{b}/triage")
-    assert len(_steps(api, a)) == 1 and len(_steps(api, b)) == 1
+    assert [s["action"] for s in _steps(api, a)] == ["triage", "ticket_assigned"]
+    assert [s["action"] for s in _steps(api, b)] == ["triage", "ticket_assigned"]
+    assert {s["id"] for s in _steps(api, a)}.isdisjoint(s["id"] for s in _steps(api, b))
 
 
 def test_no_stale_ticket_context_leaks_into_later_tool_calls(make_ticket, monkeypatch):
@@ -141,7 +143,7 @@ def test_steps_record_a_security_flag_for_the_reviewer_timeline(api, make_ticket
     monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("record_triage", TRIAGE))))
     api.post(f"/api/tickets/{tid}/triage")
     steps = _steps(api, tid)
-    assert [s["action"] for s in steps] == ["security_flag", "triage"]
+    assert [s["action"] for s in steps] == ["security_flag", "triage", "ticket_assigned"]
     assert "looks like instructions to the AI" in steps[0]["outcome"]
 
 

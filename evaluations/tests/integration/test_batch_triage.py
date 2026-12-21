@@ -173,7 +173,7 @@ def test_usage_is_logged_at_half_price(make_ticket, monkeypatch):
     _go([t])
     row = db.query("SELECT feature, model, input_tokens, output_tokens, cost_usd, status FROM api_usage "
                    "WHERE request_id='msg_fake_batch'")[0]
-    assert (row["feature"], row["input_tokens"], row["output_tokens"], row["status"]) == ("triage", 100, 50, "ok")
+    assert (row["feature"], row["input_tokens"], row["output_tokens"], row["status"]) == ("auto_triage", 100, 50, "ok")
     # 100 in / 50 out on Sonnet 5.5: (100*2 + 50*10) / 1e6 = 0.0007, halved
     assert float(row["cost_usd"]) == pytest.approx(0.00035, abs=1e-6)
 
@@ -188,7 +188,7 @@ def test_the_job_is_in_the_audit_log_and_each_ticket_has_its_step(lead_api, tick
     assert details["batch_triage_started"].startswith("tickets=5 batch=msgbatch_fake")
     assert details["batch_triage_finished"] == "done=5 failed=0 skipped=0 total=5"
     for tid in tickets:
-        assert [s["action"] for s in lead_api.get(f"/api/tickets/{tid}/steps").json()] == ["triage"]
+        assert [s["action"] for s in lead_api.get(f"/api/tickets/{tid}/steps").json()] == ["triage", "ticket_assigned"]
 
 
 # ------------------------------------------------------------------ giving up and resuming
