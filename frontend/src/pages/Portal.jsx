@@ -37,15 +37,23 @@ function Bars({ stage, label }) {
   );
 }
 
-/** The My tickets page: a greeting, an updates strip from real replies, and one card per ticket. */
+/** Picks the updates-strip wording from the tickets' real states: new replies, tickets still open, all resolved, or none.
+ *  Only the new-reply state has a button; raising a ticket is already covered by the primary button and the nav. */
+export function updatesStory(tickets) {
+  const replied = tickets.filter((t) => t.stage === 3);
+  const open = tickets.filter((t) => t.stage < 3);
+  if (replied.length) return { text: `You have ${replied.length} new ${replied.length === 1 ? "reply" : "replies"}.`, action: "read", openId: replied[0].id };
+  if (open.length) return { text: `${open.length} ticket${open.length === 1 ? " is" : "s are"} with our team. We'll show replies here.` };
+  if (tickets.length) return { text: "All your tickets are resolved. Need anything else?" };
+  return { text: "You haven't raised any tickets yet." };
+}
+
+/** The My tickets page: a greeting, an updates strip from real ticket states, and one card per ticket. */
 function List({ first, onNew, onOpen }) {
   const { data: tickets, error } = useLoad(() => api.portalTickets(), [], POLL_MS);
   if (error) return <p className="portal-alert" role="alert">{error}</p>;
   if (!tickets) return <p className="meta" role="status">Loading your tickets…</p>;
-  const replied = tickets.filter((t) => t.has_reply);
-  const story = replied.length
-    ? `You have ${replied.length} ticket${replied.length === 1 ? "" : "s"} with a reply from our team.`
-    : "No replies yet. We'll show updates here as soon as our team responds.";
+  const story = updatesStory(tickets);
   return (
     <>
       <div className="portal-title">
@@ -53,10 +61,10 @@ function List({ first, onNew, onOpen }) {
         <button type="button" className="portal-primary" onClick={onNew}>+ Raise a ticket</button>
       </div>
       <section className="portal-updates" aria-label="Updates">
-        <p>{story}</p>
-        {replied.length > 0 && <button type="button" className="portal-ghost" onClick={() => onOpen(replied[0].id)}>Read the reply</button>}
+        <p>{story.text}</p>
+        {story.action === "read" && <button type="button" className="portal-ghost" onClick={() => onOpen(story.openId)}>Read the reply</button>}
       </section>
-      {tickets.length === 0 ? <p className="portal-empty">You haven't raised a ticket yet. Use "Raise a ticket" when you need help.</p> : (
+      {tickets.length > 0 && (
         <div className="portal-grid">
           {tickets.map((t) => (
             <article key={t.id} className={`portal-card${t.stage === 3 ? " replied" : ""}`}>
@@ -82,6 +90,10 @@ function Raise({ onBack, onSent }) {
   const [allowAi, setAllowAi] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const { data: limit } = useLoad(() => api.portalLimit(), []);
+  // Adds chosen or dropped files to the list (up to the maximum is checked on send), so each can be removed on its own.
+  const addFiles = (picked) => setFiles((cur) => [...cur, ...picked]);
   const submit = async (e) => {
     e.preventDefault();
     if (!subject.trim()) return setError("Add a short subject so we can find your ticket later.");
@@ -117,9 +129,24 @@ function Raise({ onBack, onSent }) {
           <textarea id="portal-body" rows={7} maxLength={MAX_BODY} aria-describedby="portal-body-help" placeholder="Include order or invoice numbers and what you've already tried." value={body} onChange={(e) => setBody(e.target.value)} />
           <span id="portal-body-help" className="portal-help"><span>Please don't include passwords or full card numbers.</span><span>{body.length} / {MAX_BODY}</span></span>
           <label htmlFor="portal-files">Attachments (optional)</label>
-          <input id="portal-files" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
-            onChange={(e) => setFiles([...e.target.files])} />
-          <span className="portal-help"><span>PNG, JPEG, GIF, WebP or PDF · up to {MAX_FILES} files{files.length ? ` · ${files.length} chosen` : ""}</span></span>
+          <label htmlFor="portal-files" className={`portal-drop${dragging ? " over" : ""}`}
+            onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
+            onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles([...e.dataTransfer.files]); }}>
+            <input id="portal-files" className="portal-drop-input" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+              onChange={(e) => { addFiles([...e.target.files]); e.target.value = ""; }} />
+            <strong>Add screenshots or PDFs</strong>
+            <span>PNG, JPEG, GIF, WebP or PDF · up to {MAX_FILES} files</span>
+          </label>
+          {files.length > 0 && (
+            <ul className="portal-files" aria-label="Chosen files">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${i}`}>
+                  <span>{f.name} <span className="meta">· {Math.max(1, Math.round(f.size / 1024))} KB</span></span>
+                  <button type="button" className="portal-ghost" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, k) => k !== i))}>Remove</button>
+                </li>
+              ))}
+            </ul>
+          )}
           {files.length > 0 && (
             <label className="portal-check">
               <input type="checkbox" checked={allowAi} onChange={(e) => setAllowAi(e.target.checked)} />
@@ -127,7 +154,9 @@ function Raise({ onBack, onSent }) {
             </label>
           )}
           <button type="submit" className="portal-primary" disabled={busy}>{busy ? "Sending…" : "Send ticket"}</button>
-          <p className="meta">You can raise up to 10 tickets a day.</p>
+          {limit && limit.remaining <= 3 && (
+            <p className="meta" role="status">{limit.remaining === 0 ? limitMessage(limit.resets_at) : `You can raise ${limit.remaining} more ticket${limit.remaining === 1 ? "" : "s"} today.`}</p>
+          )}
         </form>
         <aside className="portal-aside">
           <div className="portal-box">

@@ -82,3 +82,11 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - A typed email on the ops form that exactly matches a customer account is linked to it, otherwise that ticket would be invisible to its owner.
 
 **Affects.** `portal.py`, `attachments.py` (`prepare`, `store`, `file_response`), `auth.py` (`require_customer`), migration 011, `main.py` (`create_ticket`), `Portal.jsx`, ops `NewTicket`.
+
+## 2026-12-21: Portal fixes after the first browser check; known risk: global ticket numbers
+
+- The My tickets strip now reads from ticket states (new replies, open, all resolved, none). The Raise a ticket form has a drop zone with a removable file list, and shows the daily-limit note only when 3 or fewer tickets remain (`GET /api/portal/limit`: limit, remaining, resets_at).
+- Button states: the generic `button:hover:not(:disabled)` (specificity 0,2,1) beat `.portal-primary:hover` (0,2,0), turning the purple button near-white under white text. Primary, secondary and link hover rules now end in `:not(:disabled)`; disabled primary buttons use a tinted fill (not opacity); active is darker. All states meet WCAG AA (lowest 5.4:1). The updates strip has a button only for new replies.
+- **Known risk, not built:** customers see ticket numbers that are global sequential ids, so a number shows roughly how many tickets exist overall. Consider a per-customer reference later. Listed for the as-built BRD known risks.
+
+**Affects.** `portal.py` (`/limit`), `Portal.jsx`, `api.js`, `styles.css`.

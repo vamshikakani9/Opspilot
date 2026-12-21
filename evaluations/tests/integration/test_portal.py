@@ -291,6 +291,18 @@ def test_the_eleventh_ticket_of_the_day_is_refused_with_the_reset_time(people, a
     assert _post(b_api).status_code == 201
 
 
+def test_the_limit_route_reports_what_is_left_today(people, a_api, b_api, monkeypatch):
+    """Remaining drops with each portal ticket, ignores ops-made and other customers' tickets, and gives the reset time."""
+    monkeypatch.setattr(main, "AUTO_TRIAGE", False)
+    first = a_api.get("/api/portal/limit").json()
+    assert first["limit"] == 10 and first["remaining"] == 10 and first["resets_at"].endswith("Z")
+    _ticket(people["a"], A_EMAIL)
+    _post(b_api)
+    for _ in range(3):
+        _post(a_api)
+    assert a_api.get("/api/portal/limit").json()["remaining"] == 7
+
+
 def test_tickets_ops_created_for_a_customer_do_not_use_up_their_limit(people, a_api, monkeypatch):
     """Ten ops-created tickets leave the customer's own ten untouched."""
     monkeypatch.setattr(main, "AUTO_TRIAGE", False)

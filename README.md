@@ -140,3 +140,4 @@ Built and tested against a scripted fake Claude; the real API has not been exerc
 Documents can be pasted or uploaded (.txt, .md, .csv, .json, .log, and PDFs with selectable text; no Word files or OCR).
 People sign in with a username and password (demo users are seeded with `ENV=development`); there is no password reset, SSO or passkey. Document search is keyword ranking, not embeddings
 (SQL Server Full-Text Search isn't installed on Express).
+Customers see global ticket numbers (sequential ids), which hints at overall volume; a per-customer reference is a later option.

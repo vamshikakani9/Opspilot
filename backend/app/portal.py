@@ -97,6 +97,14 @@ def _resets_at() -> str:
     return (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
 
 
+@router.get("/limit")
+def my_limit(user: dict = CUSTOMER):
+    """Returns how many tickets the customer may still raise today (UTC day) and when the count resets."""
+    used = db.query("SELECT COUNT(*) AS n FROM tickets WHERE customer_user_id = ? AND created_via = 'portal' "
+                    "AND created_at >= CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)", (user["id"],))[0]["n"]
+    return {"limit": DAILY_LIMIT, "remaining": max(0, DAILY_LIMIT - used), "resets_at": _resets_at()}
+
+
 def _insert_if_under_limit(user: dict, email: str, subject: str, body: str) -> int | None:
     """Counts today's portal tickets and inserts the new one in one transaction that locks the customer's row, so parallel
     requests cannot pass the limit. Returns the new id, or None when the limit is reached (nothing is saved)."""

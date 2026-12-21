@@ -53,6 +53,7 @@ export const api = {
   customers: () => req("/customers"),
   portalTickets: () => req("/portal/tickets"),
   portalTicket: (id) => req(`/portal/tickets/${id}`),
+  portalLimit: () => req("/portal/limit"),
   portalCreate: (form) => req("/portal/tickets", { method: "POST", body: form }),
   createTicket: (t, { defer = false } = {}) => req(`/tickets${defer ? "?defer_triage=true" : ""}`, { method: "POST", body: t }),
   autoTriage: (id) => req(`/tickets/${id}/auto-triage`, { method: "POST" }),

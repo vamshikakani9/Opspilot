@@ -41,6 +41,10 @@ textarea, input, select { width: 100%; padding: 9px 11px; border: 1px solid #cfd
 button { padding: 8px 14px; border-radius: 8px; border: 1px solid #cfd5df; background: #fff; cursor: pointer; color: var(--ink); }
 button:hover:not(:disabled) { background: #f6f7fb; }
 button:disabled { opacity: .5; cursor: default; }
+/* Primary (purple) buttons: every state is set here with enough specificity to beat the generic button:hover rule above,
+   which otherwise turns the background near-white under white text. Disabled uses a tinted fill, not opacity. */
+button.ok:active:not(:disabled), .login-submit:active:not(:disabled), .portal-primary:active:not(:disabled) { background: #3a1fb8; }
+button.ok:disabled, .login-submit:disabled, .portal-primary:disabled { opacity: 1; background: #e6e1fc; color: #4a3b9c; border-color: #e6e1fc; box-shadow: none; }
 button.ok { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
 button.ok:hover:not(:disabled) { background: var(--accent-dark); }
 button.danger { color: var(--bad); border-color: #e4b4af; }
@@ -251,12 +255,12 @@ code { background: #eceff4; padding: 1px 5px; border-radius: 4px; }
 .portal-title h1 { margin: 0; }
 .portal-hello { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: #5b3df5; }
 .portal-primary { margin-left: auto; align-self: flex-start; height: 46px; padding: 0 20px; border-radius: 12px; border: none; background: #5b3df5; color: #fff; font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: 0 4px 12px rgba(91,61,245,.25); }
-.portal-primary:hover { background: #4527d6; }
-.portal-primary:disabled { opacity: .6; cursor: default; }
+.portal-primary:hover:not(:disabled) { background: #4527d6; color: #fff; }
 .portal-form .portal-primary { margin-left: 0; }
 .portal-ghost { align-self: flex-start; height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid #e2e4ec; background: #fff; color: #111827; font-weight: 600; cursor: pointer; }
-.portal-ghost:hover { background: #f7f5ff; border-color: #c9beff; }
+.portal-ghost:hover:not(:disabled) { background: #f7f5ff; border-color: #c9beff; color: #111827; }
 .portal-link { border: none; background: none; padding: 0; color: #5b3df5; font-weight: 600; cursor: pointer; }
+.portal-link:hover:not(:disabled) { background: none; color: #4527d6; text-decoration: underline; }
 .portal-updates { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 16px 20px; border-radius: 16px; background: #fff; border: 1px solid #e4e0fa; }
 .portal-updates p { margin: 0; flex: 1 1 320px; font-size: 15px; line-height: 1.5; }
 .portal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
@@ -279,7 +283,6 @@ code { background: #eceff4; padding: 1px 5px; border-radius: 4px; }
 .portal-bars span { flex: 1; height: 4px; border-radius: 2px; background: #e5e7ef; }
 .portal-bars span.on { background: #5b3df5; }
 .portal-bars span.done { background: #16a34a; }
-.portal-empty { padding: 28px; border-radius: 16px; background: #fff; color: #374151; }
 .portal-split { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .portal-form { flex: 2 1 460px; background: #fff; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 10px; }
 .portal-form label { font-size: 13px; font-weight: 600; color: #374151; margin-top: 6px; }
@@ -315,3 +318,12 @@ code { background: #eceff4; padding: 1px 5px; border-radius: 4px; }
 .portal-bubble.them { align-self: flex-start; background: #fff; border: 1px solid #e4e0fa; border-radius: 16px 16px 16px 4px; }
 .portal-waiting { align-self: flex-start; padding: 12px 16px; border-radius: 14px; background: #f3f4f8; color: #374151; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .portal-card:hover { transform: none; } .portal-pill.s1 .portal-dot { animation: none; } .portal * { transition: none !important; } }
+.portal-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 16px; border: 1.5px dashed #c9cdd8; border-radius: 14px; background: #fafafc; text-align: center; cursor: pointer; font-weight: 400; margin-top: 0; }
+.portal-drop strong { color: #4527d6; font-size: 14px; }
+.portal-drop span { font-size: 12px; color: #4b5563; }
+.portal-drop:hover, .portal-drop.over, .portal-drop:focus-within { border-color: #5b3df5; background: #f7f5ff; }
+.portal-drop-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.portal-drop:focus-within { box-shadow: 0 0 0 4px rgba(91,61,245,.12); }
+.portal-files { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.portal-files li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid #e2e4ec; border-radius: 10px; font-size: 13px; overflow-wrap: anywhere; }
+.portal-files .portal-ghost { height: 30px; padding: 0 10px; font-size: 12px; flex: none; }
