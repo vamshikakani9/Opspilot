@@ -5,7 +5,7 @@ import Tickets from "../pages/Tickets.jsx";
 
 vi.mock("../api.js", () => ({
   api: {
-    health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
+    customers: vi.fn(), health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
     draft: vi.fn(), approve: vi.fn(), reject: vi.fn(), regenerate: vi.fn(), updateTicket: vi.fn(),
   },
 }));
@@ -20,6 +20,7 @@ const detail = (replies = []) => ({ ...T1, body: "I want my money back", replies
 const PENDING = { id: 5, status: "pending", draft: "Hello Ann", reviewer: null };
 
 beforeEach(() => {
+  api.customers.mockResolvedValue([]);
   api.tickets.mockResolvedValue([T1, T2]);
   api.ticket.mockResolvedValue(detail([PENDING]));
   api.steps.mockResolvedValue([]);
@@ -657,6 +658,37 @@ describe("Tickets page", () => {
     await waitFor(() => expect(api.createTicket).toHaveBeenCalledWith(
       { customer_email: "new@x.com", subject: "Help", body: "It broke" }, { defer: false }));
     await waitFor(() => expect(api.ticket).toHaveBeenCalledWith(1));
+  });
+
+  describe("customer account on the new ticket form", () => {
+    const BEA = { id: 7, display_name: "Bea Portal", email: "bea@x.com" };
+    const NOTE = "This ticket and approved replies will be visible to Bea Portal in their customer portal.";
+
+    it("offers the accounts, hides the email box for one, shows who will see the ticket and sends the account id", async () => {
+      api.customers.mockResolvedValue([BEA]);
+      api.createTicket.mockResolvedValue({ id: 1 });
+      render(<Tickets />);
+      fireEvent.click(await screen.findByText("+ New ticket"));
+      expect(screen.queryByText(NOTE)).toBeNull();
+      fireEvent.change(await screen.findByLabelText("Customer account"), { target: { value: "7" } });
+      expect(screen.getByText(NOTE)).toBeTruthy();
+      expect(screen.queryByPlaceholderText("Customer email")).toBeNull();
+      fireEvent.change(screen.getByPlaceholderText("Subject"), { target: { value: "Help" } });
+      fireEvent.change(screen.getByPlaceholderText("Describe the issue"), { target: { value: "It broke" } });
+      fireEvent.click(screen.getByText("Create"));
+      await waitFor(() => expect(api.createTicket).toHaveBeenCalledWith({ customer_user_id: 7, subject: "Help", body: "It broke" }, { defer: false }));
+    });
+
+    it("shows the same note when the typed email matches an account (any case), and not for another address", async () => {
+      api.customers.mockResolvedValue([BEA]);
+      render(<Tickets />);
+      fireEvent.click(await screen.findByText("+ New ticket"));
+      await screen.findByLabelText("Customer account");
+      fireEvent.change(screen.getByPlaceholderText("Customer email"), { target: { value: "BEA@x.com" } });
+      expect(screen.getByText(NOTE)).toBeTruthy();
+      fireEvent.change(screen.getByPlaceholderText("Customer email"), { target: { value: "other@x.com" } });
+      expect(screen.queryByText(NOTE)).toBeNull();
+    });
   });
 
   it("keeps the form open and shows the message when creation fails", async () => {

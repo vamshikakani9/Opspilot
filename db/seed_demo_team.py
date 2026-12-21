@@ -43,7 +43,7 @@ PAST_TICKETS = [
 
 
 def seed(cur) -> int:
-    """Adds the team profiles and the past tickets that are missing and returns how many tickets were added."""
+    """Adds the team profiles and the past tickets that are missing, links tickets to customer accounts, and returns how many tickets were added."""
     seed_demo_users.require_development()
     ids = {r[0]: r[1] for r in cur.execute("SELECT username, id FROM dbo.users").fetchall()}
     for username, (max_open, main, also) in TEAM.items():
@@ -67,4 +67,7 @@ def seed(cur) -> int:
                     (email, subject, body, cat, prio, sent, summary, "resolved" if resolved else "triaged", created, resolved, ids[who],
                      f"Demo history: handled by {who}", "manual", created))
         added += 1
+    # Link tickets to the customer account with the same email (the same backfill as migration 011; safe to repeat).
+    cur.execute("UPDATE t SET customer_user_id = u.id FROM dbo.tickets t JOIN dbo.users u ON u.role = 'customer' AND u.email = t.customer_email "
+                "WHERE t.customer_user_id IS NULL")
     return added

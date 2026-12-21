@@ -111,6 +111,10 @@ Live AI-quality evals call the real API and cost money, so they are skipped by d
 CI (`.github/workflows/ci.yml`) runs lint and unit tests, integration tests against a SQL Server container, and the
 frontend tests and build.
 
+### Customer portal
+
+Customers sign in (for example `priya.cust`, see the demo users) and see only their own tickets: a four-step status, the team name and replies a person approved. They can raise up to 10 tickets a day (UTC day, shown in local time) with up to 5 files; they tick themselves whether the AI assistant may read the files. Migration 011 adds the link from tickets to customer accounts.
+
 ## Changing things safely
 
 - **Prompts:** never edit a released version. Add `vN+1.md` and update `manifest.json` (or try it with

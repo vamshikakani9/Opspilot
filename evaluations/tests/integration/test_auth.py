@@ -16,6 +16,9 @@ LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DE
              ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/usage/summary")}
 PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout")}
 ANY_SIGNED_IN = {("GET", "/api/auth/me")}
+# The customer portal: customers only. Ops users (specialist and lead) get 403 here.
+CUSTOMER_ONLY = {("GET", "/api/portal/tickets"), ("GET", "/api/portal/tickets/{tid}"), ("POST", "/api/portal/tickets"),
+                 ("GET", "/api/portal/attachments/{aid}")}
 
 
 @pytest.fixture(autouse=True)
@@ -233,13 +236,14 @@ def _call(client, method, path):
 
 def test_the_route_list_is_known(anon_api):
     """Fails when a route is added: say here whether it is public, for any ops user or for the lead only."""
-    known = PUBLIC | ANY_SIGNED_IN | LEAD_ONLY
+    known = PUBLIC | ANY_SIGNED_IN | LEAD_ONLY | CUSTOMER_ONLY
     assert len(_routes()) > len(known) + 10 and known <= set(_routes())
 
 
 @pytest.mark.parametrize("method,path", _routes())
 def test_every_route_checks_the_role(method, path, anon_api, customer_api, api, lead_api, monkeypatch):
-    """Each route returns 401 signed out, 403 for a customer, 403 for a specialist on lead-only routes, and works for the lead."""
+    """Each route returns 401 signed out, 403 for a customer, 403 for a specialist on lead-only routes, and works for the lead.
+    Customer-only (portal) routes are the mirror image: they work for a customer and give every ops user 403."""
     monkeypatch.setattr(batch, "start", lambda: ({"running": False}, None))  # the one route that would run a paid job
     if (method, path) in PUBLIC:
         assert _call(anon_api, method, path).status_code not in (401, 403)
@@ -247,6 +251,11 @@ def test_every_route_checks_the_role(method, path, anon_api, customer_api, api, 
     assert _call(anon_api, method, path).status_code == 401
     if (method, path) in ANY_SIGNED_IN:
         assert _call(customer_api, method, path).status_code == 200
+        return
+    if (method, path) in CUSTOMER_ONLY:
+        assert _call(customer_api, method, path).status_code not in (401, 403)
+        assert _call(api, method, path).status_code == 403
+        assert _call(lead_api, method, path).status_code == 403
         return
     assert _call(customer_api, method, path).status_code == 403
     if (method, path) in LEAD_ONLY:

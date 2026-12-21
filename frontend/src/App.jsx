@@ -9,6 +9,7 @@ import Analytics from "./pages/Analytics.jsx";
 import AskDocs from "./pages/AskDocs.jsx";
 import Usage from "./pages/Usage.jsx";
 import Login from "./pages/Login.jsx";
+import Portal from "./pages/Portal.jsx";
 
 export const ROLE_LABEL = { ops_specialist: "Specialist", ops_lead: "Ops lead", customer: "Customer" };
 // Pages in the sidebar, grouped as in the design. `lead` pages are hidden from specialists (the server also refuses them).
@@ -48,17 +49,6 @@ function TopBar({ user, onSignOut }) {
       </div>
       <button onClick={onSignOut}>Sign out</button>
     </header>
-  );
-}
-
-/** Placeholder for a customer who signs in before the customer portal exists. */
-function CustomerHome({ user, onSignOut }) {
-  return (
-    <main className="customer-home">
-      <h2>Hello, {user.display_name.split(" ")[0]}</h2>
-      <p className="subtitle">The customer portal is coming soon. Your account works, but there is nothing to see here yet.</p>
-      <button onClick={onSignOut}>Sign out</button>
-    </main>
   );
 }
 
@@ -125,6 +115,6 @@ export default function App() {
 
   if (user === undefined) return <p className="meta boot" role="status">Loading…</p>;
   if (!user) return <Login onSignedIn={setUser} />;
-  if (user.role === "customer") return <CustomerHome user={user} onSignOut={signOut} />;
+  if (user.role === "customer") return <Portal user={user} onSignOut={signOut} />;
   return <Shell user={user} onSignOut={signOut} />;
 }

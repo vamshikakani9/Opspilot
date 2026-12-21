@@ -163,6 +163,13 @@ def require_ops(user: dict = CURRENT_USER) -> dict:
     return user
 
 
+def require_customer(user: dict = CURRENT_USER) -> dict:
+    """Allows only customers (the portal); an ops user gets 403."""
+    if user["role"] != "customer":
+        raise HTTPException(403, "This is only available to customers.")
+    return user
+
+
 def require_lead(user: dict = CURRENT_USER) -> dict:
     """Allows only the ops lead; everyone else signed in gets 403."""
     if user["role"] != "ops_lead":

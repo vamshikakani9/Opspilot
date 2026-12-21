@@ -5,7 +5,7 @@ import Tickets from "../pages/Tickets.jsx";
 
 vi.mock("../api.js", () => ({
   api: {
-    health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
+    customers: vi.fn(), health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
     draft: vi.fn(), approve: vi.fn(), reject: vi.fn(), regenerate: vi.fn(), updateTicket: vi.fn(),
     addAttachment: vi.fn(), deleteAttachment: vi.fn(), autoTriage: vi.fn(),
   },
@@ -19,6 +19,7 @@ const png = () => new File(["x"], "shot.png", { type: "image/png" });
 const pdf = () => new File(["x"], "invoice.pdf", { type: "application/pdf" });
 
 beforeEach(() => {
+  api.customers.mockResolvedValue([]);
   Object.values(api).forEach((f) => f.mockReset());
   api.tickets.mockResolvedValue([T1]);
   api.ticket.mockResolvedValue(detail());

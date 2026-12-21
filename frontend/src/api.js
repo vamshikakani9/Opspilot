@@ -26,7 +26,10 @@ async function req(path, opts = {}) {
   if (!r.ok) {
     const body = await r.json().catch(() => ({}));
     if (r.status === 401 && path !== "/auth/login" && path !== "/auth/me") onUnauthorized();
-    throw new Error(message(body.detail, r.statusText || `Request failed (${r.status})`));
+    const err = new Error(message(body.detail, r.statusText || `Request failed (${r.status})`));
+    err.status = r.status;
+    if (body.resets_at) err.resetsAt = body.resets_at;   // a 429 from the daily ticket limit says when it resets (UTC)
+    throw err;
   }
   return r.json();
 }
@@ -47,6 +50,10 @@ export const api = {
   backlogStatus: () => req("/triage/backlog"),
   startBacklog: () => req("/triage/backlog", { method: "POST" }),
   updateTicket: (id, fields) => req(`/tickets/${id}`, { method: "PATCH", body: fields }),
+  customers: () => req("/customers"),
+  portalTickets: () => req("/portal/tickets"),
+  portalTicket: (id) => req(`/portal/tickets/${id}`),
+  portalCreate: (form) => req("/portal/tickets", { method: "POST", body: form }),
   createTicket: (t, { defer = false } = {}) => req(`/tickets${defer ? "?defer_triage=true" : ""}`, { method: "POST", body: t }),
   autoTriage: (id) => req(`/tickets/${id}/auto-triage`, { method: "POST" }),
   addAttachment: (id, file, allowAi) => {

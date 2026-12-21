@@ -7,20 +7,19 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
-from urllib.parse import quote
 
 import anthropic
 import pyodbc
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from llm.errors import AIError, translate
 from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
-from . import agent, analytics, ask_docs, assignment, attachments, auth, batch, cost_cap, db, extract, outbox
+from . import agent, analytics, ask_docs, assignment, attachments, auth, batch, cost_cap, db, extract, outbox, portal
 from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
 
 log = logging.getLogger("opspilot")
@@ -76,6 +75,8 @@ def health():
             "outbound_transport": os.getenv("OUTBOUND_TRANSPORT", "mock")}
 
 app.include_router(auth.router)
+app.include_router(portal.router)      # the customer portal: customers only, its own response shapes
+app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(usage_router, dependencies=[Depends(auth.require_lead)])  # usage and cost: ops lead only
 app.middleware("http")(auth.origin_guard)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
@@ -91,7 +92,8 @@ MANUAL_STATUSES = {"new", "triaged", "resolved"}
 
 
 class TicketIn(BaseModel):
-    customer_email: str = Field(pattern=EMAIL, max_length=200)
+    customer_email: str | None = Field(default=None, pattern=EMAIL, max_length=200)  # not needed when customer_user_id is given
+    customer_user_id: int | None = None
     subject: str = Field(min_length=1, max_length=300)
     body: str = Field(min_length=1, max_length=10000)
 
@@ -168,10 +170,11 @@ def _auto_triage(tid: int) -> None:
 
 @app.post("/api/tickets", status_code=201)
 def create_ticket(t: TicketIn, background: BackgroundTasks, defer_triage: bool = False, user: dict = OPS_USER):
-    """Creates a ticket and, unless defer_triage is set, queues its automatic triage. The page defers when files are
-    being attached, so Claude sees them, and then calls /auto-triage."""
-    tid = db.execute("INSERT tickets (customer_email, subject, body) VALUES (?,?,?)",
-                     (t.customer_email.strip(), t.subject.strip(), t.body.strip()))
+    """Creates a ticket for a customer account or a typed email and, unless defer_triage is set, queues its automatic triage.
+    The page defers when files are being attached, so Claude sees them, and then calls /auto-triage."""
+    email, owner = portal.resolve_customer(t.customer_email, t.customer_user_id)
+    tid = db.execute("INSERT tickets (customer_email, subject, body, customer_user_id, created_via) VALUES (?,?,?,?, 'ops')",
+                     (email, t.subject.strip(), t.body.strip(), owner))
     db.audit(user["username"], "ticket_created", f"ticket={tid}", ticket_id=tid)
     if AUTO_TRIAGE and not defer_triage:
         background.add_task(_auto_triage, tid)
@@ -208,10 +211,7 @@ def download_attachment(aid: int):
     a = attachments.fetch(aid)
     if a is None:
         raise HTTPException(404, "attachment not found")
-    disposition = "inline" if a["kind"] == "image" else "attachment"
-    return Response(bytes(a["data"]), media_type=a["media_type"], headers={
-        "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(a['filename'])}",
-        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'"})
+    return attachments.file_response(a)
 
 
 @app.delete("/api/attachments/{aid}")

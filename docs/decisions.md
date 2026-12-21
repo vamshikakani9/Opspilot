@@ -72,3 +72,13 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 **Reason.** A per-request enum in the tool schema changes the cached prefix (tools, then system, then messages) and the cache would never hit. Validation in code gives the same safety.
 
 **Affects.** `agent.py`, `auto_assign.py`, `cost_cap.py`, `batch.py`, `main.py` (`_auto_triage`), `history.py`, `cost_calculator.py`, `llm/models.py`, prompts `triage` v6 and `triage_system` v1, rule files, and the live eval `test_live_assignment.py` (not yet run).
+
+## 2026-12-21: Customer portal (Step 4): created_via, 404 for other customers' ids, files only at creation
+
+- The 10-a-day limit counts only tickets the customer raised (`tickets.created_via = 'portal'`, UTC day), so tickets ops created for them do not use it up. The 429 answer carries `resets_at` and the portal shows it in the browser's local time.
+- Another customer's ticket or file returns the same 404 as a missing id, so ids cannot be probed.
+- Customers cannot add or delete files after creating a ticket, and there is no customer reply box (not in the requirements).
+- Replies show "Support - <team>", never the approver's name; only `sent` replies are shown, and the status is derived from timestamps so a pending draft is not revealed.
+- A typed email on the ops form that exactly matches a customer account is linked to it, otherwise that ticket would be invisible to its owner.
+
+**Affects.** `portal.py`, `attachments.py` (`prepare`, `store`, `file_response`), `auth.py` (`require_customer`), migration 011, `main.py` (`create_ticket`), `Portal.jsx`, ops `NewTicket`.

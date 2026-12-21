@@ -24,6 +24,5 @@ paths:
   - `test_attachment_eval_plumbing.py` runs those live test functions against a fake Claude for free.
   - Whether Claude resists injected text in an image is untested until they are run.
 - **Sign-in (built, Step 1):** upload and delete take no `reviewer`; the signed-in ops user is the audit actor.
-- **Planned, not built until Step 4 (Requirement 1):**
-  - A customer can add files only to their own tickets, ticks the `allow_ai` consent themselves, and `GET` and `DELETE` check ownership on the server. Ops users see every ticket's files.
+- **Customer portal files (built, Step 4):** a customer attaches files only while raising a ticket (up to 5, `POST /api/portal/tickets`), ticks `allow_ai` themselves (default off) and cannot add or delete files afterwards. `GET /api/portal/attachments/{id}` checks ownership (another customer's file is a 404) and uses the same nosniff and sandbox headers. Every file is validated (`attachments.prepare`) before anything is saved, so one bad file refuses the whole request.
   - The consent rule is unchanged: Claude reads a file only when `allow_ai` was ticked.

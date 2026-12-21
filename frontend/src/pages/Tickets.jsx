@@ -37,6 +37,11 @@ function AttachmentPicker({ files, onFiles, allowAi, onAllowAi }) {
 
 function NewTicket({ onCreated, onCancel }) {
   const [f, setF] = useState(EMPTY);
+  const { data: accounts } = useLoad(() => api.customers(), []);
+  const [account, setAccount] = useState("");   // "" means No portal account: the email below is used
+  // The customer who will see this ticket: the chosen account, or the one whose email was typed.
+  const owner = account ? (accounts || []).find((c) => String(c.id) === account)
+    : (accounts || []).find((c) => c.email.toLowerCase() === f.customer_email.trim().toLowerCase());
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState([]);
@@ -49,7 +54,8 @@ function NewTicket({ onCreated, onCancel }) {
     setBusy(true);
     setErr("");
     try {
-      const t = await api.createTicket(f, { defer: files.length > 0 });
+      const fields = account ? { customer_user_id: Number(account), subject: f.subject, body: f.body } : f;
+      const t = await api.createTicket(fields, { defer: files.length > 0 });
       const problems = [];
       for (const file of files) {
         try { await api.addAttachment(t.id, file, allowAi); } catch (x) { problems.push(`${file.name}: ${x.message}`); }
@@ -65,7 +71,12 @@ function NewTicket({ onCreated, onCancel }) {
   return (
     <form className="card" onSubmit={submit}>
       <strong>New ticket</strong>
-      <input type="email" placeholder="Customer email" value={f.customer_email} onChange={set("customer_email")} required />
+      <select aria-label="Customer account" value={account} onChange={(e) => setAccount(e.target.value)}>
+        <option value="">No portal account (enter an email)</option>
+        {(accounts || []).map((c) => <option key={c.id} value={c.id}>{c.display_name} · {c.email}</option>)}
+      </select>
+      {!account && <input type="email" placeholder="Customer email" value={f.customer_email} onChange={set("customer_email")} required />}
+      {owner && <p className="meta" role="status">This ticket and approved replies will be visible to {owner.display_name} in their customer portal.</p>}
       <input placeholder="Subject" value={f.subject} onChange={set("subject")} required maxLength={300} />
       <textarea rows={5} placeholder="Describe the issue" value={f.body} onChange={set("body")} required />
       <AttachmentPicker files={files} onFiles={setFiles} allowAi={allowAi} onAllowAi={setAllowAi} />

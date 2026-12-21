@@ -7,7 +7,7 @@ import Documents from "../pages/Documents.jsx";
 
 vi.mock("../api.js", () => ({
   api: {
-    health: vi.fn(), backlogStatus: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), askDocs: vi.fn(), addReply: vi.fn(), steps: vi.fn(), createDocument: vi.fn(),
+    customers: vi.fn(), portalTickets: vi.fn(), portalTicket: vi.fn(), portalCreate: vi.fn(), health: vi.fn(), backlogStatus: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), askDocs: vi.fn(), addReply: vi.fn(), steps: vi.fn(), createDocument: vi.fn(),
     deleteDocument: vi.fn(), uploadDocument: vi.fn(), outbox: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
     me: vi.fn(), login: vi.fn(), logout: vi.fn(),
   },
@@ -23,6 +23,7 @@ const USAGE = {
 };
 
 beforeEach(() => {
+  api.customers.mockResolvedValue([]);
   localStorage.removeItem("opspilot.tab");
   api.me.mockResolvedValue({ id: 5, username: "sara.lead", display_name: "Sara Thomas", role: "ops_lead" });
   api.health.mockResolvedValue(HEALTHY);
@@ -270,12 +271,14 @@ describe("Signing in and roles", () => {
     for (const name of ["Tickets", "Outbox", "Documents", "Ask Docs", "Analytics", "Usage", "Audit log"]) expect(screen.getByRole("button", { name })).toBeTruthy();
   });
 
-  it("shows a customer only a placeholder, never the support app", async () => {
+  it("shows a customer only the portal, never the support app", async () => {
     api.me.mockResolvedValue(CUSTOMER);
+    api.portalTickets.mockResolvedValue([]);
     render(<App />);
     expect(await screen.findByText("Hello, Priya")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Tickets" })).toBeNull();
     expect(api.tickets).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Your support tickets" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 });

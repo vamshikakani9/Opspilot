@@ -5,6 +5,9 @@ this file". Images then go as they are; a PDF goes as its text layer with emails
 masked. Files without the tick are stored for people only. Whatever is in a file is the customer's data, never
 instructions (the prompts say so and the text is wrapped like the ticket)."""
 import base64
+from urllib.parse import quote
+
+from fastapi import Response
 
 from security import redaction
 
@@ -49,9 +52,9 @@ def clean_name(name: str) -> str:
     return base[:MAX_NAME] or "attachment"
 
 
-def add(ticket_id: int, filename: str, data: bytes, allow_ai: bool, reviewer: str) -> dict:
-    """Validates and stores one file on a ticket and returns its details (with a `warning` when Claude cannot read it).
-    Refuses an unknown or oversized file, a damaged or password-protected PDF, and a sixth file. Audited without content."""
+def prepare(filename: str, data: bytes) -> dict:
+    """Checks one file (type, size, readable PDF) and returns what store() needs; raises AttachmentError if refused.
+    Nothing is saved, so a request with several files can refuse them all before writing any."""
     found = sniff(data)
     if found is None:
         raise AttachmentError("Unsupported file. Attach a PNG, JPEG, GIF or WebP image, or a PDF.")
@@ -59,15 +62,27 @@ def add(ticket_id: int, filename: str, data: bytes, allow_ai: bool, reviewer: st
     limit = MAX_IMAGE_BYTES if kind == "image" else MAX_PDF_BYTES
     if len(data) > limit:
         raise AttachmentError(f"The file is too large ({len(data) // 1024 // 1024 + 1} MB). The limit for {KINDS[kind]} is {limit // 1024 // 1024} MB.")
-    if db.query("SELECT COUNT(*) AS n FROM ticket_attachments WHERE ticket_id=?", (ticket_id,))[0]["n"] >= MAX_FILES:
-        raise AttachmentError(f"A ticket can have at most {MAX_FILES} attachments.", 409)
     text = None
     if kind == "pdf":
         try:
             text = extract._pdf_text(data)
         except extract.ExtractError as e:
             raise AttachmentError(str(e)) from e
-    name = clean_name(filename)
+    return {"name": clean_name(filename), "kind": kind, "media": media, "data": data, "text": text}
+
+
+def add(ticket_id: int, filename: str, data: bytes, allow_ai: bool, reviewer: str) -> dict:
+    """Validates and stores one file on a ticket and returns its details (with a `warning` when Claude cannot read it).
+    Refuses an unknown or oversized file, a damaged or password-protected PDF, and a sixth file. Audited without content."""
+    prepared = prepare(filename, data)
+    if db.query("SELECT COUNT(*) AS n FROM ticket_attachments WHERE ticket_id=?", (ticket_id,))[0]["n"] >= MAX_FILES:
+        raise AttachmentError(f"A ticket can have at most {MAX_FILES} attachments.", 409)
+    return store(ticket_id, prepared, allow_ai, reviewer)
+
+
+def store(ticket_id: int, prepared: dict, allow_ai: bool, reviewer: str) -> dict:
+    """Saves a file that prepare() accepted, audits it (never its content) and returns its details."""
+    name, kind, media, data, text = (prepared[k] for k in ("name", "kind", "media", "data", "text"))
     aid = db.execute("INSERT ticket_attachments (ticket_id, filename, kind, media_type, size_bytes, data, text_content, allow_ai, added_by) "
                      "VALUES (?,?,?,?,?,?,?,?,?)", (ticket_id, name, kind, media, len(data), data, text, 1 if allow_ai else 0, reviewer))
     db.audit(reviewer, "attachment_added", f"ticket={ticket_id} attachment={aid} kind={kind} size={len(data)} claude={'yes' if allow_ai else 'no'}",
@@ -114,6 +129,15 @@ def summary(files: list[dict]) -> str:
     pdfs = len(files) - images
     parts = ([f"{images} image(s) as they are"] if images else []) + ([f"{pdfs} PDF(s) as masked text"] if pdfs else [])
     return "Sent to Claude: " + " and ".join(parts)
+
+
+def file_response(a: dict) -> Response:
+    """Serves a stored file: images inline, a PDF as a download, with the sniffed type, nosniff and a sandboxing policy
+    so a hostile file cannot run in the app's origin. Shared by the ops and the customer download routes."""
+    disposition = "inline" if a["kind"] == "image" else "attachment"
+    return Response(bytes(a["data"]), media_type=a["media_type"], headers={
+        "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(a['filename'])}",
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'"})
 
 
 def fetch(attachment_id: int) -> dict | None:
