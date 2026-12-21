@@ -50,7 +50,8 @@ paths:
   - Transport from `OUTBOUND_TRANSPORT` (default `mock`: records a row in `outbox`). Add real transports to `outbox.TRANSPORTS`.
   - Delivery failure: reply stays `pending`, API returns 502.
 - **Sign-in (built, Step 1, BR-19):** no endpoint takes a typed `reviewer`; the signed-in ops user (`auth.require_ops`) is the audit `actor`, `replies.reviewer` and `ticket_attachments.added_by`. Any ops user can approve until Step 2.
-- **Planned, not built until Steps 2-5 (Requirement 1, BR-20 to BR-23; brief in `brd/`):**
+- **Assignment engine (built, Step 2, BR-20):** `backend/app/assignment.py`, tables `ops_profiles` and `ops_expertise`, ticket columns `assigned_to`, `assignment_reason`, `assignment_source`, `similar_ticket_id`, `assigned_at` (migration 010). No route or Claude call uses it yet; rules in `feature-assignment.md`.
+- **Planned, not built until Steps 3-5 (Requirement 1, BR-21 to BR-23; brief in `brd/`):**
   - Only the assignee or an `ops_lead` can approve; only the lead or the current assignee can reassign (reason required, audited; the lead may override capacity with a warning).
   - Tickets get `assigned_to`, `assignment_reason`, `assignment_source` (`claude`, `fallback`, `manual`, `needs_lead`), `similar_ticket_id`, `assigned_at`. Needs a lead is `assigned_to` NULL with `needs_lead`, not a new status. Open = status not `resolved`.
   - One Claude call analyses and proposes the assignee (enum built per request from valid candidates, prompt `triage` v6; v6 also changes "for a support agent" in v4 and v5 to "for an ops user", since agent means only the AI). Code validates; the capacity check and assignment are one atomic step; a failed call goes to Needs a lead; an invalid assignee uses the scoring fallback; batch results re-check capacity when applied.

@@ -9,6 +9,7 @@ import re
 
 FEATURES = {
     "auth": "Sign-in, sessions, lockout, roles and the origin guard",
+    "assignment": "Ops profiles, assignment rules, scoring, the validator and the atomic assign",
     "tickets": "Create, list, filter and view tickets; request validation",
     "triage": "AI triage: category, priority and sentiment as validated structured output",
     "drafting": "AI draft agent: searches documents, saves a pending reply, defers to a human",
@@ -61,6 +62,8 @@ FILE_FEATURE = {
     "test_analytics_loop.py": "analytics",
     "test_api.py": "tickets",
     "test_auth.py": "auth",
+    "test_assignment_scoring.py": "assignment",
+    "test_assignment_db.py": "assignment",
     "test_mcp_tools.py": "analytics",
     "test_result_table.py": "analytics",
     "test_analytics_table.py": "analytics",

@@ -101,6 +101,7 @@ def status(directory: Path = MIGRATIONS, conn: str = DB_CONN) -> dict:
 def run(directory: Path = MIGRATIONS, conn: str = DB_CONN, seed: bool = False) -> list[str]:
     """Apply pending migrations. Returns the names applied (empty if already up to date)."""
     if seed:
+        import seed_demo_team
         import seed_demo_users  # refuses unless ENV=development; checked first so nothing is half seeded
         try:
             seed_demo_users.require_development()
@@ -127,6 +128,7 @@ def run(directory: Path = MIGRATIONS, conn: str = DB_CONN, seed: bool = False) -
             _run_script(cur, SEED.read_text(encoding="utf-8"), _db_name(conn))
             cur.execute(f"USE [{_db_name(conn)}]")
             seed_demo_users.seed(cur)
+            seed_demo_team.seed(cur)
     return applied_now
 
 

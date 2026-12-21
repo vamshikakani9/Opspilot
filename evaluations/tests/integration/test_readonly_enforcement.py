@@ -28,6 +28,8 @@ def test_queries_run_as_the_read_only_user():
     "INSERT documents (title, content) VALUES ('a','b')",
     "SELECT * FROM audit_log",
     "SELECT * FROM users",
+    "SELECT * FROM ops_profiles",
+    "SELECT * FROM ops_expertise",
     "SELECT * FROM sessions",
     "SELECT * FROM login_attempts",
     "SELECT * FROM api_usage",

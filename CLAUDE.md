@@ -41,7 +41,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - Ask Docs: no matching document means the fixed `ask_docs.NOT_FOUND` sentence and no Claude call; the prompt sentence and `NOT_FOUND` stay identical; citations must name a provided document.
 - Analytics: numbers in `table` come from the database, never from Claude's wording; rows masked and capped at 50.
 - Triage: at most one retry (two paid calls); batch results are not retried.
-- Assignment (Requirement 1, BR-19 to BR-23, planned): Claude may assign a ticket but can never send or approve. Every assignment is audited and reversible. See `brd/OpsPilot – Requirement 1 brief for Claude Code.md`.
+- Assignment (Requirement 1, BR-19 to BR-23; engine built, Claude wiring planned): Claude may assign a ticket but can never send or approve. Every assignment is audited and reversible; the capacity check and assignment are one atomic step. See `docs/assignment-scoring.md` and `brd/OpsPilot – Requirement 1 brief for Claude Code.md`.
 - Live evals and real batch/triage runs spend money: ask first. Live results are unverified until run; never claim a Claude-facing change "works" from fake-client tests alone.
 - After `/compact`, scoped rules are gone: read a file in the area again (Read tool) before changing it, so its rule file loads.
 
@@ -54,6 +54,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - `database`: migrations, T-SQL, tables, `db.py`.
 - `frontend`: React rules and the app shell.
 - `tests`: test commands, features file, live evals, BR-16 triage eval runs.
+- `feature-assignment`: ops profiles, assignment rules and scoring, atomic assign, Needs a lead (never-break lines; details in `docs/assignment-scoring.md`).
 - `feature-tickets`: triage summary/steps, auto-triage, batch triage, retry, edit, regenerate, customer history, sending, sign-in actor.
 - `feature-documents`: document upload, doc search, Ask Docs, Use in a reply.
 - `feature-analytics`: analytics API, table and chart.

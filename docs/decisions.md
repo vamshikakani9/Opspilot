@@ -2,6 +2,18 @@
 
 A short record of decisions that change how OpsPilot behaves. Newest first. Each entry says what was decided, why, and what it affects.
 
+## 2026-12-21: Assignment engine details chosen in Step 2
+
+**Decisions.**
+- `ops_profiles.active` means on leave; `users.is_active` stays the account switch. Both must be on to be assigned.
+- A similar earlier ticket gives the continuity +2 only if it is resolved, has an assignee and belongs to the same customer. Claude's hint about any other ticket is ignored.
+- A full tie is decided by username after fewer open tickets, so the result never changes between runs.
+- Past demo tickets use `assignment_source = 'manual'`, so they do not pretend Claude assigned them.
+- The five held-out cases are stored as data (`evaluations/tests/evaluation/assignment_cases.json`) and checked offline against the rule-based scorer. The live eval that asks Claude is added in Step 3, when the analysis call exists.
+- The 12 first demo tickets are removed from databases that still have them, unless someone has worked on them (a reply or outbox row), and replaced by 10 per-customer past tickets.
+
+**Affects.** `backend/app/assignment.py`, migration 010, `db/seed_demo_team.py`, `db/seed.sql`, `docs/assignment-scoring.md`.
+
 ## 2026-12-21: Tests now run on their own database, after one touched the dev database
 
 **What happened.** While adding the Step 1 sign-in tests, the route-by-route role check (`test_every_route_checks_the_role`) called every route in the API with real ids as a signed-in lead. It ran against the dev database `opspilot`, because every integration test used it. Calls that passed the role check really ran, and one of them deleted a seeded document. The batch-triage route was also reachable; no job row from it was found. No Claude call was made (there is no API key), so nothing was spent and nothing was sent.

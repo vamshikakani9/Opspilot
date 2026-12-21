@@ -53,10 +53,11 @@ def test_status_reports_pending_for_an_unapplied_file(tmp_path):
 
 
 def test_seed_is_idempotent():
+    """Running the seed again adds no tickets or documents."""
     before = (db.query("SELECT COUNT(*) AS n FROM tickets")[0]["n"], db.query("SELECT COUNT(*) AS n FROM documents")[0]["n"])
     migrate.run(seed=True)
     after = (db.query("SELECT COUNT(*) AS n FROM tickets")[0]["n"], db.query("SELECT COUNT(*) AS n FROM documents")[0]["n"])
-    assert before == after and after[0] >= 12 and after[1] >= 10
+    assert before == after and after[0] >= 10 and after[1] >= 10
 
 
 def test_the_tests_run_against_a_database_ending_in_test():

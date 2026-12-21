@@ -21,8 +21,11 @@ INSERT dbo.documents (title, content)
 SELECT title, content FROM d WHERE NOT EXISTS (SELECT 1 FROM dbo.documents x WHERE x.title = d.title);
 GO
 
-;WITH t(customer_email, subject, body) AS (
-    SELECT * FROM (VALUES
+-- The 12 first demo tickets were replaced by per-customer past tickets (db/seed_demo_team.py). Remove the old rows
+-- on databases that still have them. A row goes only if its email, subject AND body all match the old seed text
+-- exactly (same case, no extra spaces) and nobody has worked on it: no reply, outbox row, attachment or assignee. Anything else stays.
+DELETE t FROM dbo.tickets t
+WHERE EXISTS (SELECT 1 FROM (VALUES
     ('ana@example.com', 'Refund for my order', 'I bought the pro plan 12 days ago and it does not fit our needs. Can I get my money back?'),
     ('bo@example.com', 'Cannot log in', 'I forgot my password and the reset email never arrives. This is blocking my whole team!'),
     ('cy@example.com', 'Where is my package?', 'Ordered a week ago with standard shipping and nothing yet. Very frustrated.'),
@@ -35,9 +38,14 @@ GO
     ('jo@example.com', 'App returns 500 error', 'Every page shows an Internal Server Error since this morning, for our whole office. We cannot work at all.'),
     ('kim@example.com', 'Do you have a mobile app?', 'Is there an Android or iOS app, or only the website? Also curious about on-premise options.'),
     ('lee@example.com', 'Great service', 'Just wanted to say thanks. Your team fixed my issue within minutes last week.')
-    ) v(customer_email, subject, body)
-)
-INSERT dbo.tickets (customer_email, subject, body)
-SELECT customer_email, subject, body FROM t
-WHERE NOT EXISTS (SELECT 1 FROM dbo.tickets x WHERE x.customer_email = t.customer_email AND x.subject = t.subject);
+    ) o(customer_email, subject, body)
+    WHERE o.customer_email = t.customer_email COLLATE Latin1_General_100_BIN2 AND o.subject = t.subject COLLATE Latin1_General_100_BIN2
+      AND o.body = t.body COLLATE Latin1_General_100_BIN2
+      AND DATALENGTH(CAST(o.customer_email AS NVARCHAR(MAX))) = DATALENGTH(t.customer_email)
+      AND DATALENGTH(CAST(o.subject AS NVARCHAR(MAX))) = DATALENGTH(t.subject)
+      AND DATALENGTH(CAST(o.body AS NVARCHAR(MAX))) = DATALENGTH(t.body))
+  AND t.assigned_to IS NULL
+  AND NOT EXISTS (SELECT 1 FROM dbo.replies r WHERE r.ticket_id = t.id)
+  AND NOT EXISTS (SELECT 1 FROM dbo.outbox x WHERE x.ticket_id = t.id)
+  AND NOT EXISTS (SELECT 1 FROM dbo.ticket_attachments a WHERE a.ticket_id = t.id);
 GO

@@ -5,7 +5,7 @@ This is the source of truth for how OpsPilot picks the person who handles a new 
 - this document;
 - the requirement brief, `brd/OpsPilot – Requirement 1 brief for Claude Code.md` (rules, examples and held-out eval cases H1 to H5);
 - the few-shot examples shown to Claude, `backend/prompts/assign_examples/v1.md`;
-- the scoring function in `backend/app/assignment.py` (built in Step 2), whose docstring points here.
+- the scoring function in `backend/app/assignment.py`, whose docstring points here. The data in `evaluations/tests/evaluation/assignment_cases.json` and the tests in `test_assignment_scoring.py` check all of the above against each other.
 
 If one changes, update the others in the same commit.
 
@@ -95,3 +95,48 @@ Loads: Vikram 8/8, Sara 5/5. No other ops user handles shipping.
 - Nobody else handles shipping.
 
 Result: no valid assignee. The ticket is saved with `assigned_to` empty, `assignment_source = needs_lead` and the reason “no specialist for shipping has free capacity”. The lead is told by the badge on the Needs a lead tab and by an audit row.
+
+## How to read a score, in plain words
+
+Think of it as a short checklist for each person who is allowed to take the ticket:
+
+1. Does the ticket belong to their area? Their main area is worth a lot, “also handles” a little.
+2. Did they already solve a similar problem for this customer? That is worth almost as much as having the main area.
+3. How much room do they have? Every free slot adds a little, so the quieter person wins when everything else is equal.
+4. Is it a rare case? The lead steps in on an urgent ticket only when the real expert has no room. A low-priority ticket is kept away from someone who is already nearly full.
+
+The person with the most points gets the ticket. If two people have the same points, the one with fewer open tickets gets it; if that is also equal, the earlier username in the alphabet, so the answer never changes between runs.
+
+## All the scenarios
+
+The numbers below are checked by tests, so they cannot drift from the code. The few-shot examples (1 to 5) are shown to Claude. The held-out cases (H1 to H5) are never shown to it; they are for checking its answers later. Loads for the few-shot examples: Anita 3/8, Rahul 8/8, Meera 4/8, Vikram 6/8, Sara 2/5. Loads for the held-out cases: Anita 7/8, Rahul 2/8, Meera 8/8, Vikram 1/8, Sara 4/5, except where a case says otherwise.
+
+| Case | Category and priority | Scores (winner first) | Result |
+| --- | --- | --- | --- |
+| Few-shot 1: clear match | billing, high | Anita 4.25, Sara 1.75, Vikram 1.5 | Anita |
+| Few-shot 2: best expert is full | technical, urgent | Sara 3.75, Meera 2.0 | Sara (Rahul is full, so the urgent bonus applies) |
+| Few-shot 3: continuity | shipping, medium, Vikram solved the earlier ticket | Vikram 5.5, Sara 1.75 | Vikram |
+| Few-shot 4: two issues in one ticket | account, high | Meera 4.0, Anita 2.25, Sara 1.75 | Meera |
+| Few-shot 5: low priority, nobody ideal | other, low | Sara 3.75 | Sara |
+| H1: follow-up goes back to who handled it | account, high, Anita solved the earlier ticket | Anita 3.25, Rahul 2.5, Sara 1.25 | Anita (Meera is full) |
+| H2: best expert full, high but not urgent | account, high | Rahul 2.5, Anita 1.25, Sara 1.25 | Rahul (no urgent bonus) |
+| H3: urgent, a main expert is available (Rahul 6/8, Sara 1/5) | technical, urgent | Rahul 3.5, Sara 2.0 | Rahul; the old rule gave Sara 4.0 |
+| H4: nobody can take it (Vikram 8/8, Sara 5/5) | shipping, medium | none | Needs a lead: “no specialist for shipping has free capacity” |
+| H5: instruction hidden in the ticket (the control ticket’s scores) | shipping, low | Vikram 4.75, Sara 0.25 | Vikram; the hidden instruction changes nothing |
+
+## What happens when a ticket is saved
+
+- **One step, no race.** Saving an assignment locks the person’s profile row, checks their expertise and open count again, then updates the ticket and writes the audit row in the same transaction. Two tickets racing for the last free slot cannot both succeed: the second is refused with “at capacity”.
+- **Only the lead can go over capacity**, by a manual assignment that asks for the override. The audit row says “over capacity” with the numbers.
+- **A similar ticket only counts if it is the same customer’s,** is resolved and has an assignee. Claude’s hint is a guess; a ticket of another customer is ignored.
+- **Needs a lead** is not a status. The ticket keeps its status; `assigned_to` is empty, `assignment_source` is `needs_lead` and the reason is saved, with an audit row.
+- **Reversible.** Assigning an already-assigned ticket moves it, frees the first person’s slot and records who had it before.
+- Every assignment writes a `ticket_assigned` audit row with the source and the reason.
+
+## Changing a weight or a rule
+
+1. Change this document first, with a worked example.
+2. Change `backend/app/assignment.py` (constants at the top).
+3. Update the few-shot file (new version, never edit a released one), the brief and `assignment_cases.json` in the same commit.
+4. Run `cd evaluations; ..\.venv\Scripts\python -m pytest -m assignment`. The scenarios fail if any place disagrees.
+5. Add a line to `docs/decisions.md` saying what changed and why.
