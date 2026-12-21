@@ -11,7 +11,7 @@ from llm.errors import AIError
 from security import redaction, untrusted
 
 from . import result_table
-from .config import MCP_SERVER_PATH
+from .config import DB_CONN, MCP_SERVER_PATH
 from .prompts import render
 
 
@@ -43,7 +43,8 @@ async def ask_detailed(question: str, max_turns: int = 8) -> tuple[str, list[dic
 
 
 async def _ask(question: str, max_turns: int, queries: list[dict], tables: list[dict] | None = None) -> str:
-    params = StdioServerParameters(command=sys.executable, args=[MCP_SERVER_PATH])
+    # the server is a separate process and does not inherit the environment, so it gets the app's database explicitly
+    params = StdioServerParameters(command=sys.executable, args=[MCP_SERVER_PATH], env={"DB_CONN": DB_CONN})
     async with AsyncExitStack() as stack:
         read, write = await stack.enter_async_context(stdio_client(params))
         session = await stack.enter_async_context(ClientSession(read, write))

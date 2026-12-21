@@ -35,6 +35,8 @@ copy .env.example .env          # then put your ANTHROPIC_API_KEY in .env (see "
 #    the users need ENV=development, which .env.example sets). Sign in as anita.ops, sara.lead, ... (see brd/)
 python db\migrate.py --seed
 
+#    Tests use their own database, opspilot_test, which they create and fill themselves (or: python db\migrate.py --test-db)
+
 # 4. Backend (terminal 1)
 cd backend
 ..\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000

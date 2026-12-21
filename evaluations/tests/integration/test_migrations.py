@@ -57,3 +57,10 @@ def test_seed_is_idempotent():
     migrate.run(seed=True)
     after = (db.query("SELECT COUNT(*) AS n FROM tickets")[0]["n"], db.query("SELECT COUNT(*) AS n FROM documents")[0]["n"])
     assert before == after and after[0] >= 12 and after[1] >= 10
+
+
+def test_the_tests_run_against_a_database_ending_in_test():
+    """The run is connected to the _test database, never the dev one."""
+    from app import config
+    assert db.query("SELECT DB_NAME() AS n")[0]["n"].lower().endswith("_test")
+    assert "_test" in config.DB_CONN.lower()

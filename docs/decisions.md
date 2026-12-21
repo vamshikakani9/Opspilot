@@ -2,6 +2,26 @@
 
 A short record of decisions that change how OpsPilot behaves. Newest first. Each entry says what was decided, why, and what it affects.
 
+## 2026-12-21: Tests now run on their own database, after one touched the dev database
+
+**What happened.** While adding the Step 1 sign-in tests, the route-by-route role check (`test_every_route_checks_the_role`) called every route in the API with real ids as a signed-in lead. It ran against the dev database `opspilot`, because every integration test used it. Calls that passed the role check really ran, and one of them deleted a seeded document. The batch-triage route was also reachable; no job row from it was found. No Claude call was made (there is no API key), so nothing was spent and nothing was sent.
+
+**What we know about the damage.** It is partly inferred, because the test cleanup removes the audit rows a test creates.
+- The seeded document "Refund Policy" (id 1, created 2026-12-18 05:41 UTC) was deleted. The later `test_seed_is_idempotent` run re-created it as id 1870 at 2026-12-21 09:01:26 UTC. Its content is the seed's; its id and created time differ from before.
+- Document, ticket and reply counts, and the users, matched the seed afterwards. Whether any ticket status or text was changed is unverified. The 13 tickets are the 12 seed ones plus ticket 432 (created 2026-12-18).
+- The audit rows 2392, 2393 (`batch_triage_started/finished`, 2026-12-18 10:24 UTC) and 5433 (`ask_docs`, 2026-12-18 14:03 UTC) are **not** from this incident. They were first reported as stray, but they are three days older and come from earlier work. An earlier version of this record said otherwise; it was wrong.
+- No audit row from the incident survived: the rows its calls wrote were deleted by later test cleanup. The audit rows 16945 to 16958 (2026-12-21 09:07 UTC) and the usage rows 13431 and 13432 (09:06 UTC) are from a by-hand check of the sign-in routes, not from the tests.
+- No rows were deleted to tidy this up. The audit log is left as it is.
+
+**The fix.**
+- The tests use a separate database, `opspilot_test` (the dev name plus `_test`). `python db\migrate.py --test-db` builds it, and `conftest.py` also builds it on every run. It builds the schema from the same migrations, using the same seed data and demo users.
+- `conftest.py` replaces `DB_CONN` with the `_test` one before the app loads, and stops the run (exit code 3) if the name does not end in `_test`, or if the live connection reports a name that does not. `TEST_DB_CONN` can choose another test server, but a name without `_test` just gets it added, so the tests can never be pointed at the dev database.
+- `migrate.py` rewrites the database name in memory when it runs a script against another database. The migration files and their checksums are untouched.
+- The analytics MCP server is a separate process, so `analytics.py` now passes it the app's `DB_CONN`. Without that, the tests (and any custom `DB_CONN`) would have read the dev database through the analytics tools.
+- Checked: a full backend run left every dev table's row count and highest id unchanged.
+
+**Affects.** `evaluations/conftest.py`, `db/migrate.py`, `db/testdb.py`, `backend/app/analytics.py`, `.claude/rules/tests.md`, `database.md`.
+
 ## 2026-12-21: Sign-in details chosen in Step 1
 
 **Decisions.**

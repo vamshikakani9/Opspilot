@@ -16,6 +16,27 @@ for p in (ROOT / "backend", ROOT / "mcp_server", ROOT / "db"):
     sys.path.insert(0, str(p))
 load_dotenv(ROOT / ".env")
 
+import testdb  # noqa: E402  (db/ is on the path above; pure string handling, safe before the app loads)
+
+# The tests never touch the dev database: DB_CONN is replaced by the _test one before app.config is imported.
+os.environ["DB_CONN"] = testdb.test_conn(os.environ.get("TEST_DB_CONN") or os.environ.get("DB_CONN"))
+os.environ["ENV"] = "development"  # lets the test database get the DEMO ONLY users; only reached for a _test database
+if not testdb.is_test_database(os.environ["DB_CONN"]):
+    pytest.exit(f"Refusing to run: the test database name must end in {testdb.SUFFIX}, got {testdb.database_name(os.environ['DB_CONN'])!r}.", returncode=3)
+
+
+def _build_test_database() -> None:
+    """Creates, migrates and seeds the _test database (a no-op when it is up to date) and checks it is the one in use.
+    Stops the run if the connection does not really point at a _test database."""
+    import migrate
+    from app import config, db
+    if not testdb.is_test_database(config.DB_CONN):
+        pytest.exit("Refusing to run: the app is not connected to a _test database.", returncode=3)
+    migrate.run(conn=config.DB_CONN, seed=True)
+    name = db.query("SELECT DB_NAME() AS n")[0]["n"]
+    if not name.lower().endswith(testdb.SUFFIX):
+        pytest.exit(f"Refusing to run: connected to database {name!r}, not a {testdb.SUFFIX} one.", returncode=3)
+
 
 def _real_key() -> bool:
     k = os.getenv("ANTHROPIC_API_KEY", "")
@@ -23,8 +44,10 @@ def _real_key() -> bool:
 
 
 def pytest_configure(config):
+    """Registers the feature markers and builds the _test database before any test runs."""
     for name, description in features.FEATURES.items():
         config.addinivalue_line("markers", f"{name}: feature: {description}")
+    _build_test_database()
 
 
 def pytest_addoption(parser):

@@ -3,11 +3,12 @@
     python db/migrate.py            apply pending migrations
     python db/migrate.py --status   list applied / pending
     python db/migrate.py --seed     also load demo data from db/seed.sql and the DEMO ONLY users (needs ENV=development)
+    python db/migrate.py --test-db  create, migrate and seed the separate test database (<name>_test) the tests use
 
 Applied migrations are recorded in dbo.schema_migrations with a checksum. Editing a migration after it was
 applied is an error: add a new numbered file instead. Migrations are split on lines containing only GO.
-The connection comes from DB_CONN (see .env / backend/app/config.py). Scripts say `USE opspilot`, so the
-database name must stay `opspilot`.
+The connection comes from DB_CONN (see .env / backend/app/config.py). The scripts say `USE opspilot`; for any other
+database name (the test database) those lines are rewritten when the script runs, never in the files, so checksums stay.
 """
 import argparse
 import hashlib
@@ -19,6 +20,8 @@ import pyodbc
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
+import testdb  # noqa: E402
+
 from app.config import DB_CONN  # noqa: E402  (also loads .env)
 
 MIGRATIONS = Path(__file__).parent / "migrations"
@@ -61,6 +64,14 @@ def _ensure_database(conn: str) -> None:
         c.cursor().execute(f"IF DB_ID('{_db_name(conn)}') IS NULL CREATE DATABASE [{_db_name(conn)}]")
 
 
+def localise(sql: str, name: str) -> str:
+    """Points the database name in a script at `name`, so the same migrations build the test database.
+    Only the USE, DB_ID and CREATE DATABASE lines are rewritten (the files and their checksums are unchanged)."""
+    sql = re.sub(r"(?i)\bUSE\s+\[?opspilot\]?(?=\s*;|\s*$)", f"USE [{name}]", sql, flags=re.M)
+    sql = re.sub(r"(?i)DB_ID\('opspilot'\)", f"DB_ID('{name}')", sql)
+    return re.sub(r"(?i)\bCREATE\s+DATABASE\s+\[?opspilot\]?(?=\s*;|\s*$)", f"CREATE DATABASE [{name}]", sql, flags=re.M)
+
+
 def _files(directory: Path) -> list[Path]:
     files = sorted(p for p in directory.glob("*.sql"))
     bad = [p.name for p in files if not _NAME.match(p.name)]
@@ -69,8 +80,9 @@ def _files(directory: Path) -> list[Path]:
     return files
 
 
-def _run_script(cur, sql: str) -> None:
-    for batch in split_batches(sql):
+def _run_script(cur, sql: str, name: str = "opspilot") -> None:
+    """Runs each GO-separated batch of a script, aimed at database `name`."""
+    for batch in split_batches(localise(sql, name) if name != "opspilot" else sql):
         cur.execute(batch)
 
 
@@ -107,12 +119,12 @@ def run(directory: Path = MIGRATIONS, conn: str = DB_CONN, seed: bool = False) -
                 if done[path.name] != ck:
                     raise MigrationError(f"{path.name} was modified after it was applied; add a new migration instead")
                 continue
-            _run_script(cur, text)
+            _run_script(cur, text, _db_name(conn))
             cur.execute(f"USE [{_db_name(conn)}]")  # scripts may have switched databases
             cur.execute("INSERT dbo.schema_migrations (version, checksum) VALUES (?, ?)", (path.name, ck))
             applied_now.append(path.name)
         if seed:
-            _run_script(cur, SEED.read_text(encoding="utf-8"))
+            _run_script(cur, SEED.read_text(encoding="utf-8"), _db_name(conn))
             cur.execute(f"USE [{_db_name(conn)}]")
             seed_demo_users.seed(cur)
     return applied_now
@@ -122,8 +134,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--status", action="store_true", help="show applied and pending migrations")
     ap.add_argument("--seed", action="store_true", help="also load demo data")
+    ap.add_argument("--test-db", action="store_true", help="build the separate _test database used by the tests (with demo data)")
     args = ap.parse_args()
     try:
+        if args.test_db:
+            conn = testdb.test_conn(DB_CONN)
+            done = run(conn=conn, seed=True)
+            print(f"{testdb.database_name(conn)}:", ", ".join(done) if done else "nothing to do (up to date)")
+            return 0
         if args.status:
             s = status()
             print("applied:", ", ".join(s["applied"]) or "-")

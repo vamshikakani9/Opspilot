@@ -15,7 +15,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - Lint: `.\.venv\Scripts\python -m ruff check backend mcp_server db evaluations` (`ruff.toml`). CI: `.github/workflows/ci.yml`.
 - Backend: `cd backend; ..\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000`.
 - Frontend: `cd frontend; npm install; npm run dev` (port 5173, proxies `/api` to 8000); `npm run build`; `npm test`.
-- Tests (in `evaluations/`): `cd evaluations; ..\.venv\Scripts\python -m pytest`. Live evals call real Claude and cost money: skipped unless `RUN_LIVE_EVALS=1` and a real key; never run them without the user's say-so.
+- Tests (in `evaluations/`): `cd evaluations; ..\.venv\Scripts\python -m pytest`. They run on the separate `opspilot_test` database (built automatically; the run aborts if the name does not end in `_test`), never on `opspilot`. Live evals call real Claude and cost money: skipped unless `RUN_LIVE_EVALS=1` and a real key; never run them without the user's say-so.
 - **Before deploying or adding a feature:** `cd evaluations; ..\.venv\Scripts\python run_report.py` (exit 0 only for PASS). Every test file must be listed in `evaluations/features.py`. Never hand-edit reports. Details, eval runs and live-eval cost: `.claude/rules/tests.md`.
 
 ## Core architecture

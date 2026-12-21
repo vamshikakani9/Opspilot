@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 import pytest
+import testdb
 
 import migrate
 
@@ -49,3 +50,37 @@ def test_every_migration_is_idempotent_by_construction():
         text = p.read_text(encoding="utf-8")
         for stmt in re.findall(r"CREATE\s+(?:TABLE|USER|DATABASE)\s+[\w.\[\]]+", text, re.I):
             assert re.search(r"IF\s+(?:NOT\s+EXISTS|OBJECT_ID|DB_ID|USER_ID)", text, re.I), f"{p.name}: unguarded {stmt}"
+
+
+def test_localise_points_every_database_line_at_the_given_name_and_leaves_the_read_only_user_alone():
+    """Rewrites USE, DB_ID and CREATE DATABASE for the test database without touching opspilot_ro."""
+    sql = "IF DB_ID('opspilot') IS NULL CREATE DATABASE opspilot;\nGO\nUSE opspilot;\nCREATE USER opspilot_ro WITHOUT LOGIN;"
+    out = migrate.localise(sql, "opspilot_test")
+    assert "DB_ID('opspilot_test')" in out and "CREATE DATABASE [opspilot_test]" in out and "USE [opspilot_test]" in out
+    assert "opspilot_ro" in out and "USE opspilot;" not in out
+
+
+def test_no_repo_script_still_names_the_dev_database_after_localising():
+    """Every migration and the seed must be fully redirected, or the test database build would touch the dev one."""
+    scripts = [*migrate._files(migrate.MIGRATIONS), migrate.SEED]
+    for p in scripts:
+        out = migrate.localise(p.read_text(encoding="utf-8"), "opspilot_test")
+        assert not re.search(r"(?i)\b(USE|DATABASE)\s+\[?opspilot\]?\s*;", out), p.name
+        assert "DB_ID('opspilot')" not in out, p.name
+
+
+def test_the_test_connection_always_names_a_database_ending_in_test():
+    """A dev connection gets _test added, a test one is kept, and a missing name falls back to opspilot_test."""
+    dev = r"DRIVER={x};SERVER=.;DATABASE=opspilot;Trusted_Connection=yes;"
+    assert testdb.database_name(testdb.test_conn(dev)) == "opspilot_test"
+    assert testdb.test_conn(testdb.test_conn(dev)) == testdb.test_conn(dev)
+    assert testdb.database_name(testdb.test_conn("DRIVER={x};SERVER=.;")) == "opspilot_test"
+    assert testdb.is_test_database(testdb.test_conn(None)) and not testdb.is_test_database(dev)
+
+
+def test_the_default_connection_matches_the_apps_default():
+    """testdb keeps its own copy of the default connection string so it can run before the app loads."""
+    import ast
+    tree = ast.parse((migrate.ROOT / "backend/app/config.py").read_text(encoding="utf-8"))
+    node = next(n for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "DB_CONN")
+    assert ast.literal_eval(node.value.args[1]) == testdb.DEFAULT_CONN

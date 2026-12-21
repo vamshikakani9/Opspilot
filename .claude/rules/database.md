@@ -11,6 +11,7 @@ paths:
 - Never drop and recreate a table (destroys data): use `ALTER TABLE` guarded by an existence check, in a new migration.
 - Scripts must be re-runnable; `db/seed.sql` is idempotent per row. Don't run `--seed` on a database with real data without asking.
 - T-SQL: `TOP`, not `LIMIT`; batches split by `GO`. A new table the analytics user may read needs `GRANT SELECT ... TO opspilot_ro` in a migration (see `mcp-and-readonly-sql.md`).
+- Databases: `opspilot` (dev) and `opspilot_test` (all tests; built by `migrate.py --test-db` and by `conftest.py`). `migrate.py` rewrites `USE opspilot` in memory for any other name; never hard-code the name in new SQL beyond that first `USE opspilot;` line.
 - Direct `sqlcmd`: `-S "lpc:.\SQLEXPRESS" -E -C` (the plain name times out); `migrate.py` and the app use ODBC and are unaffected.
 - `backend/app/db.py` (`query`, `execute` returning `SCOPE_IDENTITY`, `audit`): every state-changing action writes to `audit_log` through `db.audit`; use `?` placeholders, never string-format user input into SQL.
 - Tables: `tickets`, `replies`, `documents`, `audit_log`, `api_usage`, `outbox`, `triage_batches`, `eval_results`, `ticket_attachments`, `users`, `sessions`, `login_attempts` (migration 009, never granted to `opspilot_ro`), `schema_migrations`.
