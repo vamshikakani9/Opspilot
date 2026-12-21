@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
-import { Badge, LABELS, PageHeader, cap } from "../components.jsx";
+import { Badge, LABELS, cap } from "../components.jsx";
 import { ago, fmt, useLoad } from "../hooks.js";
 
 const EMPTY = { customer_email: "", subject: "", body: "" };
@@ -142,12 +142,12 @@ function BacklogTriage({ pending, onActive }) {
   const click = async () => {
     const n = Math.min(pending, BACKLOG_CAP);
     const more = pending > BACKLOG_CAP ? ` (the first ${BACKLOG_CAP}; run it again for the rest)` : "";
-    if (!window.confirm(`Analyse ${n} new ticket${n === 1 ? "" : "s"} with Claude${more}?\n\nThey go to Claude as one batch at half price. Results usually arrive within an hour (up to 24 hours) and the tickets stay New until then. You can keep working.`)) return;
+    if (!window.confirm(`Analyse ${n} new ticket${n === 1 ? "" : "s"} with AI${more}?\n\nThey go to the AI as one batch at half price. Results usually arrive within an hour (up to 24 hours) and the tickets stay New until then. You can keep working.`)) return;
     setError("");
     setResult("");
     try { await api.startBacklog(); await reload(); } catch (e) { setError(e.message); }
   };
-  const label = running ? `Claude is analysing: ${job.processed} of ${job.total} ready…` : `Analyse all new tickets (${pending})`;
+  const label = running ? `AI is analysing: ${job.processed} of ${job.total} ready…` : `Analyse all new tickets (${pending})`;
   return (
     <>
       <button disabled={running || pending === 0} onClick={click}
@@ -159,10 +159,46 @@ function BacklogTriage({ pending, onActive }) {
   );
 }
 
-function Stat({ label, value, tone = "" }) {
-  return <div className="stat"><div className="meta">{label}</div><strong className={tone}>{value}</strong></div>;
+const ROLE_WORDS = { ops_lead: "Ops lead", ops_specialist: "Specialist" };
+const STATUS_CHIP = { new: "neutral", triaged: "analysed", drafted: "draft", resolved: "low" };
+
+/** Picks the greeting for an hour of the day (0 to 23). */
+export function greeting(hour) {
+  return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
+/** Says what should happen next on a ticket, from its status and owner; it only describes, the ticket page does the work.
+ *  `action` is true when the label is a button that opens the ticket. */
+export function nextStep(t, user) {
+  const lead = user.role === "ops_lead";
+  if (t.status === "resolved") return { label: "Done", action: false };
+  if (t.assigned_to == null) return lead ? { label: "Assign", action: true } : { label: "Waiting for the ops lead", action: false };
+  if (t.status === "new") return { label: "Analyse with AI", action: true };
+  if (t.status === "triaged") return { label: "Draft a reply", action: true };
+  if (t.status === "drafted") {
+    if (lead || t.assigned_to === user.id) return { label: "Review draft", action: true };
+    return { label: `With ${(t.assignee_name || "someone else").split(/\s+/)[0]}`, action: false };
+  }
+  return { label: "Open", action: true };
+}
+
+/** Shows one headline number with its label; `featured` highlights a tile only while its count is above 0 and needs action. */
+function Kpi({ label, value, tone = "", featured = false }) {
+  return <div className={`tk-kpi${featured ? " featured" : ""}`}><span className="tk-kpi-label">{label}</span><strong className={tone}>{value}</strong></div>;
+}
+
+/** Explains an empty or failed list in words, with an optional way out. */
+function ListState({ title, children, action, role = "status", tone = "" }) {
+  return (
+    <div className={`tk-state ${tone}`} role={role}>
+      <strong>{title}</strong>
+      {children && <span>{children}</span>}
+      {action}
+    </div>
+  );
+}
+
+/** The ops ticket list: totals, queue tabs, team load, filters and the table, with a worded state for loading, errors and empty lists. */
 function Inbox({ onOpen, user }) {
   const isLead = user.role === "ops_lead";
   const [tab, setTab] = useState(isLead ? "all" : "mine");
@@ -173,103 +209,174 @@ function Inbox({ onOpen, user }) {
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const [batchActive, setBatchActive] = useState(false);
-  const { data, error, loading } = useLoad(() => api.tickets(), [], batchActive ? 3000 : 10000);
+  const tabRefs = useRef({});
+  const { data, error, loading, reload } = useLoad(() => api.tickets(), [], batchActive ? 3000 : 10000);
   const all = data || [];
-  const needle = q.trim().toLowerCase();
+  const needle = q.trim().toLowerCase().replace(/^#/, "");
   const test = FILTERS.find((f) => f[0] === filter)[2];
   const keyOf = (p) => (p.id === user.id ? "me" : String(p.id));   // the same value for a person's chip and their dropdown option
   const byAssignee = (t) => assignee === "anyone" || (assignee === "me" ? t.assigned_to === user.id
     : assignee === "none" ? t.assigned_to == null : String(t.assigned_to) === assignee);
   const counts = { mine: all.filter((t) => TABS.mine(t, user)).length, needs: all.filter((t) => TABS.needs(t)).length };
   const shown = all.filter((t) => TABS[tab](t, user) && test(t) && byAssignee(t) && (!category || t.category === category) && (!needle
-    || `${t.subject} ${t.customer_email} ${t.body || ""}`.toLowerCase().includes(needle)));
+    || `${t.id} ${t.subject} ${t.customer_email} ${t.body || ""}`.toLowerCase().includes(needle)));
   const narrowed = filter !== "all" || assignee !== "anyone" || category !== "" || needle !== "";   // a filter is hiding tickets, so say so
+  const clearFilters = () => { setFilter("all"); setAssignee("anyone"); setCategory(""); setQ(""); };
   const tabs = [["mine", "My queue", counts.mine], ["all", "All tickets", null], ...(isLead ? [["needs", "Needs a lead", counts.needs]] : [])];
-  const emptyText = { mine: "Your queue is empty.", needs: "Nothing needs a lead.", all: "No tickets match." }[tab];
+  const drafts = all.filter(FILTERS[3][2]).length;
+  const firstName = (user.display_name || "").split(/\s+/)[0];
+  const n = isLead ? counts.needs : counts.mine;
+  const roleLine = isLead ? `${n} ticket${n === 1 ? " needs" : "s need"} a lead` : `${n} open ticket${n === 1 ? "" : "s"} assigned to you`;
+
+  // Moves between tabs with the arrow keys, Home and End (the selected tab is the only one in the tab order).
+  const onTabKey = (e) => {
+    const keys = tabs.map(([k]) => k);
+    const at = keys.indexOf(tab);
+    const next = { ArrowRight: (at + 1) % keys.length, ArrowLeft: (at - 1 + keys.length) % keys.length, Home: 0, End: keys.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    setTab(keys[next]);
+    tabRefs.current[keys[next]]?.focus();
+  };
+
+  let empty = null;   // what to say instead of the table, when the list loaded but nothing is shown
+  if (data && all.length === 0) {
+    empty = <ListState title="No tickets yet.">Create the first one with “+ New ticket”.</ListState>;
+  } else if (data && shown.length === 0) {
+    empty = narrowed
+      ? <ListState title="No tickets match." action={<button className="link" onClick={clearFilters}>Clear filters</button>}>Try a different search or other filters.</ListState>
+      : tab === "mine"
+        ? <ListState title="Your queue is empty." action={<button onClick={() => setTab("all")}>See all tickets</button>}>Nothing is assigned to you right now.</ListState>
+        : tab === "needs"
+          ? <ListState title="Nothing needs a lead.">Every open ticket has an owner.</ListState>
+          : <ListState title="No tickets match." />;
+  }
+
   return (
-    <main>
-      <PageHeader title="Tickets" subtitle="Analyse with Claude, review the drafted reply, approve to send.">
-        {isLead && <BacklogTriage pending={all.filter((t) => t.status === "new").length} onActive={setBatchActive} />}
-        <button className="ok" onClick={() => setCreating(!creating)}>{creating ? "Close form" : "+ New ticket"}</button>
-      </PageHeader>
+    <main className="tk-page">
+      <header className="tk-head">
+        <div>
+          {firstName && <p className="tk-greet">{greeting(new Date().getHours())}, {firstName}</p>}
+          <h2>Tickets</h2>
+          <p className="subtitle">Analyse with AI, review the drafted reply, approve to send.</p>
+          <p className="meta">{ROLE_WORDS[user.role] || "Ops user"} · {roleLine}</p>
+        </div>
+        <div className="tk-head-actions">
+          {isLead && <BacklogTriage pending={all.filter((t) => t.status === "new").length} onActive={setBatchActive} />}
+          <button className="ok" onClick={() => setCreating(!creating)}>{creating ? "Close form" : "+ New ticket"}</button>
+        </div>
+      </header>
       {creating && <NewTicket onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); onOpen(id); }} />}
-      <div className="stats">
-        <Stat label="Open tickets" value={all.filter((t) => t.status !== "resolved").length} />
-        <Stat label="High priority" value={all.filter(FILTERS[1][2]).length} tone="warn" />
-        <Stat label="Needs analysis" value={all.filter(FILTERS[2][2]).length} />
-        <Stat label="Drafts awaiting approval" value={all.filter(FILTERS[3][2]).length} tone="accent" />
+      <div className="tk-kpis" role="group" aria-label="Ticket totals">
+        <Kpi label="Open tickets" value={all.filter(isOpen).length} />
+        <Kpi label="High priority" value={all.filter(FILTERS[1][2]).length} tone="warn" />
+        <Kpi label="Needs analysis" value={all.filter(FILTERS[2][2]).length} />
+        <Kpi label="Drafts awaiting approval" value={drafts} featured={drafts > 0} />
+        {isLead ? <Kpi label="Needs a lead" value={counts.needs} featured={counts.needs > 0} /> : <Kpi label="Assigned to you" value={counts.mine} />}
       </div>
-      <div className="tk-tabs" role="tablist" aria-label="Ticket queues">
-        {tabs.map(([key, label, n]) => (
-          <button key={key} role="tab" aria-selected={tab === key} className={`tk-tab${tab === key ? " on" : ""}`} onClick={() => setTab(key)}>
-            {label}{n !== null && <span className="tk-count">{n}</span>}
-          </button>
-        ))}
-      </div>
-      {team && team.length > 0 && (
-        <div className="tk-load" role="group" aria-label="Team load">
-          <span className="meta">Team load</span>
-          {team.map((p) => (
-            <button key={p.id} className="tk-load-chip" aria-pressed={assignee === keyOf(p)}
-              onClick={() => setAssignee(assignee === keyOf(p) ? "anyone" : keyOf(p))}>
-              {p.display_name} <strong>{p.open_count}/{p.max_open}</strong>{p.free === 0 && <span className="tk-full"> full</span>}
+      <div className="tk-card">
+        <div className="tk-tabs" role="tablist" aria-label="Ticket queues" onKeyDown={onTabKey}>
+          {tabs.map(([key, label, n]) => (
+            <button key={key} role="tab" ref={(el) => { tabRefs.current[key] = el; }} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1}
+              className={`tk-tab${tab === key ? " on" : ""}`} onClick={() => setTab(key)}>
+              {label}{n !== null && <span className="tk-count">{n}</span>}
             </button>
           ))}
         </div>
-      )}
-      <div className="toolbar">
-        <input className="search" placeholder="Search tickets" aria-label="Search tickets" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="chips" role="group" aria-label="Filter tickets">
-          {FILTERS.map(([key, label]) => (
-            <button key={key} className={`chip ${filter === key ? "on" : ""}`} aria-pressed={filter === key}
-              onClick={() => setFilter(key)}>{label}</button>
-          ))}
-        </div>
-        <div className="tk-selects">
-          <select className="tk-select" aria-label="Assignee" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-            <option value="anyone">Anyone</option><option value="me">Me</option><option value="none">Unassigned</option>
-            {(team || []).filter((p) => p.id !== user.id).map((p) => <option key={p.id} value={keyOf(p)}>{p.display_name}</option>)}
-          </select>
-          <select className="tk-select" aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="">All categories</option>
-            {CATEGORY_LIST.map((c) => <option key={c} value={c}>{cap(c)}</option>)}
-          </select>
-        </div>
-      </div>
-      {narrowed && (
-        <p className="meta" role="status">
-          Showing {shown.length} of {all.length} tickets.{" "}
-          <button className="link" onClick={() => { setFilter("all"); setAssignee("anyone"); setCategory(""); setQ(""); }}>Clear filters</button>
-        </p>
-      )}
-      {error && <p className="error">{error}</p>}
-      {loading && !data && <p className="meta">Loading…</p>}
-      {data && all.length === 0 && <p className="empty">No tickets yet. Create the first one with “+ New ticket”.</p>}
-      {data && all.length > 0 && shown.length === 0 && <p className="empty">{emptyText}</p>}
-      {shown.length > 0 && (
-        <div className="table-wrap">
-          <table className="tickets">
-            <thead><tr><th>ID</th><th>Subject</th><th>Category</th><th>Assigned to</th><th>Priority</th><th>Sentiment</th><th>Status</th><th>Created</th></tr></thead>
-            <tbody>
-              {shown.map((t) => (
-                <tr key={t.id} onClick={() => onOpen(t.id)}>
-                  <td className="meta">#{t.id}</td>
-                  <td><button className="link" onClick={() => onOpen(t.id)}>{t.subject}</button>
-                    <div className="meta">{t.customer_email}</div></td>
-                  <td>{cap(t.category) || "—"}</td>
-                  <td>{t.assigned_to != null
-                    ? <span className="tk-owner"><span className="tk-av" aria-hidden="true">{initials(t.assignee_name)}</span>{t.assignee_name}</span>
-                    : isOpen(t) ? <span className="tk-needs" title={unassignedReason(t)}>Needs a lead</span> : "—"}</td>
-                  <td>{t.priority ? <Badge kind={`p-${t.priority}`}>{cap(t.priority)}</Badge> : "—"}</td>
-                  <td className={t.sentiment ? `s-${t.sentiment}` : ""}>{cap(t.sentiment) || "—"}</td>
-                  <td className={`st-${t.status}`}>{LABELS[t.status] || t.status}</td>
-                  <td className="meta" title={fmt(t.created_at)}>{ago(t.created_at)}</td>
-                </tr>
+        {team && team.length > 0 && (
+          <div className="tk-load" role="group" aria-label="Team load">
+            <span className="tk-label">Team load</span>
+            {team.map((p) => (
+              <button key={p.id} className="tk-load-chip" aria-pressed={assignee === keyOf(p)}
+                onClick={() => setAssignee(assignee === keyOf(p) ? "anyone" : keyOf(p))}>
+                {p.display_name} <strong>{p.open_count}/{p.max_open}</strong>{p.free === 0 && <span className="tk-full"> full</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="tk-filters">
+          <div className="tk-field tk-search">
+            <label className="tk-label" htmlFor="tk-q">Search tickets</label>
+            <input id="tk-q" type="search" placeholder="Ticket number, subject or customer" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <div className="tk-field">
+            <span className="tk-label" id="tk-show">Show</span>
+            <div className="tk-seg" role="group" aria-labelledby="tk-show">
+              {FILTERS.map(([key, label]) => (
+                <button key={key} className={`tk-seg-btn${filter === key ? " on" : ""}`} aria-pressed={filter === key}
+                  onClick={() => setFilter(key)}>{label}</button>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
+          <div className="tk-selects">
+            <div className="tk-field">
+              <label className="tk-label" htmlFor="tk-assignee">Assignee</label>
+              <select id="tk-assignee" className="tk-select" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+                <option value="anyone">Anyone</option><option value="me">Me</option><option value="none">Unassigned</option>
+                {(team || []).filter((p) => p.id !== user.id).map((p) => <option key={p.id} value={keyOf(p)}>{p.display_name}</option>)}
+              </select>
+            </div>
+            <div className="tk-field">
+              <label className="tk-label" htmlFor="tk-category">Category</label>
+              <select id="tk-category" className="tk-select" value={category} onChange={(e) => setCategory(e.target.value)}>
+                <option value="">All categories</option>
+                {CATEGORY_LIST.map((c) => <option key={c} value={c}>{cap(c)}</option>)}
+              </select>
+            </div>
+          </div>
         </div>
-      )}
+        {narrowed && shown.length > 0 && (
+          <p className="tk-count-line" role="status">
+            Showing {shown.length} of {all.length} tickets.{" "}
+            <button className="link" onClick={clearFilters}>Clear filters</button>
+          </p>
+        )}
+        {error && !data && (
+          <ListState role="alert" tone="bad" title="Couldn't load tickets." action={<button className="ok" onClick={reload}>Try again</button>}>{error}</ListState>
+        )}
+        {error && data && <p className="error tk-stale" role="alert">Couldn't refresh the list ({error}). Showing the tickets loaded earlier.</p>}
+        {loading && !data && !error && (
+          <div role="status" className="tk-loading"><span className="tk-label">Loading tickets…</span>
+            {[0, 1, 2].map((i) => <span key={i} className="tk-skeleton" aria-hidden="true" />)}</div>
+        )}
+        {empty}
+        {shown.length > 0 && (
+          <div className="tk-table-wrap">
+            <table className="tk-table">
+              <thead><tr>
+                <th scope="col" className="c-ticket">Ticket</th><th scope="col" className="c-sum">AI summary</th><th scope="col" className="c-own">Assigned to</th>
+                <th scope="col" className="c-pri">Priority</th><th scope="col" className="c-st">Status</th><th scope="col" className="c-next">Next step</th>
+              </tr></thead>
+              <tbody>
+                {shown.map((t) => {
+                  const next = nextStep(t, user);
+                  return (
+                    <tr key={t.id} onClick={() => onOpen(t.id)}>
+                      <td className="c-ticket">
+                        <button className="link" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button>
+                        <div className="tk-sub">#{t.id} · {t.customer_email} · <span title={fmt(t.created_at)}>{ago(t.created_at)}</span></div>
+                        {t.category && <span className="tk-chip chip-neutral">{cap(t.category)}</span>}
+                      </td>
+                      <td className="c-sum">{t.summary
+                        ? <span className="tk-sum" title={t.summary}>{t.summary}</span>
+                        : <span className="tk-sum-none">{t.status === "new" ? "Not analysed yet" : "No summary"}</span>}</td>
+                      <td className="c-own">{t.assigned_to != null
+                        ? <span className="tk-owner"><span className="tk-av" aria-hidden="true">{initials(t.assignee_name)}</span>{t.assignee_name}</span>
+                        : isOpen(t) ? <span className="tk-needs" title={unassignedReason(t)}>Needs a lead</span> : "—"}</td>
+                      <td className="c-pri">{t.priority ? <span className={`tk-chip chip-${t.priority}`}>{cap(t.priority)}</span> : "—"}
+                        {t.sentiment && <div className={`tk-sub s-${t.sentiment}`}>{cap(t.sentiment)}</div>}</td>
+                      <td className="c-st"><span className={`tk-chip chip-${STATUS_CHIP[t.status] || "neutral"}`}>{LABELS[t.status] || t.status}</span></td>
+                      <td className="c-next">{next.action
+                        ? <button className="tk-next" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{next.label}</button>
+                        : <span className="tk-next-text">{next.label}</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </main>
   );
 }

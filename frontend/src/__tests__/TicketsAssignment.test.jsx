@@ -157,8 +157,8 @@ describe("Filters never narrow the list silently", () => {
   it("keeps the Assignee and Category dropdowns together in one row container", async () => {
     render(<Tickets user={ANITA} />);
     const assignee = await screen.findByLabelText("Assignee");
-    expect(assignee.parentElement).toBe(screen.getByLabelText("Category").parentElement);
-    expect(assignee.parentElement.className).toContain("tk-selects");
+    expect(assignee.closest(".tk-selects")).toBe(screen.getByLabelText("Category").closest(".tk-selects"));
+    expect(assignee.closest(".tk-selects")).not.toBeNull();
   });
 });
 

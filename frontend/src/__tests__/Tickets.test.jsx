@@ -36,7 +36,7 @@ const open = async (title = "Refund please") => {
   await screen.findByText("Replies");
 };
 const stat = (label) => {
-  const tile = [...document.querySelectorAll(".stat")].find((el) => el.querySelector(".meta").textContent === label);
+  const tile = [...document.querySelectorAll(".tk-kpi")].find((el) => el.querySelector(".tk-kpi-label").textContent === label);
   return tile.querySelector("strong").textContent;
 };
 
@@ -49,7 +49,7 @@ describe("Tickets page", () => {
     expect(within(screen.getByRole("table")).getByText("Account")).toBeTruthy();   // the Category filter also lists it
     expect(screen.getByText("Negative")).toBeTruthy();
     expect(screen.getByText("Analysed")).toBeTruthy();
-    expect(screen.getByText("#2")).toBeTruthy();
+    expect(screen.getByText(/#2 ·/)).toBeTruthy();
   });
 
   it("shows the summary numbers, counting only what is still open", async () => {
@@ -77,17 +77,17 @@ describe("Tickets page", () => {
     fireEvent.click(chip("Resolved"));
     expect(screen.getByText("Old thing")).toBeTruthy();
     fireEvent.click(chip("All"));
-    fireEvent.change(screen.getByPlaceholderText("Search tickets"), { target: { value: "BOB@X" } });
+    fireEvent.change(screen.getByLabelText("Search tickets"), { target: { value: "BOB@X" } });
     expect(screen.getByText("Login broken")).toBeTruthy();
     expect(screen.queryByText("Refund please")).toBeNull();
-    fireEvent.change(screen.getByPlaceholderText("Search tickets"), { target: { value: "zzz" } });
+    fireEvent.change(screen.getByLabelText("Search tickets"), { target: { value: "zzz" } });
     expect(screen.getByText("No tickets match.")).toBeTruthy();
   });
 
   it("searches the ticket text as well as the subject", async () => {
     render(<Tickets user={LEAD} />);
     await screen.findByText("Refund please");
-    fireEvent.change(screen.getByPlaceholderText("Search tickets"), { target: { value: "sign in" } });
+    fireEvent.change(screen.getByLabelText("Search tickets"), { target: { value: "sign in" } });
     expect(screen.getByText("Login broken")).toBeTruthy();
     expect(screen.queryByText("Refund please")).toBeNull();
   });
@@ -112,7 +112,7 @@ describe("Tickets page", () => {
       api.tickets.mockResolvedValue([T(1, "new"), T(2, "new")]);
       render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (2)"));
-      expect(ask.mock.calls[0][0]).toMatch(/Analyse 2 new tickets with Claude\?/);
+      expect(ask.mock.calls[0][0]).toMatch(/Analyse 2 new tickets with AI\?/);
       expect(ask.mock.calls[0][0]).toMatch(/one batch at half price/);
       expect(api.startBacklog).not.toHaveBeenCalled();
     });
@@ -122,12 +122,12 @@ describe("Tickets page", () => {
       api.tickets.mockResolvedValue(Array.from({ length: 250 }, (_, i) => T(i + 1, "new")));
       const { unmount } = render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (250)"));
-      expect(ask.mock.calls[0][0]).toMatch(/Analyse 200 new tickets with Claude \(the first 200; run it again for the rest\)\?/);
+      expect(ask.mock.calls[0][0]).toMatch(/Analyse 200 new tickets with AI \(the first 200; run it again for the rest\)\?/);
       unmount();
       api.tickets.mockResolvedValue([T(1, "new")]);
       render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (1)"));
-      expect(ask.mock.calls[1][0]).toMatch(/Analyse 1 new ticket with Claude\?/);
+      expect(ask.mock.calls[1][0]).toMatch(/Analyse 1 new ticket with AI\?/);
     });
 
     it("starts the job when confirmed and shows live progress, then the result", async () => {
@@ -139,7 +139,7 @@ describe("Tickets page", () => {
       });
       render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (2)"));
-      const busy = await screen.findByText("Claude is analysing: 1 of 2 ready…");
+      const busy = await screen.findByText("AI is analysing: 1 of 2 ready…");
       expect(busy.disabled).toBe(true);
       api.backlogStatus.mockResolvedValue(job({ total: 2, done: 2, finished_at: "2026-01-01T00:01:00" }));
       expect(await screen.findByText("Batch analysis finished: 2 analysed.", {}, { timeout: 5000 })).toBeTruthy();
@@ -154,7 +154,7 @@ describe("Tickets page", () => {
       });
       render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (1)"));
-      await screen.findByText("Claude is analysing: 0 of 5 ready…");
+      await screen.findByText("AI is analysing: 0 of 5 ready…");
       api.backlogStatus.mockResolvedValue(job({ done: 1, failed: 1, skipped: 1, stopped_reason: "Claude is not configured.", finished_at: "x" }));
       expect(await screen.findByText(/1 analysed, 1 failed, 1 already done\. Stopped early: Claude is not configured\./, {}, { timeout: 5000 })).toBeTruthy();
     }, 10000);
@@ -172,7 +172,7 @@ describe("Tickets page", () => {
       api.tickets.mockResolvedValue([T(1, "new")]);
       api.backlogStatus.mockResolvedValue(job({ running: true, total: 3, processed: 1 }));
       const { unmount } = render(<Tickets user={LEAD} />);
-      expect(await screen.findByText("Claude is analysing: 1 of 3 ready…")).toBeTruthy();
+      expect(await screen.findByText("AI is analysing: 1 of 3 ready…")).toBeTruthy();
       unmount();
       api.backlogStatus.mockResolvedValue(job({ done: 3, finished_at: "x" }));   // finished long ago
       render(<Tickets user={LEAD} />);
@@ -184,7 +184,7 @@ describe("Tickets page", () => {
       api.tickets.mockResolvedValue([T(1, "new")]);
       api.backlogStatus.mockResolvedValue(job({ running: true, total: 3 }));
       render(<Tickets user={LEAD} />);
-      await screen.findByText("Claude is analysing: 0 of 3 ready…");
+      await screen.findByText("AI is analysing: 0 of 3 ready…");
       const before = api.tickets.mock.calls.length;
       await waitFor(() => expect(api.tickets.mock.calls.length).toBeGreaterThan(before), { timeout: 5000 });
     }, 10000);
@@ -213,7 +213,7 @@ describe("Tickets page", () => {
   it("loads the whole list once and filters in the page", async () => {
     render(<Tickets user={LEAD} />);
     await screen.findByText("Refund please");
-    fireEvent.change(screen.getByPlaceholderText("Search tickets"), { target: { value: "login" } });
+    fireEvent.change(screen.getByLabelText("Search tickets"), { target: { value: "login" } });
     expect(api.tickets).toHaveBeenCalledTimes(1);
     expect(api.tickets).toHaveBeenCalledWith();
   });
@@ -347,7 +347,7 @@ describe("Tickets page", () => {
     await open();
     expect(screen.getByText(/Not analysed yet/)).toBeTruthy();
     fireEvent.click(screen.getByText("← All tickets"));
-    expect(await screen.findByPlaceholderText("Search tickets")).toBeTruthy();
+    expect(await screen.findByLabelText("Search tickets")).toBeTruthy();
     expect(screen.queryByText("Replies")).toBeNull();
   });
 

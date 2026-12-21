@@ -1,6 +1,4 @@
-:root {
-  --bg: #eef0f7; --card: #fff; --line: #e2e4ec; --ink: #111827; --muted: #4b5563;
-  --accent: #5b3df5; --accent-soft: #efebff; --accent-dark: #4527d6; --warn: #9a3412; --good: #166534; --bad: #b42318;
+:root {   /* colours and other design tokens live in tokens.css */
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg);
 }
 * { box-sizing: border-box; }
@@ -329,14 +327,14 @@ code { background: #eceff4; padding: 1px 5px; border-radius: 4px; }
 .portal-files .portal-ghost { height: 30px; padding: 0 10px; font-size: 12px; flex: none; }
 
 /* ---- tickets list and assignment (design: UI designs/newdesigns, 7 · Modern SaaS) */
-.tk-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; border-bottom: 1px solid var(--line); }
+.tk-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0; border-bottom: 1px solid var(--line); }
 .tk-tab { border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0; background: none; color: #374151; font-weight: 500; padding: 10px 14px; margin-bottom: -1px; }
 .tk-tab:hover:not(:disabled) { background: #f3f2fe; color: #111827; }
 .tk-tab.on { color: var(--accent-dark); border-bottom-color: var(--accent); font-weight: 600; }
 .tk-tab.on:hover:not(:disabled) { background: #efebff; color: var(--accent-dark); }
 .tk-count { display: inline-block; min-width: 22px; margin-left: 8px; padding: 1px 7px; border-radius: 99px; background: #e8e9f2; color: #1f2937; font-size: 12px; font-weight: 600; text-align: center; }
 .tk-tab.on .tk-count { background: var(--accent); color: #fff; }
-.tk-load { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.tk-load { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; }
 .tk-load-chip { border-radius: 99px; padding: 5px 12px; font-size: 13px; background: #fff; }
 .tk-load-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); }
 .tk-load-chip[aria-pressed="true"]:hover:not(:disabled) { background: #e4ddff; }
@@ -351,3 +349,62 @@ code { background: #eceff4; padding: 1px 5px; border-radius: 4px; }
 .tk-reassign label { font-size: 13px; font-weight: 600; color: #374151; }
 .tk-reassign select, .tk-reassign input { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) { .tk-tab { transition: none; } }
+
+/* ---- Tickets list, design 7 (tokens in tokens.css; only the Tickets page uses these classes) */
+main.tk-page { max-width: 1440px; }
+.tk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--sp-4); margin-bottom: var(--sp-5); }
+.tk-head .subtitle, .tk-head .meta { margin: 6px 0 0; }
+.tk-greet { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 600; color: var(--accent-dark); }
+.tk-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.tk-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: var(--sp-5); }
+.tk-kpi { display: flex; flex-direction: column; justify-content: space-between; gap: var(--sp-3); min-height: 104px; padding: 18px; border-radius: var(--radius-xl); background: var(--card); box-shadow: var(--shadow-card); }
+.tk-kpi-label { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.tk-kpi strong { font-size: var(--fs-stat); font-weight: 700; line-height: 1.1; }
+.tk-kpi.featured { border: 1px solid #ddd5ff; }
+.tk-kpi.featured .tk-kpi-label { color: var(--accent-dark); }
+.tk-card { display: flex; flex-direction: column; gap: 14px; padding: var(--sp-5); border-radius: var(--radius-xl); background: var(--card); box-shadow: var(--shadow-card); }
+.tk-label { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.tk-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); }
+.tk-field { display: flex; flex-direction: column; gap: 6px; }
+.tk-search { flex: 1 1 240px; }
+.tk-field input, .tk-field select { height: 40px; margin: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.tk-select { min-width: 140px; }
+.tk-seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius-md); background: var(--surface-track); }
+.tk-seg-btn { height: 34px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: #374151; font-size: var(--fs-sm); font-weight: 600; }
+.tk-seg-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .7); color: var(--ink); }
+.tk-seg-btn.on { background: #fff; color: var(--ink); box-shadow: var(--shadow-card); }
+.tk-seg-btn.on:hover:not(:disabled) { background: #fff; }
+.tk-count-line, .tk-stale { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.tk-stale { color: var(--bad); }
+.tk-state { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: 36px var(--sp-5); border: 1px dashed #cfd5df; border-radius: var(--radius-lg); text-align: center; color: var(--muted); }
+.tk-state strong { color: var(--ink); font-size: 15px; }
+.tk-state.bad { border-color: #e4b4af; background: #fff5f4; }
+.tk-state.bad strong { color: var(--bad); }
+.tk-loading { display: grid; gap: var(--sp-2); }
+.tk-skeleton { display: block; height: 46px; border-radius: var(--radius-md); background: linear-gradient(90deg, var(--line-soft), var(--surface-head), var(--line-soft)); background-size: 200% 100%; animation: tk-shimmer 1.4s linear infinite; }
+@keyframes tk-shimmer { to { background-position: -200% 0; } }
+.tk-table-wrap { overflow-x: auto; border: 1px solid var(--line-panel); border-radius: var(--radius-lg); }
+.tk-table { table-layout: fixed; width: 100%; border: 0; border-radius: 0; border-collapse: separate; border-spacing: 0; background: #fff; }
+.tk-table th, .tk-table td { padding: 12px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; overflow-wrap: anywhere; }
+.tk-table th { background: var(--surface-head); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; text-transform: none; }
+.tk-table tbody tr:last-child td { border-bottom: 0; }
+.tk-table tbody tr { cursor: pointer; }
+.tk-table tbody tr:hover td { background: var(--surface-row-hover); }
+.tk-table .c-ticket { width: 27%; } .tk-table .c-sum { width: 20%; } .tk-table .c-own { width: 14%; }
+.tk-table .c-pri { width: 10%; } .tk-table .c-st { width: 12%; } .tk-table .c-next { width: 17%; }
+.tk-sub { margin-top: var(--sp-1); font-size: var(--fs-xs); color: var(--muted); }
+.tk-table td .tk-chip { margin-top: 6px; }
+.tk-sum { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--fs-sm); line-height: 1.45; color: #374151; }
+.tk-sum-none { font-size: var(--fs-sm); font-style: italic; color: var(--muted); }
+.tk-chip { display: inline-block; padding: 3px 10px; border-radius: var(--radius-pill); font-size: var(--fs-xs); font-weight: 600; background: var(--chip-neutral-bg); color: var(--chip-neutral-fg); }
+.tk-chip.chip-neutral { background: var(--chip-neutral-bg); color: var(--chip-neutral-fg); }
+.tk-chip.chip-urgent { background: var(--chip-urgent-bg); color: var(--chip-urgent-fg); }
+.tk-chip.chip-high { background: var(--chip-high-bg); color: var(--chip-high-fg); }
+.tk-chip.chip-medium { background: var(--chip-medium-bg); color: var(--chip-medium-fg); }
+.tk-chip.chip-low { background: var(--chip-low-bg); color: var(--chip-low-fg); }
+.tk-chip.chip-analysed { background: var(--chip-analysed-bg); color: var(--chip-analysed-fg); }
+.tk-chip.chip-draft { background: var(--chip-draft-bg); color: var(--chip-draft-fg); }
+.tk-next { padding: 6px 12px; border: 1px solid #c9beff; border-radius: var(--radius-sm); background: #fff; color: var(--accent-dark); font-size: var(--fs-sm); font-weight: 600; }
+.tk-next:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-dark); }
+.tk-next-text { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .tk-page *, .tk-page *::before { transition: none !important; animation: none !important; } }

@@ -1,0 +1,35 @@
+/* Design tokens shared by every page. The first block is the original palette, values unchanged;
+   the rest are the Modern SaaS additions used by the ops Tickets list (design 7) and reusable by later pages. */
+:root {
+  /* palette (unchanged) */
+  --bg: #eef0f7; --card: #fff; --line: #e2e4ec; --ink: #111827; --muted: #4b5563;
+  --accent: #5b3df5; --accent-soft: #efebff; --accent-dark: #4527d6; --warn: #9a3412; --good: #166534; --bad: #b42318;
+
+  /* surfaces */
+  --surface-head: #f7f6fe; --surface-row-hover: #fafaff; --surface-track: #f3f4f8; --line-soft: #f0f1f5; --line-panel: #ecebfa;
+
+  /* type scale */
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 22px; --fs-stat: 28px; --fs-title: 28px;
+
+  /* spacing */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 28px;
+
+  /* corner radius */
+  --radius-sm: 8px; --radius-md: 10px; --radius-lg: 14px; --radius-xl: 18px; --radius-pill: 999px;
+
+  /* shadows and glass */
+  --shadow-card: 0 1px 2px rgba(17, 24, 39, .04);
+  --shadow-lift: 0 10px 24px rgba(46, 26, 143, .10);
+  --shadow-primary: 0 4px 12px rgba(91, 61, 245, .25);
+  --glass-bg: rgba(255, 255, 255, .78); --glass-blur: blur(14px) saturate(160%);
+
+  /* chips: every pair is text on fill and is checked for 4.5:1 contrast in tokens.test.js */
+  --chip-neutral-bg: #eceff4; --chip-neutral-fg: #3b4354;
+  --chip-urgent-bg: #fbd5d5; --chip-urgent-fg: #7f1d1d;
+  --chip-high-bg: #fde4d3; --chip-high-fg: #8a2f0b;
+  --chip-medium-bg: #fdefb8; --chip-medium-fg: #6b4a00;
+  --chip-low-bg: #dcf1e2; --chip-low-fg: #14532d;
+  --chip-analysed-bg: #dbeafe; --chip-analysed-fg: #1e3a8a;
+  --chip-draft-bg: #cffafe; --chip-draft-fg: #155e75;
+  --chip-needs-bg: #fff4e5; --chip-needs-fg: #8a3b00;
+}

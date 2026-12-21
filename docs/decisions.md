@@ -100,3 +100,14 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - Only the Tickets list and ticket page were restyled from design 7. The other ops pages keep their look; a later small step can restyle them.
 
 **Affects.** `team.py`, `assignment.py` (`Person.display_name`, `Result.code`), `main.py` (`_decide`, list and detail shapes, backlog start), `Tickets.jsx`, `App.jsx`, `api.js`, `styles.css`.
+
+## Tickets list restyle (design 7)
+
+- Visual change only: tabs, filters, permissions, Needs a lead and reassign are unchanged. No backend change; the AI summary column uses the `summary` triage already stores in the list response.
+- Design tokens moved to `frontend/src/tokens.css` with the original palette values copied exactly (a test pins them), so other pages look the same. New list styles are scoped `tk-*`; generic table and chip rules were not touched.
+- Page width is capped at 1440px for this page only. The table uses a fixed layout so it fits about 1000px of content (1280px screens) without a horizontal scroll; the created time sits in the ticket's sub-line and sentiment under the priority chip.
+- Next step is a label derived from status and owner (`nextStep`); it opens the ticket and never calls the AI, because analysis is a paid call.
+- The lead's fifth tile is "Needs a lead", matching the tab. Tiles are highlighted (purple border and label) only while their count is above 0 and needs action: Drafts awaiting approval, and Needs a lead for the lead.
+- Status chips use their own soft colours (New grey, Analysed blue, Draft ready teal, Resolved green), never the purple kept for actions such as Draft a reply and Assign. The role line says "Ops lead · N tickets need a lead" for the lead and "N open tickets assigned to you" for specialists.
+- Skipped, with the reason in `.claude/rules/frontend.md`: anything needing SLA or due times, bulk approve, Snooze, cost or insight data, a last-seen feed, global search or notifications.
+- Known follow-ups: glass top bar, the API-key banner and sidebar text that say Claude (shell), and "Claude" wording in the New ticket form and ticket page.
