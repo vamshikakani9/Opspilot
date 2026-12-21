@@ -8,7 +8,7 @@ import zipfile
 import pytest
 
 from app import agent, analytics, db
-from helpers import AsyncFakeClient, FakeClient, message, text, tool_use
+from helpers import AsyncFakeClient, FakeClient, message, own, text, tool_use
 from llm import client as llm_client
 
 TRIAGE = {"category": "billing", "priority": "high", "sentiment": "negative", "summary": "Charged twice for INV-20931."}
@@ -99,6 +99,7 @@ def test_steps_show_triage_then_each_tool_call_in_order_with_what_it_did(api, ma
 def test_steps_continue_with_the_humans_decision(api, make_ticket, monkeypatch):
     """After approval the steps end with the signed-in user's approval."""
     tid = make_ticket()
+    own(tid)
     monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("draft_reply", {"draft": "Hello"}))))
     rid = api.post(f"/api/tickets/{tid}/draft").json()["reply_id"]
     assert api.post(f"/api/replies/{rid}/approve", json={}).status_code == 200

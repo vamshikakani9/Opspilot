@@ -235,39 +235,39 @@ def test_pending_ids_are_only_new_tickets_oldest_first_and_capped(make_ticket, m
 
 
 # ------------------------------------------------------------------ the API
-def test_the_api_starts_a_job_and_reports_it(api, tickets, monkeypatch):
+def test_the_api_starts_a_job_and_reports_it(lead_api, tickets, monkeypatch):
     _fake(monkeypatch)
-    r = api.post("/api/triage/backlog")
+    r = lead_api.post("/api/triage/backlog")
     assert r.status_code == 202 and r.json()["total"] == 5
-    s = api.get("/api/triage/backlog").json()      # the test client runs the background task before returning
+    s = lead_api.get("/api/triage/backlog").json()      # the test client runs the background task before returning
     assert (s["running"], s["done"], s["total"]) == (False, 5, 5)
 
 
-def test_the_api_refuses_a_second_job_while_one_is_running(api, tickets, monkeypatch):
+def test_the_api_refuses_a_second_job_while_one_is_running(lead_api, tickets, monkeypatch):
     _fake(monkeypatch)
     batch.start()
-    r = api.post("/api/triage/backlog")
+    r = lead_api.post("/api/triage/backlog")
     assert r.status_code == 409 and "already running" in r.json()["detail"]
-    assert api.get("/api/triage/backlog").json()["running"] is True
+    assert lead_api.get("/api/triage/backlog").json()["running"] is True
 
 
-def test_the_api_reports_a_missing_key_as_a_readable_error_and_starts_no_job(api, tickets, monkeypatch):
+def test_the_api_reports_a_missing_key_as_a_readable_error_and_starts_no_job(lead_api, tickets, monkeypatch):
     _fake(monkeypatch, create_error=NO_KEY)
-    r = api.post("/api/triage/backlog")
+    r = lead_api.post("/api/triage/backlog")
     assert r.status_code == 503 and "not configured" in r.json()["detail"]
-    assert api.get("/api/triage/backlog").json()["running"] is False
+    assert lead_api.get("/api/triage/backlog").json()["running"] is False
 
 
-def test_the_api_maps_a_rate_limit_from_the_submit(api, tickets, monkeypatch):
+def test_the_api_maps_a_rate_limit_from_the_submit(lead_api, tickets, monkeypatch):
     limit = anthropic.RateLimitError("slow", response=httpx.Response(429, request=httpx.Request("POST", "http://x")), body=None)
     _fake(monkeypatch, create_error=limit)
-    assert api.post("/api/triage/backlog").status_code == 429
+    assert lead_api.post("/api/triage/backlog").status_code == 429
 
 
-def test_the_api_with_nothing_to_do_sends_nothing(api, monkeypatch):
+def test_the_api_with_nothing_to_do_sends_nothing(lead_api, monkeypatch):
     monkeypatch.setattr(batch, "pending_ids", lambda: [])
     fake = _fake(monkeypatch)
-    r = api.post("/api/triage/backlog")
+    r = lead_api.post("/api/triage/backlog")
     assert r.status_code == 202 and r.json()["total"] == 0 and r.json()["running"] is False and fake.created == []
 
 

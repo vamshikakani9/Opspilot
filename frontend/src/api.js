@@ -28,6 +28,7 @@ async function req(path, opts = {}) {
     if (r.status === 401 && path !== "/auth/login" && path !== "/auth/me") onUnauthorized();
     const err = new Error(message(body.detail, r.statusText || `Request failed (${r.status})`));
     err.status = r.status;
+    if (body.code) err.code = body.code;   // a refused reassign says why (for example capacity)
     if (body.resets_at) err.resetsAt = body.resets_at;   // a 429 from the daily ticket limit says when it resets (UTC)
     throw err;
   }
@@ -51,6 +52,8 @@ export const api = {
   startBacklog: () => req("/triage/backlog", { method: "POST" }),
   updateTicket: (id, fields) => req(`/tickets/${id}`, { method: "PATCH", body: fields }),
   customers: () => req("/customers"),
+  team: () => req("/team"),
+  reassign: (id, body) => req(`/tickets/${id}/reassign`, { method: "POST", body }),
   portalTickets: () => req("/portal/tickets"),
   portalTicket: (id) => req(`/portal/tickets/${id}`),
   portalLimit: () => req("/portal/limit"),

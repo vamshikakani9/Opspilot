@@ -3,6 +3,7 @@ paths:
   - "backend/app/assignment.py"
   - "backend/app/auto_assign.py"
   - "backend/app/cost_cap.py"
+  - "backend/app/team.py"
   - "docs/assignment-scoring.md"
   - "db/seed_demo_team.py"
   - "backend/prompts/assign_examples/**"
@@ -22,3 +23,8 @@ Source of truth for every rule and number: `docs/assignment-scoring.md`. Skill: 
 - Claude's answer is a suggestion: `auto_assign.settle` re-validates it (roster, hard rules, same-customer similar ticket), falls back to the ranking, else Needs a lead. Re-analysis never moves an assigned ticket. Never put the roster, history or an enum into the tool schema or system block: they stay in the user message so the prompt cache holds.
 - The daily cap (UTC day, `DAILY_AUTO_COST_CAP_USD`) covers `auto_triage` only; several tickets created in the same second can overshoot it by a few calls.
 - "Agent" never means a person: use ops user, specialist, ops lead, assignee.
+- **Ops screens and ownership (built, Step 5, BR-23; `backend/app/team.py`, `Tickets.jsx`):**
+  - Approve, reject and regenerate need the ticket's assignee or the ops lead (`team.may_decide`); an unassigned ticket is the lead's. Regenerate is checked before the paid call. Drafting, analysing and editing stay open to every ops user. Refusals are 403 and audited as `action_denied`.
+  - `POST /api/tickets/{id}/reassign` (lead or current assignee; reason 3 to 300 characters; a specialist can never take someone else's or an unassigned ticket) calls `assignment.assign` with source `manual`, passing the ticket's existing `similar_ticket_id`. Capacity refusal is 409 with `code: capacity`; only the lead may send `allow_over_capacity`, audited as over capacity. A pending draft stays pending for the new assignee.
+  - Needs a lead (UI) = every open ticket with no assignee, whatever `assignment_source` says, so tickets from before auto-assignment are never invisible. The ticket page gives the reason in words ("Created before auto-assignment" for a null source, else the stored reason).
+  - `GET /api/team` feeds the load strip and the reassign list. Batch analysis start is lead-only.

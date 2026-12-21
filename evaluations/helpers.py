@@ -308,3 +308,9 @@ def signed_in_client(user=None):
     if user:
         c.cookies.set(auth.COOKIE, auth.create_session(user["id"]))
     return c
+
+
+def own(ticket_id: int, username: str = "zz_test_specialist") -> None:
+    """Makes the named test user the ticket's assignee, so they may approve, reject or regenerate its drafts (BR-23)."""
+    from app import db
+    db.execute("UPDATE tickets SET assigned_to = (SELECT id FROM users WHERE username = ?) WHERE id = ?", (username, ticket_id))

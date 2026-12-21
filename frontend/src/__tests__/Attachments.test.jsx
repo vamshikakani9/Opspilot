@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Tickets from "../pages/Tickets.jsx";
 
+const LEAD = { id: 5, username: "sara.lead", display_name: "Sara Thomas", role: "ops_lead" };
+
 vi.mock("../api.js", () => ({
   api: {
-    customers: vi.fn(), health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
+    customers: vi.fn(), team: vi.fn(), health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
     draft: vi.fn(), approve: vi.fn(), reject: vi.fn(), regenerate: vi.fn(), updateTicket: vi.fn(),
     addAttachment: vi.fn(), deleteAttachment: vi.fn(), autoTriage: vi.fn(),
   },
@@ -20,6 +22,7 @@ const pdf = () => new File(["x"], "invoice.pdf", { type: "application/pdf" });
 
 beforeEach(() => {
   api.customers.mockResolvedValue([]);
+  api.team.mockResolvedValue([]);
   Object.values(api).forEach((f) => f.mockReset());
   api.tickets.mockResolvedValue([T1]);
   api.ticket.mockResolvedValue(detail());
@@ -39,7 +42,7 @@ const choose = (...files) => fireEvent.change(screen.getByLabelText(/Attach scre
 describe("Attachments on a ticket", () => {
   it("says when there are none", async () => {
     // An empty list is explained rather than blank.
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByText("No attachments.")).toBeTruthy();
   });
@@ -52,7 +55,7 @@ describe("Attachments on a ticket", () => {
       att({ id: 3, filename: "scan.pdf", kind: "pdf", media_type: "application/pdf", has_text: 0 }),
       att({ id: 4, filename: "invoice.pdf", kind: "pdf", media_type: "application/pdf", has_text: 1, size_bytes: 10240 }),
     ]));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     const rows = within(document.querySelector(".attachments")).getAllByRole("listitem").map((li) => li.textContent);
     expect(rows[0]).toContain("error.png");
@@ -67,7 +70,7 @@ describe("Attachments on a ticket", () => {
 
   it("asks before Claude may read a file and warns that images are not masked", async () => {
     // The box starts unticked, and the text changes with the choice.
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     choose(png());
     expect(screen.getByLabelText("Let Claude read this file").checked).toBe(false);
@@ -79,7 +82,7 @@ describe("Attachments on a ticket", () => {
   it("adds a file without the tick by default and reloads the ticket", async () => {
     // The default is private: allow_ai false.
     api.addAttachment.mockResolvedValue(att());
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     const before = api.ticket.mock.calls.length;
     const file = png();
@@ -92,7 +95,7 @@ describe("Attachments on a ticket", () => {
   it("sends the tick when the box is ticked", async () => {
     // Consent travels with the upload.
     api.addAttachment.mockResolvedValue(att());
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     const file = pdf();
     choose(file);
@@ -104,7 +107,7 @@ describe("Attachments on a ticket", () => {
   it("shows the server's reason when a file is refused", async () => {
     // For example an unsupported type or the limit of five files.
     api.addAttachment.mockRejectedValue(new Error("Unsupported file. Attach a PNG, JPEG, GIF or WebP image, or a PDF."));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     choose(png());
     fireEvent.click(screen.getByText("Add"));
@@ -114,7 +117,7 @@ describe("Attachments on a ticket", () => {
   it("tells the person when Claude cannot read a PDF they ticked", async () => {
     // A scan has no text layer; the upload works but a note explains.
     api.addAttachment.mockResolvedValue(att({ kind: "pdf", warning: "This PDF has no text layer (it looks like a scan), so Claude cannot read it." }));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     choose(pdf());
     fireEvent.click(screen.getByLabelText("Let Claude read this file"));
@@ -126,7 +129,7 @@ describe("Attachments on a ticket", () => {
     // Cancel keeps it; OK deletes it (audited under the signed-in user).
     api.ticket.mockResolvedValue(detail([att({ id: 7 })]));
     api.deleteAttachment.mockResolvedValue({ deleted: 7 });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     fireEvent.click(screen.getByLabelText("Remove error.png"));
@@ -144,7 +147,7 @@ describe("Attachments on a ticket", () => {
       step(2, "attachments_sent", "Sent to Claude: 1 image(s) as they are"),
       step(3, "attachment_deleted", "", "Sam"),
     ]);
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(await screen.findByText("Attachment added")).toBeTruthy();
     expect(screen.getByText("by Sam: Claude may read this file.")).toBeTruthy();
@@ -169,7 +172,7 @@ describe("New ticket with attachments", () => {
     api.createTicket.mockImplementation(async () => { order.push("create"); return { id: 9 }; });
     api.addAttachment.mockImplementation(async () => { order.push("attach"); return att(); });
     api.autoTriage.mockImplementation(async () => { order.push("triage"); return { queued: true }; });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await fill();
     const [a, b] = [png(), pdf()];
     choose(a, b);
@@ -184,7 +187,7 @@ describe("New ticket with attachments", () => {
   it("does not defer or start triage itself when there are no files", async () => {
     // The ordinary path is unchanged.
     api.createTicket.mockResolvedValue({ id: 9 });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await fill();
     fireEvent.click(screen.getByText("Create"));
     await waitFor(() => expect(api.ticket).toHaveBeenCalledWith(9));
@@ -198,7 +201,7 @@ describe("New ticket with attachments", () => {
     api.createTicket.mockResolvedValue({ id: 9 });
     api.addAttachment.mockRejectedValue(new Error("The file is too large (6 MB). The limit for an image is 5 MB."));
     api.autoTriage.mockResolvedValue({ queued: true });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await fill();
     choose(png());
     fireEvent.click(screen.getByText("Create"));

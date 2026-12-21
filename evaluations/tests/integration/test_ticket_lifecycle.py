@@ -1,6 +1,6 @@
 """The whole product flow, API to outbox, with a scripted Claude: create -> triage -> draft -> approve."""
 from app import db
-from helpers import FakeClient, message, tool_use
+from helpers import FakeClient, message, own, tool_use
 from llm import client as llm_client
 
 
@@ -18,6 +18,7 @@ def test_full_ticket_lifecycle(api, monkeypatch, side_effect_cleanup):
                                            "body": "Can I get a refund?"}).json()
         tid = t["id"]
         assert t["status"] == "new"
+        own(tid)   # only the assignee or the ops lead may approve
 
         # 2. triage
         assert api.post(f"/api/tickets/{tid}/triage").json()["category"] == "billing"

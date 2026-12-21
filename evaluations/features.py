@@ -67,6 +67,7 @@ FILE_FEATURE = {
     "test_assignment_db.py": "assignment",
     "test_auto_assign.py": "assignment",
     "test_portal.py": "portal",
+    "test_team.py": "assignment",
     "test_mcp_tools.py": "analytics",
     "test_result_table.py": "analytics",
     "test_analytics_table.py": "analytics",

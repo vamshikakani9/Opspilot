@@ -5,6 +5,7 @@ paths:
   - "backend/app/batch.py"
   - "backend/app/history.py"
   - "backend/app/outbox.py"
+  - "backend/app/team.py"
   - "backend/hooks/**"
   - "frontend/src/pages/Tickets.jsx"
 ---
@@ -49,16 +50,12 @@ paths:
 - **Sending:** `backend/app/outbox.py` `deliver()` is the only way a reply leaves the system, called from `_decide` in `main.py` before marking `sent`.
   - Transport from `OUTBOUND_TRANSPORT` (default `mock`: records a row in `outbox`). Add real transports to `outbox.TRANSPORTS`.
   - Delivery failure: reply stays `pending`, API returns 502.
-- **Sign-in (built, Step 1, BR-19):** no endpoint takes a typed `reviewer`; the signed-in ops user (`auth.require_ops`) is the audit `actor`, `replies.reviewer` and `ticket_attachments.added_by`. Any ops user can approve until Step 2.
+- **Sign-in (built, Step 1, BR-19):** no endpoint takes a typed `reviewer`; the signed-in ops user (`auth.require_ops`) is the audit `actor`, `replies.reviewer` and `ticket_attachments.added_by`. Since Step 5 only the assignee or the ops lead can approve.
 - **Assignment engine (built, Step 2, BR-20):** `backend/app/assignment.py`, tables `ops_profiles` and `ops_expertise`, ticket columns `assigned_to`, `assignment_reason`, `assignment_source`, `similar_ticket_id`, `assigned_at` (migration 010). Used by the analysis pipeline since Step 3; rules in `feature-assignment.md`.
 - **Automatic assignment (built, Step 3, BR-21):** `agent.triage` / `apply_triage` analyse and then call `auto_assign.settle`.
   - Request: static `record_triage` tool and a cached `system` block (`triage_system` v1 with the few-shot examples, `cache_control` after it); the roster, the customer's history and the ticket are in the user message (prompt `triage` v6). Nothing that changes per request may go into `tools` or `system`, or the cache misses.
   - After the answer: Claude's pick is re-validated and saved atomically (`source claude`); an invalid pick or a lost race falls back to the rule-based ranking (`fallback`); nobody, an analysis failure, no API key (`AI analysis not configured`) or the daily cap (`cost cap`) gives Needs a lead. A ticket that already has an assignee is never moved by a re-analysis. Batch results go through the same `apply_triage`, so capacity is checked when applied.
   - Automatic analysis uses task `auto_triage` (same settings as `triage`); the Analyse ticket button uses `triage` and is not capped. Steps panel shows `ticket_assigned` and `needs_lead` with the reason.
 - **Customer portal (built, Step 4, BR-22; `backend/app/portal.py`, `frontend/src/pages/Portal.jsx`, migration 011):** customers list, open and create their own tickets under `/api/portal`. The status shown is a stage derived from timestamps (Received, With our team, Replied, Resolved), never the raw status; the team label comes from the category ("Support team" before analysis). A portal ticket uses the customer's own email, sets `customer_user_id` and `created_via='portal'`, and goes through the same automatic analysis and assignment. Ops creating a ticket can pick a customer account (`GET /api/customers`, `customer_user_id`; a typed email that matches an account is linked too, `created_via='ops'`), and the form says who will see it.
-- **Planned, not built until Step 5 (Requirement 1, BR-23; brief in `brd/`):**
-  - Only the assignee or an `ops_lead` can approve; only the lead or the current assignee can reassign (reason required, audited; the lead may override capacity with a warning).
-  - Tickets get `assigned_to`, `assignment_reason`, `assignment_source` (`claude`, `fallback`, `manual`, `needs_lead`), `similar_ticket_id`, `assigned_at`. Needs a lead is `assigned_to` NULL with `needs_lead`, not a new status. Open = status not `resolved`.
-  - One Claude call analyses and proposes the assignee (enum built per request from valid candidates, prompt `triage` v6; v6 also changes "for a support agent" in v4 and v5 to "for an ops user", since agent means only the AI). Code validates; the capacity check and assignment are one atomic step; a failed call goes to Needs a lead; an invalid assignee uses the scoring fallback; batch results re-check capacity when applied.
-  - Scoring and the hard rules: `docs/assignment-scoring.md` is the source of truth (the lead's urgent bonus applies only when no main-expertise specialist has capacity). Decisions are logged in `docs/decisions.md`.
-  - Claude may assign but can never send or approve. New code goes in `auth.py`, `assignment.py`, `portal.py`, not `main.py`. People are "ops users" (`ops_specialist`, `ops_lead`); "agent" means only the AI reply agent.
+- **Ops screens (built, Step 5, BR-23):** the list has My queue, All tickets and Needs a lead tabs, an Assigned to column, a Team load strip and Assignee and Category filters; the ticket page has an Assignment card (assignee, how, why, reassign). `GET /api/tickets` and `GET /api/tickets/{id}` add `assignee_name` and `assignee_username`; the detail also has `can_decide` and `can_reassign` for the signed-in user (the server still enforces both). Rules in `feature-assignment.md`.
+- Claude may assign but can never send or approve. New code goes in `auth.py`, `assignment.py`, `team.py`, `portal.py`, not `main.py`. People are "ops users" (`ops_specialist`, `ops_lead`); "agent" means only the AI reply agent.

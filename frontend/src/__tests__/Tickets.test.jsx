@@ -1,11 +1,13 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Tickets from "../pages/Tickets.jsx";
 
+const LEAD = { id: 5, username: "sara.lead", display_name: "Sara Thomas", role: "ops_lead" };
+
 vi.mock("../api.js", () => ({
   api: {
-    customers: vi.fn(), health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
+    customers: vi.fn(), team: vi.fn(), health: vi.fn(), backlogStatus: vi.fn(), startBacklog: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), createTicket: vi.fn(), triage: vi.fn(),
     draft: vi.fn(), approve: vi.fn(), reject: vi.fn(), regenerate: vi.fn(), updateTicket: vi.fn(),
   },
 }));
@@ -21,6 +23,7 @@ const PENDING = { id: 5, status: "pending", draft: "Hello Ann", reviewer: null }
 
 beforeEach(() => {
   api.customers.mockResolvedValue([]);
+  api.team.mockResolvedValue([]);
   api.tickets.mockResolvedValue([T1, T2]);
   api.ticket.mockResolvedValue(detail([PENDING]));
   api.steps.mockResolvedValue([]);
@@ -39,11 +42,11 @@ const stat = (label) => {
 
 describe("Tickets page", () => {
   it("lists tickets with their labels", async () => {
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     expect(await screen.findByText("Refund please")).toBeTruthy();
     expect(screen.getByText("Login broken")).toBeTruthy();
     expect(screen.getByText("High")).toBeTruthy();
-    expect(screen.getByText("Account")).toBeTruthy();
+    expect(within(screen.getByRole("table")).getByText("Account")).toBeTruthy();   // the Category filter also lists it
     expect(screen.getByText("Negative")).toBeTruthy();
     expect(screen.getByText("Analysed")).toBeTruthy();
     expect(screen.getByText("#2")).toBeTruthy();
@@ -51,7 +54,7 @@ describe("Tickets page", () => {
 
   it("shows the summary numbers, counting only what is still open", async () => {
     api.tickets.mockResolvedValue([T1, T2, T3, T4]);
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await screen.findByText("Refund please");
     expect(stat("Open tickets")).toBe("3");              // T4 is resolved
     expect(stat("High priority")).toBe("1");             // T4 is urgent but resolved, so it is not counted
@@ -61,7 +64,7 @@ describe("Tickets page", () => {
 
   it("filters with the chips and the search box, and says when nothing matches", async () => {
     api.tickets.mockResolvedValue([T1, T2, T3, T4]);
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await screen.findByText("Refund please");
     const chip = (name) => screen.getByRole("button", { name });
     fireEvent.click(chip("High priority"));
@@ -82,7 +85,7 @@ describe("Tickets page", () => {
   });
 
   it("searches the ticket text as well as the subject", async () => {
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await screen.findByText("Refund please");
     fireEvent.change(screen.getByPlaceholderText("Search tickets"), { target: { value: "sign in" } });
     expect(screen.getByText("Login broken")).toBeTruthy();
@@ -95,11 +98,11 @@ describe("Tickets page", () => {
 
     it("counts the tickets still new and is disabled when there are none", async () => {
       api.tickets.mockResolvedValue([T(1, "new"), T(2, "new"), T(3, "triaged")]);
-      const { unmount } = render(<Tickets />);
+      const { unmount } = render(<Tickets user={LEAD} />);
       expect(await screen.findByText("Analyse all new tickets (2)")).toBeTruthy();
       unmount();
       api.tickets.mockResolvedValue([T(3, "triaged")]);
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       const button = await screen.findByText("Analyse all new tickets (0)");
       expect(button.disabled).toBe(true);
     });
@@ -107,7 +110,7 @@ describe("Tickets page", () => {
     it("asks for confirmation with the number of tickets and the cost warning, and does nothing if declined", async () => {
       const ask = confirmWith(false);
       api.tickets.mockResolvedValue([T(1, "new"), T(2, "new")]);
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (2)"));
       expect(ask.mock.calls[0][0]).toMatch(/Analyse 2 new tickets with Claude\?/);
       expect(ask.mock.calls[0][0]).toMatch(/one batch at half price/);
@@ -117,12 +120,12 @@ describe("Tickets page", () => {
     it("says the first 200 when there are more, and uses the singular for one ticket", async () => {
       const ask = confirmWith(false);
       api.tickets.mockResolvedValue(Array.from({ length: 250 }, (_, i) => T(i + 1, "new")));
-      const { unmount } = render(<Tickets />);
+      const { unmount } = render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (250)"));
       expect(ask.mock.calls[0][0]).toMatch(/Analyse 200 new tickets with Claude \(the first 200; run it again for the rest\)\?/);
       unmount();
       api.tickets.mockResolvedValue([T(1, "new")]);
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (1)"));
       expect(ask.mock.calls[1][0]).toMatch(/Analyse 1 new ticket with Claude\?/);
     });
@@ -134,7 +137,7 @@ describe("Tickets page", () => {
         api.backlogStatus.mockResolvedValue(job({ running: true, total: 2, processed: 1 }));
         return job({ running: true, total: 2 });
       });
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (2)"));
       const busy = await screen.findByText("Claude is analysing: 1 of 2 ready…");
       expect(busy.disabled).toBe(true);
@@ -149,7 +152,7 @@ describe("Tickets page", () => {
         api.backlogStatus.mockResolvedValue(job({ running: true, total: 5 }));
         return job({ running: true });
       });
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (1)"));
       await screen.findByText("Claude is analysing: 0 of 5 ready…");
       api.backlogStatus.mockResolvedValue(job({ done: 1, failed: 1, skipped: 1, stopped_reason: "Claude is not configured.", finished_at: "x" }));
@@ -160,7 +163,7 @@ describe("Tickets page", () => {
       confirmWith(true);
       api.tickets.mockResolvedValue([T(1, "new")]);
       api.startBacklog.mockRejectedValue(new Error("A batch analysis is already running."));
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("Analyse all new tickets (1)"));
       expect(await screen.findByText("A batch analysis is already running.")).toBeTruthy();
     });
@@ -168,11 +171,11 @@ describe("Tickets page", () => {
     it("picks up a job that is already running when the page loads, without announcing an old result", async () => {
       api.tickets.mockResolvedValue([T(1, "new")]);
       api.backlogStatus.mockResolvedValue(job({ running: true, total: 3, processed: 1 }));
-      const { unmount } = render(<Tickets />);
+      const { unmount } = render(<Tickets user={LEAD} />);
       expect(await screen.findByText("Claude is analysing: 1 of 3 ready…")).toBeTruthy();
       unmount();
       api.backlogStatus.mockResolvedValue(job({ done: 3, finished_at: "x" }));   // finished long ago
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       await screen.findByText("Analyse all new tickets (1)");
       expect(screen.queryByText(/Batch triage finished/)).toBeNull();
     });
@@ -180,7 +183,7 @@ describe("Tickets page", () => {
     it("refreshes the ticket list more often while a job runs", async () => {
       api.tickets.mockResolvedValue([T(1, "new")]);
       api.backlogStatus.mockResolvedValue(job({ running: true, total: 3 }));
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       await screen.findByText("Claude is analysing: 0 of 3 ready…");
       const before = api.tickets.mock.calls.length;
       await waitFor(() => expect(api.tickets.mock.calls.length).toBeGreaterThan(before), { timeout: 5000 });
@@ -191,7 +194,7 @@ describe("Tickets page", () => {
     // Used when Ask Docs sends you to the ticket you just added a draft to.
     const onOpened = vi.fn();
     api.ticket.mockResolvedValue(detail([PENDING]));
-    render(<Tickets reviewer="Sam" openId={1} onOpened={onOpened} />);
+    render(<Tickets user={LEAD} openId={1} onOpened={onOpened} />);
     expect(await screen.findByText("Replies")).toBeTruthy();
     expect(api.ticket).toHaveBeenCalledWith(1);
     expect(onOpened).toHaveBeenCalledTimes(1);
@@ -199,16 +202,16 @@ describe("Tickets page", () => {
 
   it("shows an empty state and server errors", async () => {
     api.tickets.mockResolvedValueOnce([]);
-    const { unmount } = render(<Tickets />);
+    const { unmount } = render(<Tickets user={LEAD} />);
     expect(await screen.findByText(/No tickets yet/)).toBeTruthy();
     unmount();
     api.tickets.mockRejectedValue(new Error("The database is unavailable."));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     expect(await screen.findByText("The database is unavailable.")).toBeTruthy();
   });
 
   it("loads the whole list once and filters in the page", async () => {
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await screen.findByText("Refund please");
     fireEvent.change(screen.getByPlaceholderText("Search tickets"), { target: { value: "login" } });
     expect(api.tickets).toHaveBeenCalledTimes(1);
@@ -216,7 +219,7 @@ describe("Tickets page", () => {
   });
 
   it("opens a ticket and shows the pending draft in an editable box", async () => {
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(api.ticket).toHaveBeenCalledWith(1);
     expect(screen.getByText("I want my money back")).toBeTruthy();
@@ -226,7 +229,7 @@ describe("Tickets page", () => {
 
   it("shows the triage result and the guardrails next to the ticket", async () => {
     api.ticket.mockResolvedValue({ ...detail([]), category: "billing", priority: "urgent", sentiment: "negative", status: "triaged" });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByText("AI analysis").parentElement.textContent).toMatch(/BillingUrgentNegativeAnalysed|Category.*Billing.*Priority.*Urgent/);
     expect(screen.getByText(/emails, phone numbers and card numbers are masked before text reaches Claude/)).toBeTruthy();
@@ -235,12 +238,12 @@ describe("Tickets page", () => {
 
   it("shows the AI summary under the triage result, and nothing when there is none", async () => {
     api.ticket.mockResolvedValue({ ...detail([]), category: "billing", priority: "high", sentiment: "negative", status: "triaged", summary: "Charged twice for INV-20931." });
-    const { unmount } = render(<Tickets />);
+    const { unmount } = render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByText("Charged twice for INV-20931.")).toBeTruthy();
     unmount();
     api.ticket.mockResolvedValue({ ...detail([]), category: "billing", priority: "high", sentiment: "negative", status: "triaged", summary: null });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(document.querySelector(".summary")).toBeNull();
   });
@@ -252,7 +255,7 @@ describe("Tickets page", () => {
       { id: 3, actor: "agent", action: "tool:draft_reply", detail: "{}", outcome: "Saved as pending, waiting for a human", created_at: "2026-01-01T00:00:09" },
       { id: 4, actor: "Sam", action: "reply_approved", detail: "reply=5", outcome: null, created_at: "2026-01-01T00:01:00" },
     ]);
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     const steps = [...document.querySelectorAll(".steps li")].map((li) => li.textContent);
     expect(steps).toHaveLength(4);
@@ -266,7 +269,7 @@ describe("Tickets page", () => {
   });
 
   it("explains an empty step list and copes with unknown actions and unreadable detail", async () => {
-    const { unmount } = render(<Tickets />);
+    const { unmount } = render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByText(/Nothing yet\. Analyse the ticket or draft/)).toBeTruthy();
     unmount();
@@ -274,7 +277,7 @@ describe("Tickets page", () => {
       { id: 9, actor: "agent", action: "tool:new_thing", detail: "not json{", outcome: null, created_at: "2026-01-01T00:00:00" },
       { id: 10, actor: "agent", action: "security_flag", detail: "x", outcome: "Text looks like instructions to the AI: bypass_review", created_at: "2026-01-01T00:00:01" },
     ]);
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     const steps = [...document.querySelectorAll(".steps li")].map((li) => li.textContent);
     expect(steps[0]).toContain("new_thing");
@@ -284,12 +287,12 @@ describe("Tickets page", () => {
   it("says triage is running for a brand-new untriaged ticket, and stops saying so once it has failed", async () => {
     const fresh = new Date(Date.now() - 20_000).toISOString().replace("Z", "");
     api.ticket.mockResolvedValue({ ...detail([]), created_at: fresh });
-    const { unmount } = render(<Tickets />);
+    const { unmount } = render(<Tickets user={LEAD} />);
     await open();
     expect(await screen.findByText("Analysis is running automatically…")).toBeTruthy();
     unmount();
     api.steps.mockResolvedValue([{ id: 1, actor: "agent", action: "auto_triage_failed", detail: "x", outcome: "Claude is not configured: set ANTHROPIC_API_KEY", created_at: fresh }]);
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     await waitFor(() => expect(screen.queryByText("Analysis is running automatically…")).toBeNull());
     expect(screen.getByText(/Automatic analysis failed/)).toBeTruthy();
@@ -301,14 +304,14 @@ describe("Tickets page", () => {
     const step = (id, action, outcome) => ({ id, actor: "agent", action, detail: "x", outcome, created_at: at });
     api.steps.mockResolvedValue([step(1, "ticket_assigned", "Anita Rao (claude): Billing is Anita's main area. · 4s after the ticket was created"),
       step(2, "needs_lead", "no specialist for shipping has free capacity")]);
-    const { unmount } = render(<Tickets />);
+    const { unmount } = render(<Tickets user={LEAD} />);
     await open();
     expect(await screen.findByText(/Anita Rao \(claude\): Billing is Anita's main area/)).toBeTruthy();
-    expect(screen.getByText("Needs a lead")).toBeTruthy();
+    expect(screen.getAllByText("Needs a lead")).toHaveLength(2);   // the step and the Assignment card
     expect(screen.getByText("no specialist for shipping has free capacity")).toBeTruthy();
     unmount();
     api.steps.mockResolvedValue([step(3, "needs_lead", "AI analysis not configured")]);
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(await screen.findByText("AI analysis is off (no API key).")).toBeTruthy();
     expect(screen.queryByText("Analysis is running automatically…")).toBeNull();
@@ -318,13 +321,13 @@ describe("Tickets page", () => {
     const fresh = new Date(Date.now() - 20_000).toISOString().replace("Z", "");
     api.health.mockResolvedValue({ auto_triage: false });
     api.ticket.mockResolvedValue({ ...detail([]), created_at: fresh });
-    const { unmount } = render(<Tickets />);
+    const { unmount } = render(<Tickets user={LEAD} />);
     await open();
     expect(await screen.findByText(/Automatic analysis is off/)).toBeTruthy();
     unmount();
     api.health.mockResolvedValue({ auto_triage: true });
     api.ticket.mockResolvedValue(detail([]));   // created in 2026-01: long ago
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(screen.queryByText("Analysis is running automatically…")).toBeNull();
     expect(screen.getByText("Not analysed yet. Press “Analyse ticket” to classify it.")).toBeTruthy();
@@ -332,7 +335,7 @@ describe("Tickets page", () => {
 
   it("refreshes the steps after triage", async () => {
     api.triage.mockResolvedValue({ category: "billing" });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     const before = api.steps.mock.calls.length;
     fireEvent.click(screen.getByText("Analyse ticket"));
@@ -340,7 +343,7 @@ describe("Tickets page", () => {
   });
 
   it("says so when a ticket has not been triaged and goes back to the list", async () => {
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByText(/Not analysed yet/)).toBeTruthy();
     fireEvent.click(screen.getByText("← All tickets"));
@@ -350,7 +353,7 @@ describe("Tickets page", () => {
 
   it("shows a load error on the detail page with a way back", async () => {
     api.ticket.mockRejectedValue(new Error("Ticket not found"));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     fireEvent.click(await screen.findByText("Refund please"));
     expect(await screen.findByText("Ticket not found")).toBeTruthy();
     expect(screen.getByText("← All tickets")).toBeTruthy();
@@ -358,7 +361,7 @@ describe("Tickets page", () => {
 
   it("warns the reviewer when a ticket looks like it is instructing the AI", async () => {
     api.ticket.mockResolvedValue({ ...detail([PENDING]), security_flags: ["tells the AI to ignore its instructions"] });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("may be trying to instruct the AI");
@@ -368,25 +371,25 @@ describe("Tickets page", () => {
 
   it("joins several warnings and shows none for an ordinary ticket", async () => {
     api.ticket.mockResolvedValue({ ...detail([PENDING]), security_flags: ["tells the AI to ignore its instructions", "asks the AI to reveal its prompt or instructions"] });
-    const { unmount } = render(<Tickets />);
+    const { unmount } = render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByRole("alert").textContent).toContain("ignore its instructions; it asks the AI to reveal");
     unmount();
     api.ticket.mockResolvedValue({ ...detail([PENDING]), security_flags: [] });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("still works against a backend that sends no security_flags field", async () => {
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByDisplayValue("Hello Ann")).toBeTruthy();
   });
 
   it("offers approve, reject and regenerate without asking for a name: the signed-in user is the actor", async () => {
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByText("Approve & send").disabled).toBe(false);
     expect(screen.getByText("Reject").disabled).toBe(false);
@@ -396,7 +399,7 @@ describe("Tickets page", () => {
 
   it("approves and sends the human's edit", async () => {
     api.approve.mockResolvedValue({ status: "sent" });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.change(screen.getByDisplayValue("Hello Ann"), { target: { value: "Hello Ann, refund approved" } });
     fireEvent.click(screen.getByText("Approve & send"));
@@ -405,7 +408,7 @@ describe("Tickets page", () => {
 
   it("sends null when the draft was not edited", async () => {
     api.approve.mockResolvedValue({ status: "sent" });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.click(screen.getByText("Approve & send"));
     await waitFor(() => expect(api.approve).toHaveBeenCalledWith(5, null));
@@ -413,7 +416,7 @@ describe("Tickets page", () => {
 
   it("rejects the draft", async () => {
     api.reject.mockResolvedValue({ status: "rejected" });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.click(screen.getByText("Reject"));
     await waitFor(() => expect(api.reject).toHaveBeenCalledWith(5));
@@ -421,7 +424,7 @@ describe("Tickets page", () => {
 
   it("regenerates and reloads the ticket", async () => {
     api.regenerate.mockResolvedValue({ reply_id: 6, rejected_reply_id: 5 });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     const loads = api.ticket.mock.calls.length;
     fireEvent.click(screen.getByText("Regenerate"));
@@ -432,7 +435,7 @@ describe("Tickets page", () => {
   it("shows Drafting… and disables the buttons while a new draft is written", async () => {
     let finish;
     api.regenerate.mockReturnValue(new Promise((res) => { finish = res; }));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.click(screen.getByText("Regenerate"));
     const busy = await screen.findByText("Drafting…");
@@ -445,7 +448,7 @@ describe("Tickets page", () => {
 
   it("asks before discarding the reviewer's own edits, and does nothing if declined", async () => {
     const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.change(screen.getByDisplayValue("Hello Ann"), { target: { value: "My own wording" } });
     fireEvent.click(screen.getByText("Regenerate"));
@@ -459,7 +462,7 @@ describe("Tickets page", () => {
   it("does not ask when the draft was not edited", async () => {
     const ask = vi.spyOn(window, "confirm");
     api.regenerate.mockResolvedValue({ reply_id: 6 });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.click(screen.getByText("Regenerate"));
     await waitFor(() => expect(api.regenerate).toHaveBeenCalled());
@@ -468,7 +471,7 @@ describe("Tickets page", () => {
 
   it("shows the server's reason when regenerating fails and keeps the draft", async () => {
     api.regenerate.mockRejectedValue(new Error("Claude's answer was cut off before it finished. Try again."));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.click(screen.getByText("Regenerate"));
     expect(await screen.findByText(/cut off before it finished/)).toBeTruthy();
@@ -478,7 +481,7 @@ describe("Tickets page", () => {
   describe("editing a ticket", () => {
     const startEdit = async (replies = []) => {
       api.ticket.mockResolvedValue(detail(replies));
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       await open();
       fireEvent.click(screen.getByText("Edit ticket"));
       await screen.findByText("Save changes");
@@ -510,7 +513,7 @@ describe("Tickets page", () => {
     it("overrides the category from the list", async () => {
       api.ticket.mockResolvedValue({ ...detail([]), category: "billing", priority: "low", status: "triaged" });
       api.updateTicket.mockResolvedValue({});
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       await open();
       fireEvent.click(screen.getByText("Edit ticket"));
       fireEvent.change(await screen.findByLabelText("Category"), { target: { value: "technical" } });
@@ -543,7 +546,7 @@ describe("Tickets page", () => {
 
     it("never offers Draft ready as a choice to set by hand", async () => {
       api.ticket.mockResolvedValue({ ...detail([]), status: "drafted" });
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       await open();
       fireEvent.click(screen.getByText("Edit ticket"));
       const options = [...(await screen.findByLabelText("Status")).querySelectorAll("option")];
@@ -567,7 +570,7 @@ describe("Tickets page", () => {
         { id: 1, actor: "agent", action: "triage_retry", detail: "ticket=1", outcome: "The first answer was not a valid classification, so Claude was asked again.", created_at: "2026-01-01T00:00:00" },
       ]);
       api.ticket.mockResolvedValue(detail([]));
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       await open();
       expect(await screen.findByText("Analysis retried")).toBeTruthy();
       expect(screen.getByText(/so Claude was asked again/)).toBeTruthy();
@@ -581,7 +584,7 @@ describe("Tickets page", () => {
         step(2, "tool:get_ticket", '{"ticket_id": 4}', "Read earlier ticket #4"),
       ]);
       api.ticket.mockResolvedValue(detail([]));
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       await open();
       expect(await screen.findByText("get_customer_history")).toBeTruthy();
       expect(screen.getByText("2 earlier ticket(s) found")).toBeTruthy();
@@ -592,7 +595,7 @@ describe("Tickets page", () => {
     it("shows a draft added from Ask Docs in the agent steps", async () => {
       api.steps.mockResolvedValue([{ id: 1, actor: "Sam", action: "reply_from_docs", detail: "ticket=1 reply=5 docs=7", outcome: "Draft added from an Ask Docs answer; it still needs approval.", created_at: "2026-01-01T00:00:00" }]);
       api.ticket.mockResolvedValue(detail([]));
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       await open();
       expect(await screen.findByText("Draft added from Ask Docs")).toBeTruthy();
     });
@@ -600,7 +603,7 @@ describe("Tickets page", () => {
     it("shows the edit in the agent steps", async () => {
       api.steps.mockResolvedValue([{ id: 1, actor: "Sam", action: "ticket_edited", detail: "ticket=1 fields=priority", outcome: "priority: low → high", created_at: "2026-01-01T00:00:00" }]);
       api.ticket.mockResolvedValue(detail([]));
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       await open();
       expect(await screen.findByText(/by Sam: priority: low → high/)).toBeTruthy();
     });
@@ -608,7 +611,7 @@ describe("Tickets page", () => {
 
   it("shows an API failure from approve without losing the draft", async () => {
     api.approve.mockRejectedValue(new Error("delivery failed: smtp down"));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.click(screen.getByText("Approve & send"));
     expect(await screen.findByText("delivery failed: smtp down")).toBeTruthy();
@@ -617,7 +620,7 @@ describe("Tickets page", () => {
 
   it("shows decided replies read-only with the reviewer", async () => {
     api.ticket.mockResolvedValue(detail([{ id: 6, status: "sent", draft: "Sent text", reviewer: "Pat" }]));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByText("Sent text")).toBeTruthy();
     expect(screen.getByText(/by Pat/)).toBeTruthy();
@@ -628,7 +631,7 @@ describe("Tickets page", () => {
     let finish;
     api.triage.mockReturnValue(new Promise((r) => { finish = r; }));
     api.draft.mockResolvedValue({ reply_id: 9 });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.click(screen.getByText("Analyse ticket"));
     expect((await screen.findByText("Analysing…")).disabled).toBe(true);
@@ -641,7 +644,7 @@ describe("Tickets page", () => {
 
   it("shows Claude errors from triage", async () => {
     api.triage.mockRejectedValue(new Error("Claude is not configured: set ANTHROPIC_API_KEY"));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     await open();
     fireEvent.click(screen.getByText("Analyse ticket"));
     expect(await screen.findByText(/Claude is not configured/)).toBeTruthy();
@@ -649,7 +652,7 @@ describe("Tickets page", () => {
 
   it("creates a ticket from the form and opens it", async () => {
     api.createTicket.mockResolvedValue({ id: 1 });
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     fireEvent.click(await screen.findByText("+ New ticket"));
     fireEvent.change(screen.getByPlaceholderText("Customer email"), { target: { value: "new@x.com" } });
     fireEvent.change(screen.getByPlaceholderText("Subject"), { target: { value: "Help" } });
@@ -667,7 +670,7 @@ describe("Tickets page", () => {
     it("offers the accounts, hides the email box for one, shows who will see the ticket and sends the account id", async () => {
       api.customers.mockResolvedValue([BEA]);
       api.createTicket.mockResolvedValue({ id: 1 });
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("+ New ticket"));
       expect(screen.queryByText(NOTE)).toBeNull();
       fireEvent.change(await screen.findByLabelText("Customer account"), { target: { value: "7" } });
@@ -681,7 +684,7 @@ describe("Tickets page", () => {
 
     it("shows the same note when the typed email matches an account (any case), and not for another address", async () => {
       api.customers.mockResolvedValue([BEA]);
-      render(<Tickets />);
+      render(<Tickets user={LEAD} />);
       fireEvent.click(await screen.findByText("+ New ticket"));
       await screen.findByLabelText("Customer account");
       fireEvent.change(screen.getByPlaceholderText("Customer email"), { target: { value: "BEA@x.com" } });
@@ -693,7 +696,7 @@ describe("Tickets page", () => {
 
   it("keeps the form open and shows the message when creation fails", async () => {
     api.createTicket.mockRejectedValue(new Error("customer_email: String should match pattern"));
-    render(<Tickets />);
+    render(<Tickets user={LEAD} />);
     fireEvent.click(await screen.findByText("+ New ticket"));
     fireEvent.change(screen.getByPlaceholderText("Customer email"), { target: { value: "bad@x.co" } });
     fireEvent.change(screen.getByPlaceholderText("Subject"), { target: { value: "s" } });

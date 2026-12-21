@@ -33,6 +33,7 @@ class Person:
     max_open: int
     open_count: int
     active: bool = True
+    display_name: str = ""
 
     @property
     def free(self) -> int:
@@ -71,9 +72,10 @@ class Decision:
 
 @dataclass
 class Result:
-    """The outcome of an assign call: ok, plus the reason when it was refused."""
+    """The outcome of an assign call: ok, plus the reason and a short machine code (capacity, expertise, ...) when refused."""
     ok: bool
     reason: str = ""
+    code: str = ""
 
 
 def covers(person: Person, category: str) -> bool:
@@ -168,14 +170,14 @@ def roster_text(people: list) -> str:
 def load_roster() -> list:
     """Reads every ops user with their expertise, capacity and open-ticket count (status not resolved, drafts included)."""
     rows = db.query(
-        "SELECT u.id, u.username, u.role, p.max_open, CAST(u.is_active & p.active AS BIT) AS active, "
+        "SELECT u.id, u.username, u.display_name, u.role, p.max_open, CAST(u.is_active & p.active AS BIT) AS active, "
         "(SELECT COUNT(*) FROM tickets t WHERE t.assigned_to = u.id AND t.status <> 'resolved') AS open_count "
         "FROM users u JOIN ops_profiles p ON p.user_id = u.id WHERE u.role IN ('ops_specialist', 'ops_lead') ORDER BY u.id")
     levels: dict = {}
     for r in db.query("SELECT user_id, category, level FROM ops_expertise"):
         levels.setdefault(r["user_id"], {"main": set(), "also": set()})[r["level"]].add(r["category"])
     return [Person(r["id"], r["username"], r["role"], frozenset(levels.get(r["id"], {}).get("main", ())),
-                   frozenset(levels.get(r["id"], {}).get("also", ())), r["max_open"], r["open_count"], bool(r["active"]))
+                   frozenset(levels.get(r["id"], {}).get("also", ())), r["max_open"], r["open_count"], bool(r["active"]), r["display_name"])
             for r in rows]
 
 
@@ -201,24 +203,24 @@ def assign(ticket_id: int, user_id: int, source: str, reason: str, actor: str, s
         prof = cur.execute("SELECT p.max_open, p.active, u.is_active, u.role, u.username, u.display_name FROM dbo.ops_profiles p WITH (UPDLOCK, HOLDLOCK) "
                            "JOIN dbo.users u ON u.id = p.user_id WHERE p.user_id = ?", (user_id,)).fetchone()
         if prof is None or prof.role not in OPS_ROLES:
-            return _refuse(c, "not an ops user")
+            return _refuse(c, "not an ops user", "target")
         if not (prof.active and prof.is_active):
-            return _refuse(c, f"{prof.username} is not active")
+            return _refuse(c, f"{prof.username} is not active", "inactive")
         t = cur.execute("SELECT category, status, assigned_to, DATEDIFF(SECOND, created_at, SYSUTCDATETIME()) AS age FROM dbo.tickets "
                         "WITH (UPDLOCK) WHERE id = ?", (ticket_id,)).fetchone()
         if t is None:
-            return _refuse(c, "ticket not found")
+            return _refuse(c, "ticket not found", "ticket")
         if t.status == "resolved":
-            return _refuse(c, "a resolved ticket is not assigned")
+            return _refuse(c, "a resolved ticket is not assigned", "resolved")
         if not t.category:
-            return _refuse(c, "the ticket has no category yet")
+            return _refuse(c, "the ticket has no category yet", "category")
         if not cur.execute("SELECT 1 FROM dbo.ops_expertise WHERE user_id = ? AND category = ?", (user_id, t.category)).fetchone():
-            return _refuse(c, f"{prof.username} does not cover {t.category}")
+            return _refuse(c, f"{prof.username} does not cover {t.category}", "expertise")
         opened = cur.execute("SELECT COUNT(*) FROM dbo.tickets WHERE assigned_to = ? AND status <> 'resolved' AND id <> ?",
                              (user_id, ticket_id)).fetchone()[0]
         over = opened >= prof.max_open
         if over and not (allow_over_capacity and source == "manual"):
-            return _refuse(c, f"{prof.username} is at capacity ({opened}/{prof.max_open})")
+            return _refuse(c, f"{prof.username} is at capacity ({opened}/{prof.max_open})", "capacity")
         cur.execute("UPDATE dbo.tickets SET assigned_to = ?, assignment_reason = ?, assignment_source = ?, similar_ticket_id = ?, "
                     "assigned_at = SYSUTCDATETIME() WHERE id = ?", (user_id, reason[:500], source, similar_ticket_id, ticket_id))
         detail = f"ticket={ticket_id} assignee={prof.username} source={source} previous={t.assigned_to or 'none'} reason={reason}"
@@ -239,10 +241,10 @@ def assign(ticket_id: int, user_id: int, source: str, reason: str, actor: str, s
         c.close()
 
 
-def _refuse(c, reason: str) -> Result:
-    """Rolls back the open transaction (releasing its locks) and returns the refusal."""
+def _refuse(c, reason: str, code: str = "") -> Result:
+    """Rolls back the open transaction (releasing its locks) and returns the refusal with its code."""
     c.rollback()
-    return Result(False, reason)
+    return Result(False, reason, code)
 
 
 def mark_needs_lead(ticket_id: int, reason: str, actor: str) -> bool:

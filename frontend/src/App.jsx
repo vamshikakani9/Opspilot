@@ -63,7 +63,7 @@ function Shell({ user, onSignOut }) {
   const allowed = new Set(nav.flatMap(([, items]) => items.map(([k]) => k)));
   const current = allowed.has(tab) ? tab : "tickets";
   const page = {
-    tickets: <Tickets openId={openTicket} onOpened={() => setOpenTicket(null)} />, documents: <Documents canEdit={isLead} />,
+    tickets: <Tickets user={user} openId={openTicket} onOpened={() => setOpenTicket(null)} />, documents: <Documents canEdit={isLead} />,
     askdocs: <AskDocs go={setTab} canUpload={isLead} onOpenTicket={(id) => { setOpenTicket(id); setTab("tickets"); }} />, outbox: <Outbox />,
     audit: <Audit />, analytics: <Analytics />, usage: <Usage />,
   }[current];

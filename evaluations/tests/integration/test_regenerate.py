@@ -2,7 +2,7 @@
 import pytest
 
 from app import db
-from helpers import FakeClient, message, tool_use
+from helpers import FakeClient, message, own, tool_use
 from llm import client as llm_client
 
 REVIEWER = "zz_test_specialist"  # the signed-in user of the `api` fixture
@@ -13,6 +13,7 @@ def _draft_script(text="A better reply."):
 
 
 def _pending_reply(tid, draft="First draft"):
+    own(tid)   # the signed-in specialist is the assignee, so they may decide the draft
     rid = db.execute("INSERT replies (ticket_id, draft) VALUES (?,?)", (tid, draft))
     db.execute("UPDATE tickets SET status='drafted' WHERE id=?", (tid,))
     return rid

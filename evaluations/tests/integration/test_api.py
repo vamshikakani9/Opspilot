@@ -2,12 +2,14 @@
 import pytest
 
 from app import db, outbox
+from helpers import own
 
 SPECIALIST = "zz_test_specialist"  # the signed-in user of the `api` fixture, recorded as the actor
 LEAD = "zz_test_lead"
 
 
 def _reply(tid, draft="Draft reply"):
+    own(tid)   # the signed-in specialist is the assignee, so they may decide the draft
     return db.execute("INSERT replies (ticket_id, draft) VALUES (?,?)", (tid, draft))
 
 

@@ -13,6 +13,28 @@ const FILTERS = [
   ["resolved", "Resolved", (t) => t.status === "resolved"],
 ];
 
+const isOpen = (t) => t.status !== "resolved";
+const CATEGORY_LIST = ["billing", "account", "shipping", "technical", "other"];
+const SOURCE_WORDS = { claude: "Assigned by Claude", fallback: "Assigned by the scoring rules (Claude's pick was not valid)", manual: "Assigned by a person" };
+
+/** Says in words why an open ticket has no assignee: tickets from before auto-assignment have no source at all. */
+export function unassignedReason(t) {
+  if (!t.assignment_source) return "Created before auto-assignment";
+  return t.assignment_reason || "Needs a lead";
+}
+
+/** Gives the two-letter initials shown in an avatar. */
+function initials(name) {
+  return (name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+}
+
+/** Tells whether a ticket belongs in a tab: my open tickets, everything, or every open ticket nobody owns. */
+const TABS = {
+  mine: (t, me) => isOpen(t) && t.assigned_to === me.id,
+  all: () => true,
+  needs: (t) => isOpen(t) && t.assigned_to == null,
+};
+
 const AI_WARNING = "Images are sent to Claude as they are, so personal data in a screenshot is not masked. "
   + "PDFs are read as text, with emails, phone numbers and card numbers masked.";
 const FILE_TYPES = "image/png,image/jpeg,image/gif,image/webp,application/pdf";
@@ -141,7 +163,12 @@ function Stat({ label, value, tone = "" }) {
   return <div className="stat"><div className="meta">{label}</div><strong className={tone}>{value}</strong></div>;
 }
 
-function Inbox({ onOpen }) {
+function Inbox({ onOpen, user }) {
+  const isLead = user.role === "ops_lead";
+  const [tab, setTab] = useState(isLead ? "all" : "mine");
+  const [assignee, setAssignee] = useState("anyone");   // anyone, me, none, or a user id
+  const [category, setCategory] = useState("");
+  const { data: team } = useLoad(() => api.team(), [], 30000);
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
@@ -150,12 +177,19 @@ function Inbox({ onOpen }) {
   const all = data || [];
   const needle = q.trim().toLowerCase();
   const test = FILTERS.find((f) => f[0] === filter)[2];
-  const shown = all.filter((t) => test(t) && (!needle
+  const keyOf = (p) => (p.id === user.id ? "me" : String(p.id));   // the same value for a person's chip and their dropdown option
+  const byAssignee = (t) => assignee === "anyone" || (assignee === "me" ? t.assigned_to === user.id
+    : assignee === "none" ? t.assigned_to == null : String(t.assigned_to) === assignee);
+  const counts = { mine: all.filter((t) => TABS.mine(t, user)).length, needs: all.filter((t) => TABS.needs(t)).length };
+  const shown = all.filter((t) => TABS[tab](t, user) && test(t) && byAssignee(t) && (!category || t.category === category) && (!needle
     || `${t.subject} ${t.customer_email} ${t.body || ""}`.toLowerCase().includes(needle)));
+  const narrowed = filter !== "all" || assignee !== "anyone" || category !== "" || needle !== "";   // a filter is hiding tickets, so say so
+  const tabs = [["mine", "My queue", counts.mine], ["all", "All tickets", null], ...(isLead ? [["needs", "Needs a lead", counts.needs]] : [])];
+  const emptyText = { mine: "Your queue is empty.", needs: "Nothing needs a lead.", all: "No tickets match." }[tab];
   return (
     <main>
       <PageHeader title="Tickets" subtitle="Analyse with Claude, review the drafted reply, approve to send.">
-        <BacklogTriage pending={all.filter((t) => t.status === "new").length} onActive={setBatchActive} />
+        {isLead && <BacklogTriage pending={all.filter((t) => t.status === "new").length} onActive={setBatchActive} />}
         <button className="ok" onClick={() => setCreating(!creating)}>{creating ? "Close form" : "+ New ticket"}</button>
       </PageHeader>
       {creating && <NewTicket onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); onOpen(id); }} />}
@@ -165,6 +199,24 @@ function Inbox({ onOpen }) {
         <Stat label="Needs analysis" value={all.filter(FILTERS[2][2]).length} />
         <Stat label="Drafts awaiting approval" value={all.filter(FILTERS[3][2]).length} tone="accent" />
       </div>
+      <div className="tk-tabs" role="tablist" aria-label="Ticket queues">
+        {tabs.map(([key, label, n]) => (
+          <button key={key} role="tab" aria-selected={tab === key} className={`tk-tab${tab === key ? " on" : ""}`} onClick={() => setTab(key)}>
+            {label}{n !== null && <span className="tk-count">{n}</span>}
+          </button>
+        ))}
+      </div>
+      {team && team.length > 0 && (
+        <div className="tk-load" role="group" aria-label="Team load">
+          <span className="meta">Team load</span>
+          {team.map((p) => (
+            <button key={p.id} className="tk-load-chip" aria-pressed={assignee === keyOf(p)}
+              onClick={() => setAssignee(assignee === keyOf(p) ? "anyone" : keyOf(p))}>
+              {p.display_name} <strong>{p.open_count}/{p.max_open}</strong>{p.free === 0 && <span className="tk-full"> full</span>}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="toolbar">
         <input className="search" placeholder="Search tickets" aria-label="Search tickets" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="chips" role="group" aria-label="Filter tickets">
@@ -173,15 +225,31 @@ function Inbox({ onOpen }) {
               onClick={() => setFilter(key)}>{label}</button>
           ))}
         </div>
+        <div className="tk-selects">
+          <select className="tk-select" aria-label="Assignee" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+            <option value="anyone">Anyone</option><option value="me">Me</option><option value="none">Unassigned</option>
+            {(team || []).filter((p) => p.id !== user.id).map((p) => <option key={p.id} value={keyOf(p)}>{p.display_name}</option>)}
+          </select>
+          <select className="tk-select" aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">All categories</option>
+            {CATEGORY_LIST.map((c) => <option key={c} value={c}>{cap(c)}</option>)}
+          </select>
+        </div>
       </div>
+      {narrowed && (
+        <p className="meta" role="status">
+          Showing {shown.length} of {all.length} tickets.{" "}
+          <button className="link" onClick={() => { setFilter("all"); setAssignee("anyone"); setCategory(""); setQ(""); }}>Clear filters</button>
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
       {loading && !data && <p className="meta">Loading…</p>}
       {data && all.length === 0 && <p className="empty">No tickets yet. Create the first one with “+ New ticket”.</p>}
-      {data && all.length > 0 && shown.length === 0 && <p className="empty">No tickets match.</p>}
+      {data && all.length > 0 && shown.length === 0 && <p className="empty">{emptyText}</p>}
       {shown.length > 0 && (
         <div className="table-wrap">
           <table className="tickets">
-            <thead><tr><th>ID</th><th>Subject</th><th>Category</th><th>Priority</th><th>Sentiment</th><th>Status</th><th>Created</th></tr></thead>
+            <thead><tr><th>ID</th><th>Subject</th><th>Category</th><th>Assigned to</th><th>Priority</th><th>Sentiment</th><th>Status</th><th>Created</th></tr></thead>
             <tbody>
               {shown.map((t) => (
                 <tr key={t.id} onClick={() => onOpen(t.id)}>
@@ -189,6 +257,9 @@ function Inbox({ onOpen }) {
                   <td><button className="link" onClick={() => onOpen(t.id)}>{t.subject}</button>
                     <div className="meta">{t.customer_email}</div></td>
                   <td>{cap(t.category) || "—"}</td>
+                  <td>{t.assigned_to != null
+                    ? <span className="tk-owner"><span className="tk-av" aria-hidden="true">{initials(t.assignee_name)}</span>{t.assignee_name}</span>
+                    : isOpen(t) ? <span className="tk-needs" title={unassignedReason(t)}>Needs a lead</span> : "—"}</td>
                   <td>{t.priority ? <Badge kind={`p-${t.priority}`}>{cap(t.priority)}</Badge> : "—"}</td>
                   <td className={t.sentiment ? `s-${t.sentiment}` : ""}>{cap(t.sentiment) || "—"}</td>
                   <td className={`st-${t.status}`}>{LABELS[t.status] || t.status}</td>
@@ -364,7 +435,80 @@ function Attachments({ t, onChanged }) {
   );
 }
 
-function TicketDetail({ id, onBack }) {
+/** Shows who owns the ticket, how and why; for the lead or the current assignee it also moves the ticket to someone else with a
+ *  required reason. Only the lead can confirm going over someone's capacity, after a warning. */
+function AssignmentCard({ t, isLead, onChanged }) {
+  const { data: team } = useLoad(() => (t.can_reassign ? api.team() : Promise.resolve([])), [t.id, t.can_reassign]);
+  const [to, setTo] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [over, setOver] = useState(null);   // the full person the lead is being asked to confirm
+  const owned = t.assigned_to != null;
+  const open = isOpen(t);
+  // The lead sees full people too (to override); a specialist only sees people with a free slot.
+  const people = (team || []).filter((p) => p.id !== t.assigned_to && [...p.main, ...p.also].includes(t.category)
+    && (p.free > 0 || isLead));
+  const send = async (allow) => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.reassign(t.id, { assignee_id: Number(to), reason: reason.trim(), allow_over_capacity: allow });
+      setTo(""); setReason(""); setOver(null);
+      await onChanged();
+    } catch (e) {
+      const person = (team || []).find((p) => String(p.id) === to);
+      if (e.code === "capacity" && isLead && person) setOver(person);
+      else setError(e.message);
+    }
+    setBusy(false);
+  };
+  const submit = (e) => {
+    e.preventDefault();
+    if (!to) return setError("Choose who should get this ticket.");
+    if (reason.trim().length < 3) return setError("Give a short reason (3 to 300 characters).");
+    setOver(null);
+    return send(false);
+  };
+  return (
+    <div className="card tk-assign">
+      <strong>Assignment</strong>
+      <p className="tk-owner-line">
+        {owned ? <><span className="tk-av" aria-hidden="true">{initials(t.assignee_name)}</span>{t.assignee_name}</>
+          : open ? <span className="tk-needs">Needs a lead</span> : "Nobody was assigned"}
+      </p>
+      <p className="meta">{owned ? `${SOURCE_WORDS[t.assignment_source] || "Assigned"}${t.assigned_at ? ` · ${ago(t.assigned_at)}` : ""}` : (open ? unassignedReason(t) : "")}</p>
+      {owned && t.assignment_reason && <p className="summary">{t.assignment_reason}</p>}
+      {t.can_reassign && open && (
+        !t.category ? <p className="meta">Analyse the ticket or set its category first; then it can be assigned.</p> : (
+          <form className="tk-reassign" onSubmit={submit}>
+            <label htmlFor="tk-to">{owned ? "Reassign to" : "Assign to"}</label>
+            <select id="tk-to" value={to} onChange={(e) => { setTo(e.target.value); setOver(null); }}>
+              <option value="">Choose a person</option>
+              {people.map((p) => <option key={p.id} value={p.id}>{p.display_name} · {p.open_count}/{p.max_open}{p.free === 0 ? " · full" : ""}</option>)}
+            </select>
+            <label htmlFor="tk-reason">Reason</label>
+            <input id="tk-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why is this person a better fit?" />
+            {t.replies.some((r) => r.status === "pending") && <p className="meta">The pending draft stays; the new assignee decides it.</p>}
+            {error && <p className="error" role="alert">{error}</p>}
+            {over && (
+              <p className="warning" role="alert">
+                {over.display_name} is at capacity ({over.open_count}/{over.max_open}). Assigning anyway puts them over their limit.
+              </p>
+            )}
+            <div className="actions">
+              {over
+                ? <button type="button" className="danger" disabled={busy} onClick={() => send(true)}>Assign anyway</button>
+                : <button className="ok" disabled={busy}>{owned ? "Reassign" : "Assign"}</button>}
+            </div>
+          </form>
+        )
+      )}
+    </div>
+  );
+}
+
+function TicketDetail({ id, onBack, isLead }) {
   // A brand-new ticket is analysed in the background within seconds, so check often until that has happened.
   const [pollMs, setPollMs] = useState(3000);
   const { data: t, error: loadError, reload: reloadTicket } = useLoad(() => api.ticket(id), [id], pollMs);
@@ -394,6 +538,7 @@ function TicketDetail({ id, onBack }) {
     run("regenerate", () => api.regenerate(r.id));
   };
   const back = <button className="link back" onClick={onBack}>← All tickets</button>;
+  const canDecide = t?.can_decide !== false;   // the server decides; a response without the flag (older backend) leaves the buttons on
   if (loadError) return <main>{back}<p className="error">{loadError}</p></main>;
   if (!t) return <main>{back}<p className="meta">Loading…</p></main>;
   return (
@@ -447,20 +592,26 @@ function TicketDetail({ id, onBack }) {
                   <textarea rows={9} aria-label="Draft reply" value={edit[r.id] ?? r.draft}
                     onChange={(e) => setEdit({ ...edit, [r.id]: e.target.value })} />
                   <div className="actions">
-                    <button className="ok" disabled={!!busy}
+                    <button className="ok" disabled={!!busy || !canDecide}
                       onClick={() => run("approve", () => api.approve(r.id, edit[r.id] ?? null))}>
                       Approve &amp; send</button>
-                    <button className="danger" disabled={!!busy}
+                    <button className="danger" disabled={!!busy || !canDecide}
                       onClick={() => run("reject", () => api.reject(r.id))}>Reject</button>
-                    <button disabled={!!busy} title="Reject this draft and have Claude write a new one"
+                    <button disabled={!!busy || !canDecide} title="Reject this draft and have Claude write a new one"
                       onClick={() => regenerate(r)}>{busy === "regenerate" ? "Drafting…" : "Regenerate"}</button>
                   </div>
+                  {!canDecide && (
+                    <p className="meta" role="status">
+                      {t.assigned_to != null ? `Only ${t.assignee_name} or the ops lead can approve this draft.` : "Only the ops lead can approve this draft until someone is assigned."}
+                    </p>
+                  )}
                 </>
               ) : <pre>{r.draft}</pre>}
             </div>
           ))}
         </div>
         <aside>
+          <AssignmentCard t={t} isLead={isLead} onChanged={reload} />
           <div className="card">
             <strong>AI analysis</strong>
             {t.category || t.priority || t.sentiment ? (
@@ -484,10 +635,10 @@ function TicketDetail({ id, onBack }) {
   );
 }
 
-export default function Tickets({ openId = null, onOpened }) {
+export default function Tickets({ user, openId = null, onOpened }) {
   const [sel, setSel] = useState(openId);   // another page can open a specific ticket (for example Ask Docs after adding a draft)
   useEffect(() => { if (openId) onOpened?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return sel
-    ? <TicketDetail key={sel} id={sel} onBack={() => setSel(null)} />
-    : <Inbox onOpen={setSel} />;
+    ? <TicketDetail key={sel} id={sel} onBack={() => setSel(null)} isLead={user.role === "ops_lead"} />
+    : <Inbox onOpen={setSel} user={user} />;
 }

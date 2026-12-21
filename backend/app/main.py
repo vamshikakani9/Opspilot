@@ -19,7 +19,21 @@ from llm.errors import AIError, translate
 from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
-from . import agent, analytics, ask_docs, assignment, attachments, auth, batch, cost_cap, db, extract, outbox, portal
+from . import (
+    agent,
+    analytics,
+    ask_docs,
+    assignment,
+    attachments,
+    auth,
+    batch,
+    cost_cap,
+    db,
+    extract,
+    outbox,
+    portal,
+    team,
+)
 from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
 
 log = logging.getLogger("opspilot")
@@ -77,6 +91,7 @@ def health():
 app.include_router(auth.router)
 app.include_router(portal.router)      # the customer portal: customers only, its own response shapes
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
+app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(usage_router, dependencies=[Depends(auth.require_lead)])  # usage and cost: ops lead only
 app.middleware("http")(auth.origin_guard)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
@@ -133,14 +148,15 @@ class DocQuestion(BaseModel):
 def list_tickets(status: str | None = None, q: str | None = None):
     if status and status not in STATUSES:
         raise HTTPException(422, f"status must be one of {sorted(STATUSES)}")
-    sql, params = "SELECT * FROM tickets WHERE 1=1", []
+    sql, params = ("SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username FROM tickets t "
+                   "LEFT JOIN users u ON u.id = t.assigned_to WHERE 1=1"), []
     if status:
-        sql += " AND status=?"
+        sql += " AND t.status=?"
         params.append(status)
     if q and q.strip():
-        sql += " AND (subject LIKE ? OR body LIKE ? OR customer_email LIKE ?)"
+        sql += " AND (t.subject LIKE ? OR t.body LIKE ? OR t.customer_email LIKE ?)"
         params += [f"%{q.strip()}%"] * 3
-    return db.query(sql + " ORDER BY created_at DESC, id DESC", tuple(params))
+    return db.query(sql + " ORDER BY t.created_at DESC, t.id DESC", tuple(params))
 
 
 def _auto_triage(tid: int) -> None:
@@ -222,12 +238,14 @@ def delete_attachment(aid: int, user: dict = OPS_USER):
     return {"deleted": aid}
 
 
-@app.get("/api/tickets/{tid}", dependencies=OPS)
-def get_ticket(tid: int):
-    rows = db.query("SELECT * FROM tickets WHERE id=?", (tid,))
+@app.get("/api/tickets/{tid}")
+def get_ticket(tid: int, user: dict = OPS_USER):
+    """Returns one ticket with its replies and files, its assignee's name, and whether this user may decide a draft or reassign it."""
+    rows = db.query("SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username FROM tickets t "
+                    "LEFT JOIN users u ON u.id = t.assigned_to WHERE t.id=?", (tid,))
     if not rows:
         raise HTTPException(404, "ticket not found")
-    return {**rows[0], "replies": db.query("SELECT * FROM replies WHERE ticket_id=? ORDER BY id DESC", (tid,)),
+    return {**rows[0], "can_decide": team.may_decide(user, rows[0]), "can_reassign": team.may_reassign(user, rows[0]), "replies": db.query("SELECT * FROM replies WHERE ticket_id=? ORDER BY id DESC", (tid,)),
             "attachments": attachments.for_ticket(tid),
             # hints for the reviewer only: phrasing that looks like an attempt to instruct the AI
             "security_flags": untrusted.warnings(f"{rows[0]['subject']}\n{rows[0]['body']}")}
@@ -265,7 +283,7 @@ def update_ticket(tid: int, u: TicketUpdate, user: dict = OPS_USER):
         # The text itself stays out of the audit log; it records which fields changed and the old and new short values.
         notes = [f"{k} changed" if k in ("subject", "body") else f"{k}: {ticket[k] or 'none'} → {v}" for k, v in changes.items()]
         db.audit(reviewer, "ticket_edited", f"ticket={tid} fields={','.join(changes)}", ticket_id=tid, outcome="; ".join(notes))
-    return get_ticket(tid)
+    return get_ticket(tid, user)
 
 
 def _require_ticket(tid: int):
@@ -288,7 +306,7 @@ def backlog_status():
     return batch.status()
 
 
-@app.post("/api/triage/backlog", status_code=202, dependencies=OPS)
+@app.post("/api/triage/backlog", status_code=202, dependencies=LEAD)
 def start_backlog(background: BackgroundTasks):
     """Submits every ticket still new (up to the per-run cap) as one Message Batches job and waits for it in the background.
     Billed at half price; results usually arrive within an hour. Only one job at a time."""
@@ -338,13 +356,15 @@ def draft(tid: int):
 
 
 # ---------------------------------------------------------------- replies
-def _decide(rid: int, status: str, d: Decision, reviewer: str, note: str = ""):
-    """Approves or rejects a pending reply as the signed-in ops user; only approval delivers it.
-    `note` is appended to the audit detail (used when a rejection is part of a regeneration)."""
+def _decide(rid: int, status: str, d: Decision, user: dict, note: str = ""):
+    """Approves or rejects a pending reply as the signed-in ops user, who must be the ticket's assignee or the ops lead;
+    only approval delivers it. `note` is appended to the audit detail (used when a rejection is part of a regeneration)."""
+    reviewer = user["username"]
     rows = db.query("SELECT * FROM replies WHERE id=?", (rid,))
     if not rows:
         raise HTTPException(404, "reply not found")
     reply = rows[0]
+    team.require_decide(user, reply["ticket_id"], "approve" if status == "approved" else "reject")
     if reply["status"] != "pending":
         raise HTTPException(409, f"reply already {reply['status']}")
 
@@ -371,12 +391,12 @@ def _decide(rid: int, status: str, d: Decision, reviewer: str, note: str = ""):
 
 @app.post("/api/replies/{rid}/approve")
 def approve(rid: int, d: Decision, user: dict = OPS_USER):
-    return _decide(rid, "approved", d, user["username"])
+    return _decide(rid, "approved", d, user)
 
 
 @app.post("/api/replies/{rid}/reject")
 def reject(rid: int, d: Decision, user: dict = OPS_USER):
-    return _decide(rid, "rejected", d, user["username"])
+    return _decide(rid, "rejected", d, user)
 
 
 @app.post("/api/replies/{rid}/regenerate")
@@ -386,10 +406,11 @@ def regenerate(rid: int, d: Decision, user: dict = OPS_USER):
     rows = db.query("SELECT ticket_id, status FROM replies WHERE id=?", (rid,))
     if not rows:
         raise HTTPException(404, "reply not found")
+    team.require_decide(user, rows[0]["ticket_id"], "regenerate")   # before the paid call, not after it
     if rows[0]["status"] != "pending":
         raise HTTPException(409, f"reply already {rows[0]['status']}")
     new_id = agent.draft(rows[0]["ticket_id"])
-    _decide(rid, "rejected", d, user["username"], note=f" regenerated as reply={new_id}")
+    _decide(rid, "rejected", d, user, note=f" regenerated as reply={new_id}")
     return {"reply_id": new_id, "rejected_reply_id": rid}
 
 

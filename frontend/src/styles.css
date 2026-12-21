@@ -327,3 +327,27 @@ code { background: #eceff4; padding: 1px 5px; border-radius: 4px; }
 .portal-files { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .portal-files li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid #e2e4ec; border-radius: 10px; font-size: 13px; overflow-wrap: anywhere; }
 .portal-files .portal-ghost { height: 30px; padding: 0 10px; font-size: 12px; flex: none; }
+
+/* ---- tickets list and assignment (design: UI designs/newdesigns, 7 · Modern SaaS) */
+.tk-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; border-bottom: 1px solid var(--line); }
+.tk-tab { border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0; background: none; color: #374151; font-weight: 500; padding: 10px 14px; margin-bottom: -1px; }
+.tk-tab:hover:not(:disabled) { background: #f3f2fe; color: #111827; }
+.tk-tab.on { color: var(--accent-dark); border-bottom-color: var(--accent); font-weight: 600; }
+.tk-tab.on:hover:not(:disabled) { background: #efebff; color: var(--accent-dark); }
+.tk-count { display: inline-block; min-width: 22px; margin-left: 8px; padding: 1px 7px; border-radius: 99px; background: #e8e9f2; color: #1f2937; font-size: 12px; font-weight: 600; text-align: center; }
+.tk-tab.on .tk-count { background: var(--accent); color: #fff; }
+.tk-load { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.tk-load-chip { border-radius: 99px; padding: 5px 12px; font-size: 13px; background: #fff; }
+.tk-load-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); }
+.tk-load-chip[aria-pressed="true"]:hover:not(:disabled) { background: #e4ddff; }
+.tk-full { color: var(--bad); font-weight: 600; }
+.tk-selects { display: flex; gap: 8px; flex-wrap: nowrap; }   /* Assignee and Category stay on one row */
+.tk-select { width: auto; margin: 0; }
+.tk-owner, .tk-owner-line { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+.tk-av { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-dark); font-size: 11px; font-weight: 700; }
+.tk-needs { display: inline-block; padding: 2px 10px; border-radius: 99px; background: #fff4e5; color: #8a3b00; font-size: 12px; font-weight: 600; }
+.tk-assign .meta, .tk-assign .summary { margin: 6px 0 0; }
+.tk-reassign { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.tk-reassign label { font-size: 13px; font-weight: 600; color: #374151; }
+.tk-reassign select, .tk-reassign input { margin-top: 0; }
+@media (prefers-reduced-motion: reduce) { .tk-tab { transition: none; } }

@@ -90,3 +90,13 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - **Known risk, not built:** customers see ticket numbers that are global sequential ids, so a number shows roughly how many tickets exist overall. Consider a per-customer reference later. Listed for the as-built BRD known risks.
 
 **Affects.** `portal.py` (`/limit`), `Portal.jsx`, `api.js`, `styles.css`.
+
+## 2026-12-21: Ops screens and ownership (Step 5)
+
+- Approve, reject and regenerate need the assignee or the ops lead; an unassigned ticket can only be decided by the lead. Specialists can still open, analyse, edit and draft on any ticket. Denied approve and reassign attempts are audited (`action_denied`).
+- Only the lead or the current assignee can reassign; a specialist cannot take an unassigned ticket (only the lead assigns those). A reason of 3 to 300 characters is required. Reassigning leaves a pending draft pending and keeps `similar_ticket_id`.
+- Needs a lead in the UI is every open ticket with no assignee, regardless of `assignment_source`, including tickets from before auto-assignment (for example #432), so nothing is invisible to every queue. The ticket page says why in words.
+- My queue shows open tickets only. Batch analysis start became lead-only (decision 8 of the brief; it was open to every ops user).
+- Only the Tickets list and ticket page were restyled from design 7. The other ops pages keep their look; a later small step can restyle them.
+
+**Affects.** `team.py`, `assignment.py` (`Person.display_name`, `Result.code`), `main.py` (`_decide`, list and detail shapes, backlog start), `Tickets.jsx`, `App.jsx`, `api.js`, `styles.css`.

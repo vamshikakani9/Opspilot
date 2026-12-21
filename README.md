@@ -111,6 +111,10 @@ Live AI-quality evals call the real API and cost money, so they are skipped by d
 CI (`.github/workflows/ci.yml`) runs lint and unit tests, integration tests against a SQL Server container, and the
 frontend tests and build.
 
+### Ops queues and ownership
+
+Specialists open on My queue; the ops lead sees All tickets and Needs a lead (every open ticket nobody owns). Only a ticket's assignee or the ops lead can approve a draft; the lead or the current assignee can reassign it, with a reason. The lead can assign someone over their capacity after a warning.
+
 ### Customer portal
 
 Customers sign in (for example `priya.cust`, see the demo users) and see only their own tickets: a four-step status, the team name and replies a person approved. They can raise up to 10 tickets a day (UTC day, shown in local time) with up to 5 files; they tick themselves whether the AI assistant may read the files. Migration 011 adds the link from tickets to customer accounts.

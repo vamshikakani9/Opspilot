@@ -4,6 +4,7 @@ import json
 import pytest
 
 from app import db
+from helpers import own
 
 ME = "zz_test_specialist"  # the signed-in user of the `api` fixture
 
@@ -57,6 +58,7 @@ def test_nothing_is_sent_and_the_ticket_is_not_resolved(api, make_ticket):
 def test_it_still_needs_a_person_to_approve_before_it_is_sent(api, make_ticket):
     """The added draft goes through the same approve endpoint as an agent draft."""
     tid = make_ticket()
+    own(tid)
     rid = _add(api, tid).json()["reply_id"]
     assert api.post(f"/api/replies/{rid}/approve", json={}).status_code == 200
     assert db.query("SELECT status FROM replies WHERE id=?", (rid,))[0]["status"] == "sent"
@@ -114,6 +116,7 @@ def test_a_ticket_with_a_draft_waiting_is_refused(api, make_ticket):
 def test_a_rejected_draft_does_not_block_a_new_one(api, make_ticket):
     """Once the earlier draft is rejected, a new one can be added."""
     tid = make_ticket()
+    own(tid)
     first = _add(api, tid).json()["reply_id"]
     api.post(f"/api/replies/{first}/reject", json={})
     assert _add(api, tid, draft="better").status_code == 201
