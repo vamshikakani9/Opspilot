@@ -3,7 +3,8 @@ import { api } from "../api.js";
 import { PageHeader } from "../components.jsx";
 import { useLoad, fmt } from "../hooks.js";
 
-export default function Documents() {
+/** The knowledge base. Only the ops lead (canEdit) can add, upload or delete; specialists read. */
+export default function Documents({ canEdit = true }) {
   const { data, error, loading, reload } = useLoad(() => api.documents(), []);
   const [f, setF] = useState({ title: "", content: "" });
   const [err, setErr] = useState("");
@@ -43,13 +44,13 @@ export default function Documents() {
   return (
     <main>
       <PageHeader title="Knowledge base" subtitle="The agent answers tickets only from these documents." />
-      <form className="card" onSubmit={add}>
+      {canEdit && <form className="card" onSubmit={add}>
         <strong>Add document</strong>
         <input placeholder="Title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required maxLength={300} />
         <textarea rows={5} placeholder="Content" value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} required />
         <div className="actions"><button className="ok" disabled={busy}>{busy ? "Adding…" : "Add"}</button></div>
-      </form>
-      <form className="card" onSubmit={upload}>
+      </form>}
+      {canEdit && <form className="card" onSubmit={upload}>
         <strong>Upload a file</strong>
         <p className="meta">Text files (.txt, .md, .csv, .json, .log), Word documents (.docx) or PDFs with selectable text. Up to 5 MB.</p>
         <input key={fileKey} type="file" aria-label="File" accept=".txt,.md,.markdown,.csv,.log,.json,.pdf,.docx"
@@ -57,14 +58,14 @@ export default function Documents() {
         <input placeholder="Title (optional, defaults to the file name)" value={upTitle}
                onChange={(e) => setUpTitle(e.target.value)} maxLength={300} />
         <div className="actions"><button className="ok" disabled={busy || !file}>{busy ? "Uploading…" : "Upload"}</button></div>
-      </form>
+      </form>}
       {notice && <p className="warning" role="alert">{notice}</p>}
       {(err || error) && <p className="error">{err || error}</p>}
       {loading && !data && <p className="meta">Loading…</p>}
       {(data || []).map((d) => (
         <div key={d.id} className="card">
           <div className="row"><strong>{d.title}</strong>
-            <button className="danger" onClick={() => remove(d)}>Delete</button></div>
+            {canEdit && <button className="danger" onClick={() => remove(d)}>Delete</button>}</div>
           <p className="body">{d.content}</p>
           <span className="meta">Added {fmt(d.created_at)}</span>
         </div>

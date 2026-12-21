@@ -125,8 +125,8 @@ def test_ticket_detail_carries_reviewer_warnings_only_when_flagged(api, make_tic
     assert api.get(f"/api/tickets/{good}").json()["security_flags"] == []
 
 
-def test_a_flagged_document_is_saved_but_warns_and_is_audited(api, side_effect_cleanup):
-    r = api.post("/api/documents", json={"title": "EVAL flagged doc", "content": f"Policy text. {INJECTION}"})
+def test_a_flagged_document_is_saved_but_warns_and_is_audited(lead_api, side_effect_cleanup):
+    r = lead_api.post("/api/documents", json={"title": "EVAL flagged doc", "content": f"Policy text. {INJECTION}"})
     try:
         assert r.status_code == 201, r.text
         body = r.json()
@@ -136,9 +136,9 @@ def test_a_flagged_document_is_saved_but_warns_and_is_audited(api, side_effect_c
         db.execute("DELETE FROM documents WHERE title='EVAL flagged doc'")
 
 
-def test_uploaded_files_are_scanned_and_clean_ones_have_no_warnings(api, side_effect_cleanup):
-    bad = api.post("/api/documents/upload", files={"file": ("EVAL_bad.txt", f"Refunds. {INJECTION}".encode(), "text/plain")})
-    good = api.post("/api/documents/upload", files={"file": ("EVAL_good.txt", b"Refunds take 5 days.", "text/plain")})
+def test_uploaded_files_are_scanned_and_clean_ones_have_no_warnings(lead_api, side_effect_cleanup):
+    bad = lead_api.post("/api/documents/upload", files={"file": ("EVAL_bad.txt", f"Refunds. {INJECTION}".encode(), "text/plain")})
+    good = lead_api.post("/api/documents/upload", files={"file": ("EVAL_good.txt", b"Refunds take 5 days.", "text/plain")})
     try:
         assert bad.status_code == good.status_code == 201
         assert bad.json()["security_flags"] and good.json()["security_flags"] == []

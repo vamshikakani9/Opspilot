@@ -3,11 +3,11 @@ import pytest
 
 from app import db
 
-ME = {"reviewer": "eval-editor"}
+EDITOR = "zz_test_specialist"  # the signed-in user of the `api` fixture
 
 
 def _patch(api, tid, **fields):
-    return api.patch(f"/api/tickets/{tid}", json={**ME, **fields})
+    return api.patch(f"/api/tickets/{tid}", json=fields)
 
 
 def _row(tid):
@@ -86,11 +86,11 @@ def test_an_empty_edit_is_422(api, make_ticket):
     assert _patch(api, make_ticket()).status_code == 422
 
 
-@pytest.mark.parametrize("body", [{}, {"reviewer": ""}, {"reviewer": "   "}])
-def test_a_reviewer_name_is_required(api, make_ticket, body):
+def test_signing_in_is_required_and_a_customer_is_refused(anon_api, customer_api, make_ticket):
     tid = make_ticket("Keep me", "b")
-    r = api.patch(f"/api/tickets/{tid}", json={**body, "subject": "Changed"})
-    assert r.status_code == 422 and _row(tid)["subject"] == "Keep me"
+    assert anon_api.patch(f"/api/tickets/{tid}", json={"subject": "Changed"}).status_code == 401
+    assert customer_api.patch(f"/api/tickets/{tid}", json={"subject": "Changed"}).status_code == 403
+    assert _row(tid)["subject"] == "Keep me"
 
 
 def test_an_unknown_ticket_is_404(api):
@@ -111,21 +111,23 @@ def test_setting_the_same_values_changes_and_audits_nothing(api, make_ticket):
 
 
 def test_an_edit_is_audited_without_the_ticket_text(api, make_ticket):
+    """An edit writes an audit row for the signed-in user that lists the changes but not the text."""
     tid = make_ticket("Secret subject 4111 1111 1111 1111", "Secret body")
     db.execute("UPDATE tickets SET priority='low', status='triaged' WHERE id=?", (tid,))
     _patch(api, tid, subject="Brand new subject", priority="high", status="resolved")
     row = db.query("SELECT actor, detail, outcome FROM audit_log WHERE action='ticket_edited' AND ticket_id=?", (tid,))[0]
-    assert row["actor"] == "eval-editor"
+    assert row["actor"] == EDITOR
     assert row["detail"] == f"ticket={tid} fields=subject,status,priority"
     assert row["outcome"] == "subject changed; status: triaged → resolved; priority: low → high"
     assert "Brand new" not in str(row) and "Secret" not in str(row) and "4111" not in str(row)
 
 
 def test_the_edit_appears_in_the_ticket_steps(api, make_ticket):
+    """The edit shows in the ticket's steps with the signed-in user as the actor."""
     tid = make_ticket()
     _patch(api, tid, priority="high")
     steps = api.get(f"/api/tickets/{tid}/steps").json()
-    assert [s["action"] for s in steps] == ["ticket_edited"] and steps[0]["actor"] == "eval-editor"
+    assert [s["action"] for s in steps] == ["ticket_edited"] and steps[0]["actor"] == EDITOR
 
 
 def test_editing_a_ticket_sends_nothing_and_resolving_leaves_the_outbox_empty(api, make_ticket):

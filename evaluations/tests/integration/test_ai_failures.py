@@ -126,9 +126,9 @@ def test_database_outage_is_a_503(api, monkeypatch):
     assert r.status_code == 503 and "database is unavailable" in r.json()["detail"]
 
 
-def test_analytics_claude_failure_is_a_clear_error(api, monkeypatch):
+def test_analytics_claude_failure_is_a_clear_error(lead_api, monkeypatch):
     monkeypatch.setattr(llm_client, "aclient", AsyncRaisingClient(sdk_error(anthropic.RateLimitError, 429)))
-    r = api.post("/api/analytics/ask", json={"question": "how many tickets?"})
+    r = lead_api.post("/api/analytics/ask", json={"question": "how many tickets?"})
     assert r.status_code == 429 and "rate limiting" in r.json()["detail"]
 
 

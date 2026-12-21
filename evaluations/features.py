@@ -8,10 +8,11 @@ place, so a new test file must be added here before it can run.
 import re
 
 FEATURES = {
+    "auth": "Sign-in, sessions, lockout, roles and the origin guard",
     "tickets": "Create, list, filter and view tickets; request validation",
     "triage": "AI triage: category, priority and sentiment as validated structured output",
     "drafting": "AI draft agent: searches documents, saves a pending reply, defers to a human",
-    "approval": "Human approval: approve/reject, reviewer name, delivery, failure handling",
+    "approval": "Human approval: approve/reject as the signed-in user, delivery, failure handling",
     "documents": "Knowledge-base documents: add, delete, upload (text, PDF and Word files)",
     "search": "Document search and ranking",
     "ask_docs": "Ask Docs: streamed answers from the documents with citations, and the not-found answer",
@@ -59,6 +60,7 @@ FILE_FEATURE = {
     "test_ai_failures.py": "claude_errors",
     "test_analytics_loop.py": "analytics",
     "test_api.py": "tickets",
+    "test_auth.py": "auth",
     "test_mcp_tools.py": "analytics",
     "test_result_table.py": "analytics",
     "test_analytics_table.py": "analytics",
@@ -92,7 +94,7 @@ FILE_FEATURE = {
 
 RULES = {
     "test_api.py": [
-        (r"^test_(approve|reviewer_name|reply_cannot|reject|failed_delivery|unknown_transport|approval_is|unknown_reply)", "approval"),
+        (r"^test_(approve|reviewer_name|reply_cannot|reject|failed_delivery|unknown_transport|approval_is|unknown_reply|deciding_a_reply)", "approval"),
         (r"^test_document", "documents"),
         (r"^test_(audit|outbox)", "audit_outbox"),
         (r"^test_usage", "usage"),

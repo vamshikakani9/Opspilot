@@ -178,17 +178,17 @@ def test_usage_is_logged_at_half_price(make_ticket, monkeypatch):
     assert float(row["cost_usd"]) == pytest.approx(0.00035, abs=1e-6)
 
 
-def test_the_job_is_in_the_audit_log_and_each_ticket_has_its_step(api, tickets, monkeypatch):
+def test_the_job_is_in_the_audit_log_and_each_ticket_has_its_step(lead_api, tickets, monkeypatch):
     _fake(monkeypatch)
-    api.post("/api/triage/backlog")
-    rows = api.get("/api/audit", params={"action": "batch_triage"}).json()
+    lead_api.post("/api/triage/backlog")
+    rows = lead_api.get("/api/audit", params={"action": "batch_triage"}).json()
     details = {}
     for r in rows:                                  # newest first: keep the latest of each action
         details.setdefault(r["action"], r["detail"])
     assert details["batch_triage_started"].startswith("tickets=5 batch=msgbatch_fake")
     assert details["batch_triage_finished"] == "done=5 failed=0 skipped=0 total=5"
     for tid in tickets:
-        assert [s["action"] for s in api.get(f"/api/tickets/{tid}/steps").json()] == ["triage"]
+        assert [s["action"] for s in lead_api.get(f"/api/tickets/{tid}/steps").json()] == ["triage"]
 
 
 # ------------------------------------------------------------------ giving up and resuming

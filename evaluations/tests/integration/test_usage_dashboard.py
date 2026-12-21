@@ -40,8 +40,8 @@ def test_daily_and_model_breakdowns(rows):
     assert any(m["model"] == "claude-sonnet-5-5" for m in s["by_model"])
 
 
-def test_endpoint_matches_function(rows, api):
-    body = api.get("/api/usage/summary", params={"days": 1}).json()
+def test_endpoint_matches_function(rows, lead_api):
+    body = lead_api.get("/api/usage/summary", params={"days": 1}).json()
     assert _feature(body)["requests"] == 3
 
 

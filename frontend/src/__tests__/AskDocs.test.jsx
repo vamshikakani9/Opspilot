@@ -193,7 +193,7 @@ describe("Ask Docs page", () => {
       { id: 14, subject: "Login broken", status: "new" },
     ];
     // Gets a finished, found answer on screen and opens the picker.
-    const openPicker = async (props = { reviewer: "Sam", onOpenTicket: vi.fn() }) => {
+    const openPicker = async (props = { onOpenTicket: vi.fn() }) => {
       api.tickets.mockResolvedValue(OPEN);
       const s = await ask("What is the refund window?", props);
       await s.send({ type: "documents", documents: DOCS });
@@ -224,21 +224,13 @@ describe("Ask Docs page", () => {
       expect(screen.getByText("Add to draft").disabled).toBe(false);
     });
 
-    it("needs a reviewer name", async () => {
-      // The addition is audited, so a name is required just as for approving.
-      await openPicker({ reviewer: "", onOpenTicket: vi.fn() });
-      fireEvent.change(screen.getByLabelText("Add to which ticket?"), { target: { value: "12" } });
-      expect(screen.getByText("Add to draft").disabled).toBe(true);
-      expect(screen.getByText(/Enter your reviewer name \(bottom left\) to add a draft/)).toBeTruthy();
-    });
-
     it("saves the answer without source numbers, with the cited document ids, then offers to open the ticket", async () => {
       // The customer-facing text has no [n] markers; the document ids travel separately as the reply's sources.
       api.addReply.mockResolvedValue({ reply_id: 5, ticket_id: 12 });
       const props = await openPicker();
       fireEvent.change(screen.getByLabelText("Add to which ticket?"), { target: { value: "12" } });
       fireEvent.click(screen.getByText("Add to draft"));
-      await waitFor(() => expect(api.addReply).toHaveBeenCalledWith(12, "Sam", "Annual plans can be refunded within 30 days. After that it is prorated.", [7, 9]));
+      await waitFor(() => expect(api.addReply).toHaveBeenCalledWith(12, "Annual plans can be refunded within 30 days. After that it is prorated.", [7, 9]));
       expect(await screen.findByText(/Added as a draft on ticket #12\. Nothing is sent until you approve it there\./)).toBeTruthy();
       fireEvent.click(screen.getByText("Open ticket"));
       expect(props.onOpenTicket).toHaveBeenCalledWith(12);

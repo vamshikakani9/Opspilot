@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../api.js";
+import { api, setUnauthorizedHandler } from "../api.js";
 import App from "../App.jsx";
 import Analytics from "../pages/Analytics.jsx";
 import Documents from "../pages/Documents.jsx";
@@ -9,7 +9,9 @@ vi.mock("../api.js", () => ({
   api: {
     health: vi.fn(), backlogStatus: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), askDocs: vi.fn(), addReply: vi.fn(), steps: vi.fn(), createDocument: vi.fn(),
     deleteDocument: vi.fn(), uploadDocument: vi.fn(), outbox: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
+    me: vi.fn(), login: vi.fn(), logout: vi.fn(),
   },
+  setUnauthorizedHandler: vi.fn(),
 }));
 
 const HEALTHY = { database: true, anthropic_key: true, model: "claude-sonnet-5-5", outbound_transport: "mock" };
@@ -21,6 +23,8 @@ const USAGE = {
 };
 
 beforeEach(() => {
+  localStorage.removeItem("opspilot.tab");
+  api.me.mockResolvedValue({ id: 5, username: "sara.lead", display_name: "Sara Thomas", role: "ops_lead" });
   api.health.mockResolvedValue(HEALTHY);
   api.tickets.mockResolvedValue([]);
   api.backlogStatus.mockResolvedValue({ running: false, total: 0, processed: 0, done: 0, failed: 0, skipped: 0, stopped_reason: null, errors: [] });
@@ -30,9 +34,20 @@ beforeEach(() => {
   api.usage.mockResolvedValue(USAGE);
 });
 
+const LEAD = { id: 5, username: "sara.lead", display_name: "Sara Thomas", role: "ops_lead" };
+const SPECIALIST = { id: 1, username: "anita.ops", display_name: "Anita Rao", role: "ops_specialist" };
+const CUSTOMER = { id: 9, username: "priya.cust", display_name: "Priya Raman", role: "customer" };
+
+/** Renders the app signed in as the ops lead and waits for the sidebar. */
+const shell = async () => {
+  const view = render(<App />);
+  await screen.findByRole("button", { name: "Tickets" });
+  return view;
+};
+
 describe("App shell", () => {
   it("shows no banner when everything is healthy", async () => {
-    render(<App />);
+    await shell();
     await waitFor(() => expect(api.health).toHaveBeenCalled());
     expect(screen.queryByText(/ANTHROPIC_API_KEY/)).toBeNull();
     expect(screen.queryByText(/database is unavailable/i)).toBeNull();
@@ -40,61 +55,61 @@ describe("App shell", () => {
 
   it("warns when there is no API key", async () => {
     api.health.mockResolvedValue({ ...HEALTHY, anthropic_key: false });
-    render(<App />);
+    await shell();
     expect(await screen.findByText(/No ANTHROPIC_API_KEY in \.env/)).toBeTruthy();
   });
 
   it("warns when the database is down", async () => {
     api.health.mockResolvedValue({ ...HEALTHY, database: false });
-    render(<App />);
+    await shell();
     expect(await screen.findByText(/The database is unavailable/)).toBeTruthy();
   });
 
   it("shows connection status in the sidebar", async () => {
-    render(<App />);
+    await shell();
     expect(await screen.findByText("Claude API connected")).toBeTruthy();
     expect(screen.getByText("SQL Server connected")).toBeTruthy();
   });
 
   it("says when Claude or the database is not available", async () => {
     api.health.mockResolvedValue({ ...HEALTHY, anthropic_key: false, database: false });
-    render(<App />);
+    await shell();
     expect(await screen.findByText("Claude API not configured")).toBeTruthy();
     expect(screen.getByText("SQL Server unavailable")).toBeTruthy();
   });
 
-  it("groups the audit and delivery pages under System and marks the open page", async () => {
-    render(<App />);
-    expect(screen.getByText("System")).toBeTruthy();
+  it("groups the pages as in the design and marks the open page", async () => {
+    await shell();
+    for (const group of ["Support", "Knowledge", "Insights", "System"]) expect(screen.getByText(group)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Tickets" }).getAttribute("aria-current")).toBe("page");
-    fireEvent.click(screen.getByRole("button", { name: "Audit" }));
-    expect(await screen.findByText("Audit log")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Audit" }).getAttribute("aria-current")).toBe("page");
+    fireEvent.click(screen.getByRole("button", { name: "Audit log" }));
+    expect(await screen.findByRole("heading", { name: "Audit log" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Audit log" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("button", { name: "Tickets" }).getAttribute("aria-current")).toBeNull();
   });
 
   it("shows the connection error when the backend is unreachable", async () => {
     api.health.mockRejectedValue(new Error("Cannot reach the backend. Is it running on port 8000?"));
-    render(<App />);
+    await shell();
     expect(await screen.findByText(/Cannot reach the backend/)).toBeTruthy();
   });
 
   it("switches between tabs and remembers the last one", async () => {
-    const { unmount } = render(<App />);
+    const { unmount } = await shell();
     fireEvent.click(screen.getByText("Documents"));
     expect(await screen.findByText("Knowledge base")).toBeTruthy();
     fireEvent.click(screen.getByText("Outbox"));
     expect(await screen.findByText("No messages sent yet. Approve a draft to see it here.")).toBeTruthy();
-    fireEvent.click(screen.getByText("Audit"));
+    fireEvent.click(screen.getByText("Audit log"));
     expect(await screen.findByText("Nothing logged yet.")).toBeTruthy();
     unmount();
     render(<App />);
-    expect(await screen.findByText("Audit log")).toBeTruthy();
+    expect(await screen.findByText("Nothing logged yet.")).toBeTruthy();
   });
 
   it("opens Ask Docs from the sidebar and its upload button leads to the Documents page", async () => {
-    // Ask Docs sits between Documents and Analytics; its knowledge base card jumps to where files are uploaded.
-    render(<App />);
+    // Ask Docs sits in the Knowledge group; its knowledge base card jumps to where files are uploaded.
+    await shell();
     fireEvent.click(screen.getByText("Ask Docs"));
     expect(await screen.findByText("Answers come only from your uploaded documents, with sources.")).toBeTruthy();
     fireEvent.click(screen.getByText("Upload documents"));
@@ -103,7 +118,6 @@ describe("App shell", () => {
 
   it("goes from an Ask Docs answer to the ticket it was added to", async () => {
     // "Use in a reply" then "Open ticket" lands on that ticket's page, ready to review the new draft.
-    localStorage.setItem("opspilot.reviewer", "Sam");   // stored as plain text; removed again below so other tests start clean
     const ticket = { id: 12, subject: "Refund for annual plan", status: "triaged", customer_email: "a@x.com", created_at: "2026-01-01T00:00:00", body: "Please refund", replies: [], priority: null, category: null };
     api.tickets.mockResolvedValue([ticket]);
     api.ticket.mockResolvedValue(ticket);
@@ -113,34 +127,156 @@ describe("App shell", () => {
       onEvent({ type: "documents", documents: [{ n: 1, id: 7, title: "Refund policy" }] });
       onEvent({ type: "done", answer: "30 days [1].", found: true, sources: [{ n: 1, id: 7, title: "Refund policy" }], warning: null, seconds: 1 });
     });
-    render(<App />);
+    await shell();
     fireEvent.click(screen.getByText("Ask Docs"));
     fireEvent.change(await screen.findByLabelText("Question"), { target: { value: "Refund window?" } });
     fireEvent.click(screen.getByText("Ask"));
     fireEvent.click(await screen.findByText("Use in a reply"));
     fireEvent.change(await screen.findByLabelText("Add to which ticket?"), { target: { value: "12" } });
     fireEvent.click(screen.getByText("Add to draft"));
-    await waitFor(() => expect(api.addReply).toHaveBeenCalledWith(12, "Sam", "30 days.", [7]));
+    await waitFor(() => expect(api.addReply).toHaveBeenCalledWith(12, "30 days.", [7]));
     fireEvent.click(await screen.findByText("Open ticket"));
     expect(await screen.findByText("#12 · Refund for annual plan")).toBeTruthy();
-    localStorage.removeItem("opspilot.reviewer");
-  });
-
-  it("stores the reviewer name when the field loses focus", () => {
-    render(<App />);
-    const input = screen.getByPlaceholderText("Your name");
-    fireEvent.change(input, { target: { value: "Sam" } });
-    expect(localStorage.getItem("opspilot.reviewer")).toBeNull();
-    fireEvent.blur(input);
-    expect(localStorage.getItem("opspilot.reviewer")).toBe("Sam");
   });
 
   it("renders the usage dashboard numbers", async () => {
-    render(<App />);
+    await shell();
     fireEvent.click(screen.getByText("Usage"));
     expect(await screen.findByText("$0.0054", { selector: "strong" })).toBeTruthy();
     expect(screen.getByText("1,500", { selector: "strong" })).toBeTruthy();
     expect(screen.getByText(/RateLimitError: boom/)).toBeTruthy();
+  });
+});
+
+describe("Signing in and roles", () => {
+  const typeCredentials = (name = "anita.ops", password = "pw") => {
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: name } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: password } });
+  };
+
+  it("shows the sign-in page when nobody is signed in and keeps the app hidden", async () => {
+    api.me.mockRejectedValue(new Error("Sign in required"));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Sign in to OpsPilot" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tickets" })).toBeNull();
+  });
+
+  it("leaves out sign-in options that are not built (passkey, SSO, password reset)", async () => {
+    api.me.mockRejectedValue(new Error("Sign in required"));
+    render(<App />);
+    await screen.findByLabelText("Username");
+    for (const text of [/passkey/i, /sso/i, /forgot password/i]) expect(screen.queryByText(text)).toBeNull();
+  });
+
+  it("signs in with the typed username and password and opens the app", async () => {
+    api.me.mockRejectedValue(new Error("Sign in required"));
+    api.login.mockResolvedValue(SPECIALIST);
+    render(<App />);
+    await screen.findByLabelText("Username");
+    typeCredentials(" anita.ops ", "secret");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(api.login).toHaveBeenCalledWith("anita.ops", "secret", false));
+    expect(await screen.findByRole("button", { name: "Tickets" })).toBeTruthy();
+    expect(screen.getByText("Anita Rao")).toBeTruthy();
+    expect(screen.getByText("Specialist")).toBeTruthy();
+  });
+
+  it("sends keep-signed-in only when it is ticked, and starts unticked", async () => {
+    api.me.mockRejectedValue(new Error("Sign in required"));
+    api.login.mockResolvedValue(SPECIALIST);
+    render(<App />);
+    await screen.findByLabelText("Username");
+    const box = screen.getByLabelText(/Keep me signed in/);
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    typeCredentials();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(api.login).toHaveBeenCalledWith("anita.ops", "pw", true));
+  });
+
+  it("shows the server's message when sign-in fails and stays on the page", async () => {
+    api.me.mockRejectedValue(new Error("Sign in required"));
+    api.login.mockRejectedValue(new Error("Username or password is incorrect"));
+    render(<App />);
+    await screen.findByLabelText("Username");
+    typeCredentials("anita.ops", "wrong");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Username or password is incorrect");
+    expect(screen.getByRole("button", { name: "Sign in" }).disabled).toBe(false);
+  });
+
+  it("asks for both fields before calling the server", async () => {
+    api.me.mockRejectedValue(new Error("Sign in required"));
+    render(<App />);
+    await screen.findByLabelText("Username");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Enter your username and password.");
+    expect(api.login).not.toHaveBeenCalled();
+  });
+
+  it("shows and hides the password on request", async () => {
+    api.me.mockRejectedValue(new Error("Sign in required"));
+    render(<App />);
+    const pw = await screen.findByLabelText("Password");
+    expect(pw.type).toBe("password");
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(pw.type).toBe("text");
+    fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(pw.type).toBe("password");
+  });
+
+  it("returns to the sign-in page when the server ends the session", async () => {
+    await shell();
+    expect(setUnauthorizedHandler).toHaveBeenCalled();
+    act(() => setUnauthorizedHandler.mock.calls.at(-1)[0]());
+    expect(await screen.findByRole("heading", { name: "Sign in to OpsPilot" })).toBeTruthy();
+  });
+
+  it("signs out on the server and returns to the sign-in page", async () => {
+    api.logout.mockResolvedValue({ signed_out: true });
+    await shell();
+    expect(screen.getByText("Sara Thomas")).toBeTruthy();
+    expect(screen.getByText("Ops lead")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(api.logout).toHaveBeenCalled());
+    expect(await screen.findByRole("heading", { name: "Sign in to OpsPilot" })).toBeTruthy();
+  });
+
+  it("shows a specialist only Tickets, Outbox, Documents and Ask Docs, and Documents as read only", async () => {
+    api.me.mockResolvedValue(SPECIALIST);
+    api.documents.mockResolvedValue([{ id: 3, title: "Refund Policy", content: "30 days.", created_at: "2026-01-01T00:00:00" }]);
+    render(<App />);
+    await screen.findByRole("button", { name: "Tickets" });
+    for (const name of ["Analytics", "Usage", "Audit log"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    for (const name of ["Tickets", "Outbox", "Documents", "Ask Docs"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Documents" }));
+    expect(await screen.findByText("Refund Policy")).toBeTruthy();
+    expect(screen.queryByText("Add document")).toBeNull();
+    expect(screen.queryByText("Upload a file")).toBeNull();
+    expect(screen.queryByText("Delete")).toBeNull();
+  });
+
+  it("does not open a lead-only page for a specialist even if it was the last page used", async () => {
+    localStorage.setItem("opspilot.tab", "audit");
+    api.me.mockResolvedValue(SPECIALIST);
+    render(<App />);
+    await screen.findByRole("button", { name: "Tickets" });
+    expect(screen.getByRole("button", { name: "Tickets" }).getAttribute("aria-current")).toBe("page");
+    expect(api.audit).not.toHaveBeenCalled();
+  });
+
+  it("shows the ops lead every page", async () => {
+    await shell();
+    for (const name of ["Tickets", "Outbox", "Documents", "Ask Docs", "Analytics", "Usage", "Audit log"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+  });
+
+  it("shows a customer only a placeholder, never the support app", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    render(<App />);
+    expect(await screen.findByText("Hello, Priya")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tickets" })).toBeNull();
+    expect(api.tickets).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 });
 

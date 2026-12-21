@@ -293,3 +293,18 @@ def text_png(text: str, scale: int = 4, max_chars: int = 36) -> bytes:
 
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+
+TEST_PASSWORD = "Test@Pass-123"  # the password of the temporary users the `test_users` fixture creates
+
+
+def signed_in_client(user=None):
+    """Returns a test client, signed in as `user` through a real session cookie (or not signed in)."""
+    from fastapi.testclient import TestClient
+
+    from app import auth
+    from app.main import app
+    c = TestClient(app)
+    if user:
+        c.cookies.set(auth.COOKIE, auth.create_session(user["id"]))
+    return c

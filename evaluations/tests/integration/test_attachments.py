@@ -5,14 +5,14 @@ from app import agent, attachments, db, main
 from helpers import GIF, JPEG, PNG, WEBP, FakeClient, message, scanned_pdf, text_pdf, tool_use
 from llm import client as llm_client
 
-ME = "eval-reviewer"
+ME = "zz_test_specialist"  # the signed-in user of the `api` fixture
 TRIAGE = {"category": "billing", "priority": "low", "sentiment": "neutral", "summary": "Wants a refund."}
 
 
-def _add(api, tid, data=PNG, name="shot.png", allow_ai=False, reviewer=ME, ctype="application/octet-stream"):
+def _add(api, tid, data=PNG, name="shot.png", allow_ai=False, ctype="application/octet-stream"):
     """Uploads one file to a ticket and returns the response."""
     return api.post(f"/api/tickets/{tid}/attachments", files={"file": (name, data, ctype)},
-                    data={"reviewer": reviewer, "allow_ai": "true" if allow_ai else "false"})
+                    data={"allow_ai": "true" if allow_ai else "false"})
 
 
 def _triage_content(monkeypatch, tid):
@@ -82,11 +82,11 @@ def test_a_ticket_holds_at_most_five_attachments(api, make_ticket):
     assert r.status_code == 409 and "at most 5" in r.json()["detail"]
 
 
-def test_a_reviewer_name_and_an_existing_ticket_are_required(api, make_ticket):
-    """No name, a blank name or an unknown ticket is refused."""
+def test_signing_in_and_an_existing_ticket_are_required(api, anon_api, make_ticket):
+    """Nobody signed in gets 401, a missing file 422 and an unknown ticket 404."""
     tid = make_ticket()
-    assert api.post(f"/api/tickets/{tid}/attachments", files={"file": ("a.png", PNG)}).status_code == 422
-    assert _add(api, tid, reviewer="   ").status_code == 422
+    assert anon_api.post(f"/api/tickets/{tid}/attachments", files={"file": ("a.png", PNG)}).status_code == 401
+    assert api.post(f"/api/tickets/{tid}/attachments").status_code == 422
     assert _add(api, 99999999).status_code == 404
     assert attachments.for_ticket(tid) == []
 
@@ -126,16 +126,15 @@ def test_a_pdf_is_offered_as_a_download(api, make_ticket):
 def test_an_unknown_attachment_is_404(api):
     """Nothing to download or delete."""
     assert api.get("/api/attachments/99999999").status_code == 404
-    assert api.delete("/api/attachments/99999999", params={"reviewer": ME}).status_code == 404
+    assert api.delete("/api/attachments/99999999").status_code == 404
 
 
-def test_deleting_needs_a_reviewer_and_is_audited(api, make_ticket):
-    """Without a name it is refused; with one the file goes and the audit row names who did it."""
+def test_deleting_needs_sign_in_and_is_audited(api, anon_api, make_ticket):
+    """Signed out it is refused; signed in the file goes and the audit row names who did it."""
     tid = make_ticket()
     aid = _add(api, tid).json()["id"]
-    assert api.delete(f"/api/attachments/{aid}").status_code == 422
-    assert api.delete(f"/api/attachments/{aid}", params={"reviewer": "  "}).status_code == 422
-    assert api.delete(f"/api/attachments/{aid}", params={"reviewer": ME}).json() == {"deleted": aid}
+    assert anon_api.delete(f"/api/attachments/{aid}").status_code == 401
+    assert api.delete(f"/api/attachments/{aid}").json() == {"deleted": aid}
     assert attachments.for_ticket(tid) == []
     row = db.query("SELECT actor FROM audit_log WHERE action='attachment_deleted' AND ticket_id=?", (tid,))[0]
     assert row["actor"] == ME
@@ -214,7 +213,7 @@ def test_deleting_a_file_stops_it_being_sent(api, make_ticket, monkeypatch):
     """Removing a ticked file removes it from later requests."""
     tid = make_ticket()
     aid = _add(api, tid, PNG, allow_ai=True).json()["id"]
-    api.delete(f"/api/attachments/{aid}", params={"reviewer": ME})
+    api.delete(f"/api/attachments/{aid}")
     assert isinstance(_triage_content(monkeypatch, tid), str)
 
 

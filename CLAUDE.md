@@ -10,7 +10,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 
 - Env: `.venv` at root; `.\.venv\Scripts\Activate.ps1`, `pip install -r backend\requirements.txt`. Pinned versions: `backend/requirements.lock.txt` (regenerate after changing `requirements.txt`).
 - Config: copy `.env.example` to `.env`, set `ANTHROPIC_API_KEY` (model is `CLAUDE_MODEL`, default `claude-sonnet-5-5`).
-- DB create + migrate + seed (idempotent): `.\.venv\Scripts\python db\migrate.py --seed`; `--status` lists applied/pending. Never edit an applied migration; add a new numbered one.
+- DB create + migrate + seed (idempotent; the DEMO ONLY users need `ENV=development`): `.\.venv\Scripts\python db\migrate.py --seed`; `--status` lists applied/pending. Never edit an applied migration; add a new numbered one.
 - Direct `sqlcmd`: use `-S "lpc:.\SQLEXPRESS" -E -C` (plain `.\SQLEXPRESS` times out).
 - Lint: `.\.venv\Scripts\python -m ruff check backend mcp_server db evaluations` (`ruff.toml`). CI: `.github/workflows/ci.yml`.
 - Backend: `cd backend; ..\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000`.
@@ -30,6 +30,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - Every Claude call goes through `backend/llm/client.py` (model settings in `llm/models.py`, usage tracked); never call `client.messages.create` directly. Never force `tool_choice`.
 - Ticket text, documents and query results are untrusted data: wrap them with `security/untrusted.py`, mask with `security/redaction.py`.
 - Prompts are versioned in `backend/prompts/<name>/<version>.md`: never edit a released version; add a new one and switch `manifest.json`. Never inline prompt text in Python.
+- Sign-in (`backend/app/auth.py`): every `/api` route except health and login needs a session cookie and a role (`require_ops`, `require_lead`); the signed-in username is the audit actor, never a typed name. Customers get 403 on ops routes.
 - All state-changing actions write to `audit_log` via `db.audit`. DB: Windows auth to `.\SQLEXPRESS`, database `opspilot` (override with `DB_CONN`).
 - Frontend: `src/pages/*`, `src/api.js` (all backend calls), `src/components.jsx`, `src/hooks.js`, `App.jsx` (sidebar shell).
 
@@ -53,7 +54,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - `database`: migrations, T-SQL, tables, `db.py`.
 - `frontend`: React rules and the app shell.
 - `tests`: test commands, features file, live evals, BR-16 triage eval runs.
-- `feature-tickets`: triage summary/steps, auto-triage, batch triage, retry, edit, regenerate, customer history, sending, reviewer name.
+- `feature-tickets`: triage summary/steps, auto-triage, batch triage, retry, edit, regenerate, customer history, sending, sign-in actor.
 - `feature-documents`: document upload, doc search, Ask Docs, Use in a reply.
 - `feature-analytics`: analytics API, table and chart.
 - `feature-attachments`: ticket attachments, consent, attachment evals.

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../api.js";
+import { api, setUnauthorizedHandler } from "../api.js";
 
 const ok = (data) => ({ ok: true, status: 200, json: async () => data });
 const fail = (status, body, statusText = "") => ({ ok: false, status, statusText, json: async () => body });
@@ -39,12 +39,12 @@ describe("api client", () => {
     expect(opts.headers["Content-Type"]).toBe("application/json");
   });
 
-  it("updateTicket patches only the given fields, with the reviewer", async () => {
+  it("updateTicket patches only the given fields", async () => {
     fetch.mockResolvedValue(ok({ id: 7 }));
-    await api.updateTicket(7, "Sam", { priority: "high" });
+    await api.updateTicket(7, { priority: "high" });
     expect(fetch.mock.calls[0][0]).toBe("/api/tickets/7");
     expect(fetch.mock.calls[0][1].method).toBe("PATCH");
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reviewer: "Sam", priority: "high" });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ priority: "high" });
   });
 
   describe("askDocs", () => {
@@ -107,13 +107,13 @@ describe("api client", () => {
     });
   });
 
-  it("addReply posts the draft text, the reviewer and the source document ids", async () => {
+  it("addReply posts the draft text and the source document ids", async () => {
     // The body carries everything the backend needs to save a pending draft.
     fetch.mockResolvedValue(ok({ reply_id: 3 }));
-    await api.addReply(12, "Sam", "Refunds take 30 days.", [7, 9]);
+    await api.addReply(12, "Refunds take 30 days.", [7, 9]);
     expect(fetch.mock.calls[0][0]).toBe("/api/tickets/12/replies");
     expect(fetch.mock.calls[0][1].method).toBe("POST");
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reviewer: "Sam", draft: "Refunds take 30 days.", source_doc_ids: [7, 9] });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ draft: "Refunds take 30 days.", source_doc_ids: [7, 9] });
   });
 
   it("createTicket defers automatic triage only when asked, and autoTriage posts to the ticket", async () => {
@@ -128,31 +128,54 @@ describe("api client", () => {
     expect(fetch.mock.calls[2][1].method).toBe("POST");
   });
 
-  it("addAttachment sends the file, reviewer and consent as a form, and deleteAttachment names the reviewer in the URL", async () => {
-    // Multipart, so no JSON content type; the reviewer is URL-encoded on delete.
+  it("addAttachment sends the file and consent as a form, and deleteAttachment deletes by id", async () => {
+    // Multipart, so no JSON content type; the server knows who is signed in from the cookie.
     fetch.mockResolvedValue(ok({ id: 2 }));
     const file = new File(["x"], "a.png", { type: "image/png" });
-    await api.addAttachment(3, file, "Sam Lee", true);
+    await api.addAttachment(3, file, true);
     const [url, opts] = fetch.mock.calls[0];
     expect(url).toBe("/api/tickets/3/attachments");
     expect(opts.body.get("file")).toBe(file);
-    expect(opts.body.get("reviewer")).toBe("Sam Lee");
+    expect(opts.body.has("reviewer")).toBe(false);
     expect(opts.body.get("allow_ai")).toBe("true");
     expect(opts.headers).toEqual({});
-    await api.addAttachment(3, file, "Sam", false);
+    await api.addAttachment(3, file, false);
     expect(fetch.mock.calls[1][1].body.get("allow_ai")).toBe("false");
-    await api.deleteAttachment(2, "Sam Lee");
-    expect(fetch.mock.calls[2][0]).toBe("/api/attachments/2?reviewer=Sam%20Lee");
+    await api.deleteAttachment(2);
+    expect(fetch.mock.calls[2][0]).toBe("/api/attachments/2");
     expect(fetch.mock.calls[2][1].method).toBe("DELETE");
   });
 
-  it("approve and reject include the reviewer", async () => {
+  it("approve and reject send no reviewer name: the server uses the signed-in user", async () => {
     fetch.mockResolvedValue(ok({}));
-    await api.approve(5, "Sam", "edited");
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reviewer: "Sam", edited_draft: "edited" });
-    await api.reject(5, "Sam");
+    await api.approve(5, "edited");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ edited_draft: "edited" });
+    await api.reject(5);
     expect(fetch.mock.calls[1][0]).toBe("/api/replies/5/reject");
-    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ reviewer: "Sam" });
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({});
+  });
+
+  it("signs in, signs out and reads the current user", async () => {
+    fetch.mockResolvedValue(ok({ id: 1 }));
+    await api.login("anita.ops", "pw", true);
+    expect(fetch.mock.calls[0][0]).toBe("/api/auth/login");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ username: "anita.ops", password: "pw", keep_signed_in: true });
+    await api.logout();
+    expect(fetch.mock.calls[1][0]).toBe("/api/auth/logout");
+    await api.me();
+    expect(fetch.mock.calls[2][0]).toBe("/api/auth/me");
+  });
+
+  it("calls the unauthorized handler on a 401, except when signing in or checking who is signed in", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    fetch.mockResolvedValue(fail(401, { detail: "Sign in required" }));
+    await expect(api.tickets()).rejects.toThrow("Sign in required");
+    expect(handler).toHaveBeenCalledTimes(1);
+    await expect(api.login("a", "b", false)).rejects.toThrow();
+    await expect(api.me()).rejects.toThrow();
+    expect(handler).toHaveBeenCalledTimes(1);
+    setUnauthorizedHandler(() => {});
   });
 
   it("uploads files as multipart without forcing a JSON content type", async () => {
@@ -182,7 +205,7 @@ describe("api client", () => {
 
   it("shows string error details from the server", async () => {
     fetch.mockResolvedValue(fail(409, { detail: "reply already sent" }));
-    await expect(api.approve(1, "Sam")).rejects.toThrow("reply already sent");
+    await expect(api.approve(1)).rejects.toThrow("reply already sent");
   });
 
   it("formats FastAPI validation errors readably", async () => {

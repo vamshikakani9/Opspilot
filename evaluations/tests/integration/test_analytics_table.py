@@ -58,10 +58,10 @@ def test_other_tools_do_not_make_a_table(monkeypatch):
     assert _ask(monkeypatch, message(tool_use("ticket_summary", {})), _done())[2] is None
 
 
-def test_the_endpoint_returns_the_table_next_to_the_answer_and_sql(api, monkeypatch):
+def test_the_endpoint_returns_the_table_next_to_the_answer_and_sql(lead_api, monkeypatch):
     """The page gets answer, queries and table in one response."""
     monkeypatch.setattr(llm_client, "aclient", AsyncFakeClient(message(tool_use("run_select", {"sql": BY_CATEGORY})), _done()))
-    body = api.post("/api/analytics/ask", json={"question": "top categories?"}).json()
+    body = lead_api.post("/api/analytics/ask", json={"question": "top categories?"}).json()
     assert body["answer"] == "Billing leads." and body["queries"] == [{"sql": BY_CATEGORY, "ok": True}]
     assert body["table"]["rows"] == [["billing", "41"], ["technical", "29"]]
 

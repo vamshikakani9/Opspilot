@@ -30,10 +30,10 @@ def test_full_ticket_lifecycle(api, monkeypatch, side_effect_cleanup):
         assert db.query("SELECT COUNT(*) AS n FROM outbox WHERE ticket_id=?", (tid,))[0]["n"] == 0
 
         # 4. a human edits and approves: only now is it delivered
-        r = api.post(f"/api/replies/{rid}/approve", json={"reviewer": "Sam", "edited_draft": "Refund approved within 30 days."})
+        r = api.post(f"/api/replies/{rid}/approve", json={"edited_draft": "Refund approved within 30 days."})
         assert r.json()["status"] == "sent"
         detail = api.get(f"/api/tickets/{tid}").json()
-        assert detail["status"] == "resolved" and detail["replies"][0]["reviewer"] == "Sam"
+        assert detail["status"] == "resolved" and detail["replies"][0]["reviewer"] == "zz_test_specialist"
         sent = db.query("SELECT * FROM outbox WHERE ticket_id=?", (tid,))
         assert len(sent) == 1 and sent[0]["body"] == "Refund approved within 30 days." and sent[0]["to_email"] == "life@example.com"
 

@@ -13,4 +13,5 @@ paths:
 - T-SQL: `TOP`, not `LIMIT`; batches split by `GO`. A new table the analytics user may read needs `GRANT SELECT ... TO opspilot_ro` in a migration (see `mcp-and-readonly-sql.md`).
 - Direct `sqlcmd`: `-S "lpc:.\SQLEXPRESS" -E -C` (the plain name times out); `migrate.py` and the app use ODBC and are unaffected.
 - `backend/app/db.py` (`query`, `execute` returning `SCOPE_IDENTITY`, `audit`): every state-changing action writes to `audit_log` through `db.audit`; use `?` placeholders, never string-format user input into SQL.
-- Tables: `tickets`, `replies`, `documents`, `audit_log`, `api_usage`, `outbox`, `triage_batches`, `eval_results`, `ticket_attachments`, `schema_migrations`.
+- Tables: `tickets`, `replies`, `documents`, `audit_log`, `api_usage`, `outbox`, `triage_batches`, `eval_results`, `ticket_attachments`, `users`, `sessions`, `login_attempts` (migration 009, never granted to `opspilot_ro`), `schema_migrations`.
+- `python db\migrate.py --seed` also creates the 10 DEMO ONLY users (`db/seed_demo_users.py`) and refuses unless `ENV=development`.

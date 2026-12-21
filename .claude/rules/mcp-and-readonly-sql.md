@@ -10,7 +10,7 @@ paths:
 Do not loosen any of these layers:
 
 1. `run_select` checks the text first: no `;` (one statement), must start with `SELECT` or `WITH`, none of the `FORBIDDEN` keywords (write and DDL words, `exec`/`execute`, `into`, `revert`, `waitfor`, `xp_*`/`sp_*`, `openrowset`/`opendatasource`/`openquery`, and so on), and `audit_log` is refused by name.
-2. Every query runs as database user `opspilot_ro` via `EXECUTE AS USER` (created by `db/readonly_schema.sql`). It has `SELECT` on `tickets`, `replies` and `documents` only, so SQL Server itself blocks writes and hides `audit_log`, `api_usage` and `outbox`. The regex is a first filter; this is the real guarantee.
+2. Every query runs as database user `opspilot_ro` via `EXECUTE AS USER` (created by `db/readonly_schema.sql`). It has `SELECT` on `tickets`, `replies` and `documents` only, so SQL Server itself blocks writes and hides `audit_log`, `api_usage`, `outbox`, `users`, `sessions` and `login_attempts`. The regex is a first filter; this is the real guarantee.
 3. Fails closed: if `opspilot_ro` is missing, nothing runs.
 4. 15 second query timeout and a 200 row cap.
 5. The connection must `REVERT` in a `finally` before returning to the ODBC pool, otherwise the pool is poisoned ("session is in the kill state").

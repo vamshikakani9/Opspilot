@@ -27,6 +27,9 @@ def test_queries_run_as_the_read_only_user():
     "UPDATE tickets SET status='x' WHERE 1=0",
     "INSERT documents (title, content) VALUES ('a','b')",
     "SELECT * FROM audit_log",
+    "SELECT * FROM users",
+    "SELECT * FROM sessions",
+    "SELECT * FROM login_attempts",
     "SELECT * FROM api_usage",
     "SELECT * FROM outbox",
 ])

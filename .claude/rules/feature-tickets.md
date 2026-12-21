@@ -30,15 +30,15 @@ paths:
   - Audit `triage_retry` ("Analysis retried" in steps). Never a third try: at most two paid calls per ticket.
   - Refusals, cut-off answers and API errors are not retried here (SDK retries transient errors).
   - Covers manual, auto-triage and single-ticket paths; batch results are not retried (failed ticket stays `new` for the next backlog run).
-- **Edit a ticket (BR-01):** `PATCH /api/tickets/{id}` takes required `reviewer` (audit actor) plus any of `subject`, `body` (non-empty, trimmed, same limits as creation), `status`, `category`, `priority`.
+- **Edit a ticket (BR-01):** `PATCH /api/tickets/{id}` takes any of `subject`, `body` (non-empty, trimmed, same limits as creation), `status`, `category`, `priority`.
   - Category/priority use the enums in `agent.TRIAGE_TOOL`. Status only `new`, `triaged` or `resolved` (`drafted` comes from drafting); 409 while a reply is `pending`, so a ticket can't be closed under a draft that could still be sent.
   - Resolving sets `resolved_at`; reopening clears it. Only changed fields are written; no change means no audit row.
   - Each edit is an audit `ticket_edited` row tied to the ticket, `outcome` lists the changes (ticket text not logged).
   - Editing text doesn't touch existing drafts or the AI triage: use Regenerate / Triage again. Customer email and sentiment can't be edited.
   - UI: "Edit ticket" on the ticket page (`EditTicket` in `Tickets.jsx`).
-- **Regenerate draft:** `POST /api/replies/{id}/regenerate` (reviewer required, reply must be `pending`) runs `agent.draft` first, then rejects the old reply through `_decide` (audit `reply_rejected`, detail `reply=N regenerated as reply=M`), so a Claude failure leaves the current draft pending.
+- **Regenerate draft:** `POST /api/replies/{id}/regenerate` (reply must be `pending`) runs `agent.draft` first, then rejects the old reply through `_decide` (audit `reply_rejected`, detail `reply=N regenerated as reply=M`), so a Claude failure leaves the current draft pending.
   - New draft is written from the ticket alone (old draft not sent to Claude) and still ends pending.
-  - UI button sits next to Reject and asks first if the reviewer edited the draft.
+  - UI button sits next to Reject and asks first if the person edited the draft.
 - **Customer history (BR-08):** `app/history.py` backs two read-only agent tools.
   - `get_customer_history` (no input): the customer's other tickets, newest 10 (id, date, status, category, priority, subject, summary, whether a reply was sent).
   - `get_ticket(ticket_id)`: one earlier ticket in full, with replies actually `sent` (never pending/rejected drafts).
@@ -49,10 +49,10 @@ paths:
 - **Sending:** `backend/app/outbox.py` `deliver()` is the only way a reply leaves the system, called from `_decide` in `main.py` before marking `sent`.
   - Transport from `OUTBOUND_TRANSPORT` (default `mock`: records a row in `outbox`). Add real transports to `outbox.TRANSPORTS`.
   - Delivery failure: reply stays `pending`, API returns 502.
-- Approve/reject require a non-empty `reviewer` name (UI stores it in localStorage); it is the audit `actor`. No real logins.
-- **Planned, not built until Steps 1-5 (Requirement 1, BR-19 to BR-23; brief in `brd/`):** the lines above about the typed reviewer change when it lands.
-  - The signed-in user is the actor; only the assignee or an `ops_lead` can approve; only the lead or the current assignee can reassign (reason required, audited; the lead may override capacity with a warning).
+- **Sign-in (built, Step 1, BR-19):** no endpoint takes a typed `reviewer`; the signed-in ops user (`auth.require_ops`) is the audit `actor`, `replies.reviewer` and `ticket_attachments.added_by`. Any ops user can approve until Step 2.
+- **Planned, not built until Steps 2-5 (Requirement 1, BR-20 to BR-23; brief in `brd/`):**
+  - Only the assignee or an `ops_lead` can approve; only the lead or the current assignee can reassign (reason required, audited; the lead may override capacity with a warning).
   - Tickets get `assigned_to`, `assignment_reason`, `assignment_source` (`claude`, `fallback`, `manual`, `needs_lead`), `similar_ticket_id`, `assigned_at`. Needs a lead is `assigned_to` NULL with `needs_lead`, not a new status. Open = status not `resolved`.
-  - One Claude call analyses and proposes the assignee (enum built per request from valid candidates, prompt `triage` v6). Code validates; the capacity check and assignment are one atomic step; a failed call goes to Needs a lead; an invalid assignee uses the scoring fallback; batch results re-check capacity when applied.
+  - One Claude call analyses and proposes the assignee (enum built per request from valid candidates, prompt `triage` v6; v6 also changes "for a support agent" in v4 and v5 to "for an ops user", since agent means only the AI). Code validates; the capacity check and assignment are one atomic step; a failed call goes to Needs a lead; an invalid assignee uses the scoring fallback; batch results re-check capacity when applied.
   - Scoring and the hard rules: `docs/assignment-scoring.md` is the source of truth (the lead's urgent bonus applies only when no main-expertise specialist has capacity). Decisions are logged in `docs/decisions.md`.
   - Claude may assign but can never send or approve. New code goes in `auth.py`, `assignment.py`, `portal.py`, not `main.py`. People are "ops users" (`ops_specialist`, `ops_lead`); "agent" means only the AI reply agent.

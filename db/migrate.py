@@ -2,7 +2,7 @@
 
     python db/migrate.py            apply pending migrations
     python db/migrate.py --status   list applied / pending
-    python db/migrate.py --seed     also load demo data from db/seed.sql (idempotent, not tracked)
+    python db/migrate.py --seed     also load demo data from db/seed.sql and the DEMO ONLY users (needs ENV=development)
 
 Applied migrations are recorded in dbo.schema_migrations with a checksum. Editing a migration after it was
 applied is an error: add a new numbered file instead. Migrations are split on lines containing only GO.
@@ -88,6 +88,12 @@ def status(directory: Path = MIGRATIONS, conn: str = DB_CONN) -> dict:
 
 def run(directory: Path = MIGRATIONS, conn: str = DB_CONN, seed: bool = False) -> list[str]:
     """Apply pending migrations. Returns the names applied (empty if already up to date)."""
+    if seed:
+        import seed_demo_users  # refuses unless ENV=development; checked first so nothing is half seeded
+        try:
+            seed_demo_users.require_development()
+        except RuntimeError as e:
+            raise MigrationError(str(e)) from e
     _ensure_database(conn)
     applied_now = []
     with pyodbc.connect(conn, autocommit=True) as c:
@@ -107,6 +113,8 @@ def run(directory: Path = MIGRATIONS, conn: str = DB_CONN, seed: bool = False) -
             applied_now.append(path.name)
         if seed:
             _run_script(cur, SEED.read_text(encoding="utf-8"))
+            cur.execute(f"USE [{_db_name(conn)}]")
+            seed_demo_users.seed(cur)
     return applied_now
 
 

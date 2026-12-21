@@ -31,7 +31,8 @@ pip install -r backend\requirements.txt
 # 2. Configuration
 copy .env.example .env          # then put your ANTHROPIC_API_KEY in .env (see "Without a key" below)
 
-# 3. Database: creates it, applies migrations, loads demo data (safe to re-run)
+# 3. Database: creates it, applies migrations, loads demo data and the DEMO ONLY users (safe to re-run;
+#    the users need ENV=development, which .env.example sets). Sign in as anita.ops, sara.lead, ... (see brd/)
 python db\migrate.py --seed
 
 # 4. Backend (terminal 1)
@@ -66,7 +67,7 @@ analytics return a clear "Claude is not configured" error, and the UI shows a ba
 | `backend/hooks/` | Pre/post-tool hooks wrapped around every agent tool call |
 | `backend/usage_tracking/` | Token counting, cost calculation, usage logging and the usage dashboard |
 | `mcp_server/` | The analytics MCP server (read-only) |
-| `db/` | `migrations/NNN_*.sql`, `migrate.py` (runner), `seed.sql` (demo data) |
+| `db/` | `migrations/NNN_*.sql`, `migrate.py` (runner), `seed.sql` (demo data), `seed_demo_users.py` (DEMO ONLY accounts) |
 | `frontend/` | React UI: Tickets, Documents, Ask Docs, Outbox, Audit, Analytics, Usage |
 | `evaluations/` | Unit, integration and AI-quality tests; see `evaluations/README.md` |
 | `.claude/` | Claude Code hooks and project skills for working on this repo |
@@ -121,5 +122,5 @@ frontend tests and build.
 Built and tested against a scripted fake Claude; the real API has not been exercised yet (see
 `evaluations/LIVE_RUN.md`). Outbound sending uses a local mock transport (a real one such as SMTP is not wired up).
 Documents can be pasted or uploaded (.txt, .md, .csv, .json, .log, and PDFs with selectable text; no Word files or OCR).
-There are no user logins: reviewers just enter a name. Document search is keyword ranking, not embeddings
+People sign in with a username and password (demo users are seeded with `ENV=development`); there is no password reset, SSO or passkey. Document search is keyword ranking, not embeddings
 (SQL Server Full-Text Search isn't installed on Express).

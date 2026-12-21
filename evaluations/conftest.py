@@ -7,6 +7,7 @@ import pytest
 from dotenv import load_dotenv
 
 import features
+from helpers import TEST_PASSWORD, signed_in_client
 
 os.environ.setdefault("AUTO_TRIAGE", "0")  # tests that want it monkeypatch app.main.AUTO_TRIAGE; set before app.config is imported
 
@@ -123,9 +124,42 @@ def make_ticket(side_effect_cleanup):
         db.execute("DELETE FROM tickets WHERE id=?", (tid,))
 
 
-@pytest.fixture
-def api():
-    from fastapi.testclient import TestClient
+@pytest.fixture(scope="session")
+def test_users():
+    """Creates one temporary user per role for the whole run and deletes them (and their sessions) at the end."""
+    from app import db
+    from app.auth import hash_password
+    pw, users = hash_password(TEST_PASSWORD), {}
+    for key, role in (("specialist", "ops_specialist"), ("lead", "ops_lead"), ("customer", "customer")):
+        name = f"zz_test_{key}"
+        db.execute("DELETE FROM users WHERE username=?", (name,))
+        uid = db.execute("INSERT users (username, display_name, password_hash, role) VALUES (?,?,?,?)",
+                         (name, f"Test {key}", pw, role))
+        users[key] = {"id": uid, "username": name, "role": role}
+    yield users
+    for u in users.values():
+        db.execute("DELETE FROM users WHERE id=?", (u["id"],))
 
-    from app.main import app
-    return TestClient(app)
+
+@pytest.fixture
+def api(test_users):
+    """A client signed in as an ops specialist, the usual caller of the ops routes."""
+    return signed_in_client(test_users["specialist"])
+
+
+@pytest.fixture
+def lead_api(test_users):
+    """A client signed in as the ops lead."""
+    return signed_in_client(test_users["lead"])
+
+
+@pytest.fixture
+def customer_api(test_users):
+    """A client signed in as a customer."""
+    return signed_in_client(test_users["customer"])
+
+
+@pytest.fixture
+def anon_api():
+    """A client that is not signed in."""
+    return signed_in_client()

@@ -23,7 +23,7 @@ paths:
   - After the stream `check_answer` removes citations naming no provided document and cuts a not-found reply down to the fixed sentence. The `done` event carries the checked answer, cited sources, and a `warning` when an answer cites nothing.
   - Each question audited as `ask_docs` (counts and prompt versions, not its text).
   - UI `AskDocs.jsx` reads the stream via `api.askDocs`; each question stands alone (earlier turns not sent).
-- **Use in a reply (BR-07):** `POST /api/tickets/{id}/replies` (reviewer, `draft` text, optional `source_doc_ids`) saves text a person chose (here an Ask Docs answer, `[n]` markers removed by the UI) as a `pending` reply and sets the ticket `drafted`.
+- **Use in a reply (BR-07):** `POST /api/tickets/{id}/replies` (`draft` text, optional `source_doc_ids`; the signed-in user is the actor) saves text a person chose (here an Ask Docs answer, `[n]` markers removed by the UI) as a `pending` reply and sets the ticket `drafted`.
   - Never sent directly: goes through the normal approve endpoint.
   - 409 for a resolved ticket or one already having a pending draft. Only ids of existing documents are stored in `replies.sources`. Audit `reply_from_docs` (steps: "Draft added from Ask Docs").
   - Ask Docs offers it after a found answer: ticket picker of open tickets, then "Open ticket" via `App`'s `openTicket` hand-off to `Tickets`' `openId`.

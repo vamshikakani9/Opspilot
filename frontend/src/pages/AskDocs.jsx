@@ -19,7 +19,7 @@ function CitedText({ text, docs }) {
 const forCustomer = (answer) => answer.replace(/\s*\[\d+\]/g, "").trim();
 
 /** "Use in a reply": saves an answer as a pending draft on a chosen open ticket. Nothing is sent; the draft still needs approval. */
-function UseInReply({ turn, reviewer, onOpenTicket, onClose }) {
+function UseInReply({ turn, onOpenTicket, onClose }) {
   const { data: tickets, error: loadError } = useLoad(() => api.tickets(), []);
   const [tid, setTid] = useState("");
   const [saving, setSaving] = useState(false);
@@ -31,7 +31,7 @@ function UseInReply({ turn, reviewer, onOpenTicket, onClose }) {
     setSaving(true);
     setError("");
     try {
-      await api.addReply(Number(tid), reviewer, forCustomer(turn.answer), turn.sources.map((s) => s.id));
+      await api.addReply(Number(tid), forCustomer(turn.answer), turn.sources.map((s) => s.id));
       setAdded(Number(tid));
     } catch (e) {
       setError(e.message);
@@ -57,10 +57,9 @@ function UseInReply({ turn, reviewer, onOpenTicket, onClose }) {
       {loadError && <p className="error">{loadError}</p>}
       {tickets && open.length === 0 && <p className="meta">There are no open tickets.</p>}
       <p className="meta">The source numbers are removed, and you can edit the text on the ticket before approving.</p>
-      {!reviewer && <p className="meta">Enter your reviewer name (bottom left) to add a draft.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
-        <button className="ok" disabled={!tid || !reviewer || saving} onClick={add}>{saving ? "Adding…" : "Add to draft"}</button>
+        <button className="ok" disabled={!tid || saving} onClick={add}>{saving ? "Adding…" : "Add to draft"}</button>
         <button disabled={saving} onClick={onClose}>Cancel</button>
       </div>
     </div>
@@ -68,7 +67,7 @@ function UseInReply({ turn, reviewer, onOpenTicket, onClose }) {
 }
 
 /** One question and its answer: streams in, then shows citations, a warning if none were given, or the not-found note. */
-function Turn({ t, reviewer, onOpenTicket }) {
+function Turn({ t, onOpenTicket }) {
   const [copied, setCopied] = useState(false);
   const [using, setUsing] = useState(false);
   // Copies the answer text to the clipboard and briefly shows "Copied"; a blocked clipboard just leaves the label alone.
@@ -95,13 +94,13 @@ function Turn({ t, reviewer, onOpenTicket }) {
         )}
         {working && t.answer && <span className="meta">Writing…</span>}
       </div>
-      {using && <UseInReply turn={t} reviewer={reviewer} onOpenTicket={onOpenTicket} onClose={() => setUsing(false)} />}
+      {using && <UseInReply turn={t} onOpenTicket={onOpenTicket} onClose={() => setUsing(false)} />}
     </>
   );
 }
 
 /** Answers questions from the uploaded documents only, streamed, with numbered sources (BR-05, BR-06). */
-export default function AskDocs({ go, reviewer = "", onOpenTicket }) {
+export default function AskDocs({ go, canUpload = true, onOpenTicket }) {
   const [q, setQ] = useState("");
   const [turns, setTurns] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -144,7 +143,7 @@ export default function AskDocs({ go, reviewer = "", onOpenTicket }) {
       <div className="askdocs">
         <div>
           {turns.length === 0 && <p className="empty">Ask a question about your documents. If they do not hold the answer, you will be told so instead of getting a guess.</p>}
-          {turns.map((t) => <Turn key={t.id} t={t} reviewer={reviewer} onOpenTicket={onOpenTicket} />)}
+          {turns.map((t) => <Turn key={t.id} t={t} onOpenTicket={onOpenTicket} />)}
           <form onSubmit={submit} className="ask">
             <input aria-label="Question" value={q} maxLength={2000} onChange={(e) => setQ(e.target.value)} placeholder="Ask anything about your docs…" />
             {busy ? <button type="button" onClick={() => abort.current?.abort()}>Stop</button> : <button disabled={!q.trim()}>Ask</button>}
@@ -160,7 +159,7 @@ export default function AskDocs({ go, reviewer = "", onOpenTicket }) {
           <div className="card kb">
             <strong>Knowledge base</strong>
             <p className="meta">{docs ? `${docs.length} document${docs.length === 1 ? "" : "s"}` : "Loading…"}</p>
-            <button onClick={() => go?.("documents")}>Upload documents</button>
+            <button onClick={() => go?.("documents")}>{canUpload ? "Upload documents" : "View documents"}</button>
           </div>
         </aside>
       </div>

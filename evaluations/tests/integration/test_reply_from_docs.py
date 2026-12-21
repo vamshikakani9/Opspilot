@@ -5,12 +5,12 @@ import pytest
 
 from app import db
 
-ME = {"reviewer": "eval-reviewer"}
+ME = "zz_test_specialist"  # the signed-in user of the `api` fixture
 
 
 def _add(api, tid, draft="Annual plans can be refunded within 30 days.", **extra):
     """Posts a draft to a ticket and returns the response."""
-    return api.post(f"/api/tickets/{tid}/replies", json={**ME, "draft": draft, **extra})
+    return api.post(f"/api/tickets/{tid}/replies", json={"draft": draft, **extra})
 
 
 def _replies(tid):
@@ -58,7 +58,7 @@ def test_it_still_needs_a_person_to_approve_before_it_is_sent(api, make_ticket):
     """The added draft goes through the same approve endpoint as an agent draft."""
     tid = make_ticket()
     rid = _add(api, tid).json()["reply_id"]
-    assert api.post(f"/api/replies/{rid}/approve", json=ME).status_code == 200
+    assert api.post(f"/api/replies/{rid}/approve", json={}).status_code == 200
     assert db.query("SELECT status FROM replies WHERE id=?", (rid,))[0]["status"] == "sent"
     assert db.query("SELECT COUNT(*) AS n FROM outbox WHERE reply_id=?", (rid,))[0]["n"] == 1
 
@@ -83,13 +83,12 @@ def test_an_unknown_ticket_is_404(api):
 
 
 @pytest.mark.parametrize("body", [
-    {"draft": "x"}, {"reviewer": "", "draft": "x"}, {"reviewer": "   ", "draft": "x"},
-    {"reviewer": "me"}, {"reviewer": "me", "draft": ""}, {"reviewer": "me", "draft": "  \n "},
-    {"reviewer": "me", "draft": "d" * 10001}, {"reviewer": "me", "draft": "x", "source_doc_ids": ["a"]},
-    {"reviewer": "me", "draft": "x", "source_doc_ids": list(range(21))},
+    {}, {"draft": ""}, {"draft": "  \n "},
+    {"draft": "d" * 10001}, {"draft": "x", "source_doc_ids": ["a"]},
+    {"draft": "x", "source_doc_ids": list(range(21))},
 ])
 def test_invalid_requests_are_422_and_save_nothing(api, make_ticket, body):
-    """A reviewer name and non-empty text are required, and the limits are enforced."""
+    """Non-empty text is required, and the limits are enforced."""
     tid = make_ticket()
     assert api.post(f"/api/tickets/{tid}/replies", json=body).status_code == 422
     assert _replies(tid) == [] and db.query("SELECT status FROM tickets WHERE id=?", (tid,))[0]["status"] == "new"
@@ -116,7 +115,7 @@ def test_a_rejected_draft_does_not_block_a_new_one(api, make_ticket):
     """Once the earlier draft is rejected, a new one can be added."""
     tid = make_ticket()
     first = _add(api, tid).json()["reply_id"]
-    api.post(f"/api/replies/{first}/reject", json=ME)
+    api.post(f"/api/replies/{first}/reject", json={})
     assert _add(api, tid, draft="better").status_code == 201
 
 
@@ -125,6 +124,6 @@ def test_the_addition_is_audited_with_who_and_which_documents(api, make_ticket, 
     tid = make_ticket()
     rid = _add(api, tid, source_doc_ids=doc_ids).json()["reply_id"]
     row = db.query("SELECT actor, detail, outcome FROM audit_log WHERE action='reply_from_docs' AND ticket_id=?", (tid,))[0]
-    assert row["actor"] == "eval-reviewer" and row["detail"] == f"ticket={tid} reply={rid} docs={doc_ids[0]},{doc_ids[1]}"
+    assert row["actor"] == ME and row["detail"] == f"ticket={tid} reply={rid} docs={doc_ids[0]},{doc_ids[1]}"
     assert "needs approval" in row["outcome"]
     assert "reply_from_docs" in [s["action"] for s in api.get(f"/api/tickets/{tid}/steps").json()]

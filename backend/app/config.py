@@ -27,6 +27,11 @@ CLAUDE_MAX_RETRIES = int(os.getenv("CLAUDE_MAX_RETRIES", "2"))  # SDK retries 42
 # Triage every new ticket in the background right after it is created. Each one is a paid Claude call; set 0 to turn it off.
 AUTO_TRIAGE = os.getenv("AUTO_TRIAGE", "1").strip().lower() not in ("0", "false", "no", "off", "")
 
+# "development" allows the DEMO ONLY user seed; anything else refuses it.
+ENV = os.getenv("ENV", "").strip().lower()
+# Set 1 when the app is served over https, so the session cookie is only sent encrypted.
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "0").strip().lower() in ("1", "true", "yes", "on")
+
 DB_CONN = os.environ.get(
     "DB_CONN",
     r"DRIVER={ODBC Driver 18 for SQL Server};SERVER=.\SQLEXPRESS;DATABASE=opspilot;"

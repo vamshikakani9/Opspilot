@@ -1,3 +1,10 @@
+let onUnauthorized = () => {};
+
+/** Registers what to do when the server says the session is over (a 401 on any call except signing in). */
+export function setUnauthorizedHandler(fn) {
+  onUnauthorized = fn;
+}
+
 function message(detail, fallback) {
   if (Array.isArray(detail)) return detail.map((d) => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`).join("; ");
   return typeof detail === "string" ? detail : fallback;
@@ -18,6 +25,7 @@ async function req(path, opts = {}) {
   }
   if (!r.ok) {
     const body = await r.json().catch(() => ({}));
+    if (r.status === 401 && path !== "/auth/login" && path !== "/auth/me") onUnauthorized();
     throw new Error(message(body.detail, r.statusText || `Request failed (${r.status})`));
   }
   return r.json();
@@ -30,28 +38,30 @@ const qs = (o) => {
 
 export const api = {
   health: () => req("/health"),
+  me: () => req("/auth/me"),
+  login: (username, password, keepSignedIn) => req("/auth/login", { method: "POST", body: { username, password, keep_signed_in: keepSignedIn } }),
+  logout: () => req("/auth/logout", { method: "POST" }),
   tickets: (filters = {}) => req(`/tickets${qs(filters)}`),
   ticket: (id) => req(`/tickets/${id}`),
   steps: (id) => req(`/tickets/${id}/steps`),
   backlogStatus: () => req("/triage/backlog"),
   startBacklog: () => req("/triage/backlog", { method: "POST" }),
-  updateTicket: (id, reviewer, fields) => req(`/tickets/${id}`, { method: "PATCH", body: { reviewer, ...fields } }),
+  updateTicket: (id, fields) => req(`/tickets/${id}`, { method: "PATCH", body: fields }),
   createTicket: (t, { defer = false } = {}) => req(`/tickets${defer ? "?defer_triage=true" : ""}`, { method: "POST", body: t }),
   autoTriage: (id) => req(`/tickets/${id}/auto-triage`, { method: "POST" }),
-  addAttachment: (id, file, reviewer, allowAi) => {
+  addAttachment: (id, file, allowAi) => {
     const form = new FormData();
     form.append("file", file);
-    form.append("reviewer", reviewer);
     form.append("allow_ai", allowAi ? "true" : "false");
     return req(`/tickets/${id}/attachments`, { method: "POST", body: form });
   },
-  deleteAttachment: (id, reviewer) => req(`/attachments/${id}?reviewer=${encodeURIComponent(reviewer)}`, { method: "DELETE" }),
+  deleteAttachment: (id) => req(`/attachments/${id}`, { method: "DELETE" }),
   triage: (id) => req(`/tickets/${id}/triage`, { method: "POST" }),
   draft: (id) => req(`/tickets/${id}/draft`, { method: "POST" }),
-  addReply: (id, reviewer, draft, source_doc_ids) => req(`/tickets/${id}/replies`, { method: "POST", body: { reviewer, draft, source_doc_ids } }),
-  approve: (rid, reviewer, edited_draft) => req(`/replies/${rid}/approve`, { method: "POST", body: { reviewer, edited_draft } }),
-  regenerate: (rid, reviewer) => req(`/replies/${rid}/regenerate`, { method: "POST", body: { reviewer } }),
-  reject: (rid, reviewer) => req(`/replies/${rid}/reject`, { method: "POST", body: { reviewer } }),
+  addReply: (id, draft, source_doc_ids) => req(`/tickets/${id}/replies`, { method: "POST", body: { draft, source_doc_ids } }),
+  approve: (rid, edited_draft) => req(`/replies/${rid}/approve`, { method: "POST", body: { edited_draft } }),
+  regenerate: (rid) => req(`/replies/${rid}/regenerate`, { method: "POST", body: {} }),
+  reject: (rid) => req(`/replies/${rid}/reject`, { method: "POST", body: {} }),
   /** Streams an Ask Docs answer: calls onEvent for every server-sent event and resolves when the stream ends.
    *  A refused request (validation, 5xx) rejects with the server's reason; failures mid-stream arrive as an "error" event. */
   askDocs: async (question, { onEvent, signal } = {}) => {
@@ -64,6 +74,7 @@ export const api = {
     }
     if (!r.ok) {
       const body = await r.json().catch(() => ({}));
+      if (r.status === 401) onUnauthorized();
       throw new Error(message(body.detail, r.statusText || `Request failed (${r.status})`));
     }
     // Parses one event block (its "data:" line) and passes it to onEvent.

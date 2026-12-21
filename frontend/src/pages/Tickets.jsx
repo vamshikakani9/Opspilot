@@ -35,7 +35,7 @@ function AttachmentPicker({ files, onFiles, allowAi, onAllowAi }) {
   );
 }
 
-function NewTicket({ onCreated, onCancel, reviewer = "" }) {
+function NewTicket({ onCreated, onCancel }) {
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +52,7 @@ function NewTicket({ onCreated, onCancel, reviewer = "" }) {
       const t = await api.createTicket(f, { defer: files.length > 0 });
       const problems = [];
       for (const file of files) {
-        try { await api.addAttachment(t.id, file, reviewer, allowAi); } catch (x) { problems.push(`${file.name}: ${x.message}`); }
+        try { await api.addAttachment(t.id, file, allowAi); } catch (x) { problems.push(`${file.name}: ${x.message}`); }
       }
       if (files.length > 0) await api.autoTriage(t.id).catch(() => {});
       setF(EMPTY);
@@ -69,11 +69,10 @@ function NewTicket({ onCreated, onCancel, reviewer = "" }) {
       <input placeholder="Subject" value={f.subject} onChange={set("subject")} required maxLength={300} />
       <textarea rows={5} placeholder="Describe the issue" value={f.body} onChange={set("body")} required />
       <AttachmentPicker files={files} onFiles={setFiles} allowAi={allowAi} onAllowAi={setAllowAi} />
-      {files.length > 0 && !reviewer && <p className="meta">Enter your reviewer name (bottom left) to attach files.</p>}
       {err && <p className="error">{err}</p>}
       <div className="actions">
         {made ? <button type="button" className="ok" onClick={() => onCreated(made)}>Open ticket #{made}</button>
-          : <button className="ok" disabled={busy || (files.length > 0 && !reviewer)}>{busy ? "Creating…" : "Create"}</button>}
+          : <button className="ok" disabled={busy}>{busy ? "Creating…" : "Create"}</button>}
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -131,7 +130,7 @@ function Stat({ label, value, tone = "" }) {
   return <div className="stat"><div className="meta">{label}</div><strong className={tone}>{value}</strong></div>;
 }
 
-function Inbox({ onOpen, reviewer }) {
+function Inbox({ onOpen }) {
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
@@ -148,7 +147,7 @@ function Inbox({ onOpen, reviewer }) {
         <BacklogTriage pending={all.filter((t) => t.status === "new").length} onActive={setBatchActive} />
         <button className="ok" onClick={() => setCreating(!creating)}>{creating ? "Close form" : "+ New ticket"}</button>
       </PageHeader>
-      {creating && <NewTicket reviewer={reviewer} onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); onOpen(id); }} />}
+      {creating && <NewTicket onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); onOpen(id); }} />}
       <div className="stats">
         <Stat label="Open tickets" value={all.filter((t) => t.status !== "resolved").length} />
         <Stat label="High priority" value={all.filter(FILTERS[1][2]).length} tone="warn" />
@@ -246,8 +245,8 @@ const PRIORITIES = ["low", "medium", "high", "urgent"];
 const MANUAL_STATUSES = ["new", "triaged", "resolved"];
 
 /** Form for correcting a ticket's text, status, category and priority; sends only what changed.
- *  The status is locked while a draft awaits approval, and a reviewer name is needed because the edit is audited. */
-function EditTicket({ t, reviewer, hasPending, onSaved, onCancel }) {
+ *  The status is locked while a draft awaits approval; the edit is audited under the signed-in user. */
+function EditTicket({ t, hasPending, onSaved, onCancel }) {
   const [f, setF] = useState({ subject: t.subject, body: t.body, status: t.status, category: t.category || "", priority: t.priority || "" });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -258,7 +257,7 @@ function EditTicket({ t, reviewer, hasPending, onSaved, onCancel }) {
     if (Object.keys(changes).length === 0) { onCancel(); return; }
     setSaving(true);
     setError("");
-    try { await api.updateTicket(t.id, reviewer, changes); await onSaved(); } catch (e) { setError(e.message); setSaving(false); }
+    try { await api.updateTicket(t.id, changes); await onSaved(); } catch (e) { setError(e.message); setSaving(false); }
   };
   return (
     <div className="card edit-ticket">
@@ -286,10 +285,9 @@ function EditTicket({ t, reviewer, hasPending, onSaved, onCancel }) {
         </label>
       </div>
       {hasPending && <p className="meta">Approve or reject the pending draft before changing the status. Editing the message does not change that draft: use Regenerate for a new one.</p>}
-      {!reviewer && <p className="meta">Enter your reviewer name (bottom left) to save changes.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
-        <button className="ok" disabled={saving || !reviewer || !f.subject.trim() || !f.body.trim()} onClick={save}>{saving ? "Saving…" : "Save changes"}</button>
+        <button className="ok" disabled={saving || !f.subject.trim() || !f.body.trim()} onClick={save}>{saving ? "Saving…" : "Save changes"}</button>
         <button disabled={saving} onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -297,7 +295,7 @@ function EditTicket({ t, reviewer, hasPending, onSaved, onCancel }) {
 }
 
 /** The ticket's screenshots and PDFs, with who may read each, and a form to add more. Anyone can open a file; Claude only reads ticked ones. */
-function Attachments({ t, reviewer, onChanged }) {
+function Attachments({ t, onChanged }) {
   const [files, setFiles] = useState([]);
   const [allowAi, setAllowAi] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -313,7 +311,7 @@ function Attachments({ t, reviewer, onChanged }) {
     const warnings = [];
     for (const file of files) {
       try {
-        const r = await api.addAttachment(t.id, file, reviewer, allowAi);
+        const r = await api.addAttachment(t.id, file, allowAi);
         if (r.warning) warnings.push(`${file.name}: ${r.warning}`);
       } catch (x) { problems.push(`${file.name}: ${x.message}`); }
     }
@@ -326,7 +324,7 @@ function Attachments({ t, reviewer, onChanged }) {
   };
   const remove = async (a) => {
     if (!window.confirm(`Remove ${a.filename}?`)) return;
-    try { await api.deleteAttachment(a.id, reviewer); await onChanged(); } catch (x) { setError(x.message); }
+    try { await api.deleteAttachment(a.id); await onChanged(); } catch (x) { setError(x.message); }
   };
   const access = (a) => (!a.allow_ai ? "Not shared with Claude" : a.kind === "pdf" && !a.has_text ? "Claude cannot read it (no text, looks like a scan)" : "Claude can read this");
   return (
@@ -339,20 +337,19 @@ function Attachments({ t, reviewer, onChanged }) {
             {a.kind === "image" && <img src={`/api/attachments/${a.id}`} alt={a.filename} width="56" height="56" />}
             <span><a href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer">{a.filename}</a>
               <span className="meta"> · {a.kind === "pdf" ? "PDF" : "image"} · {Math.max(1, Math.round(a.size_bytes / 1024))} KB · {access(a)}</span></span>
-            <button className="danger" disabled={!reviewer} onClick={() => remove(a)} aria-label={`Remove ${a.filename}`}>Remove</button>
+            <button className="danger" onClick={() => remove(a)} aria-label={`Remove ${a.filename}`}>Remove</button>
           </li>
         ))}
       </ul>
       <AttachmentPicker files={files} onFiles={setFiles} allowAi={allowAi} onAllowAi={setAllowAi} />
-      {files.length > 0 && !reviewer && <p className="meta">Enter your reviewer name (bottom left) to attach files.</p>}
-      {files.length > 0 && <div className="actions"><button className="ok" disabled={busy || !reviewer} onClick={add}>{busy ? "Adding…" : "Add"}</button></div>}
+      {files.length > 0 && <div className="actions"><button className="ok" disabled={busy} onClick={add}>{busy ? "Adding…" : "Add"}</button></div>}
       {error && <p className="error" role="alert">{error}</p>}
       {notes.map((n, i) => <p key={i} className="meta" role="status">{n}</p>)}
     </section>
   );
 }
 
-function TicketDetail({ id, reviewer, onBack }) {
+function TicketDetail({ id, onBack }) {
   // A brand-new ticket is analysed in the background within seconds, so check often until that has happened.
   const [pollMs, setPollMs] = useState(3000);
   const { data: t, error: loadError, reload: reloadTicket } = useLoad(() => api.ticket(id), [id], pollMs);
@@ -379,7 +376,7 @@ function TicketDetail({ id, reviewer, onBack }) {
   const regenerate = (r) => {
     const edited = edit[r.id] !== undefined && edit[r.id] !== r.draft;
     if (edited && !window.confirm("Discard your edits and have Claude write a new draft?")) return;
-    run("regenerate", () => api.regenerate(r.id, reviewer));
+    run("regenerate", () => api.regenerate(r.id));
   };
   const back = <button className="link back" onClick={onBack}>← All tickets</button>;
   if (loadError) return <main>{back}<p className="error">{loadError}</p></main>;
@@ -396,7 +393,7 @@ function TicketDetail({ id, reviewer, onBack }) {
       <div className="detail-grid">
         <div>
           {editing ? (
-            <EditTicket t={t} reviewer={reviewer} hasPending={t.replies.some((r) => r.status === "pending")}
+            <EditTicket t={t} hasPending={t.replies.some((r) => r.status === "pending")}
               onCancel={() => setEditing(false)} onSaved={async () => { await reload(); setEditing(false); }} />
           ) : (
             <div className="card">
@@ -421,7 +418,7 @@ function TicketDetail({ id, reviewer, onBack }) {
             </button>
           </div>
           {error && <p className="error">{error}</p>}
-          <Attachments t={t} reviewer={reviewer} onChanged={reload} />
+          <Attachments t={t} onChanged={reload} />
           <h3>Replies</h3>
           {t.replies.length === 0 && <p className="empty">No drafts yet. “Draft reply” asks Claude to search the documents and write one for you to review.</p>}
           {t.replies.map((r) => (
@@ -434,14 +431,13 @@ function TicketDetail({ id, reviewer, onBack }) {
                 <>
                   <textarea rows={9} aria-label="Draft reply" value={edit[r.id] ?? r.draft}
                     onChange={(e) => setEdit({ ...edit, [r.id]: e.target.value })} />
-                  {!reviewer && <p className="meta">Enter your reviewer name (bottom left) to approve, reject or regenerate.</p>}
                   <div className="actions">
-                    <button className="ok" disabled={!!busy || !reviewer}
-                      onClick={() => run("approve", () => api.approve(r.id, reviewer, edit[r.id] ?? null))}>
+                    <button className="ok" disabled={!!busy}
+                      onClick={() => run("approve", () => api.approve(r.id, edit[r.id] ?? null))}>
                       Approve &amp; send</button>
-                    <button className="danger" disabled={!!busy || !reviewer}
-                      onClick={() => run("reject", () => api.reject(r.id, reviewer))}>Reject</button>
-                    <button disabled={!!busy || !reviewer} title="Reject this draft and have Claude write a new one"
+                    <button className="danger" disabled={!!busy}
+                      onClick={() => run("reject", () => api.reject(r.id))}>Reject</button>
+                    <button disabled={!!busy} title="Reject this draft and have Claude write a new one"
                       onClick={() => regenerate(r)}>{busy === "regenerate" ? "Drafting…" : "Regenerate"}</button>
                   </div>
                 </>
@@ -473,10 +469,10 @@ function TicketDetail({ id, reviewer, onBack }) {
   );
 }
 
-export default function Tickets({ reviewer, openId = null, onOpened }) {
+export default function Tickets({ openId = null, onOpened }) {
   const [sel, setSel] = useState(openId);   // another page can open a specific ticket (for example Ask Docs after adding a draft)
   useEffect(() => { if (openId) onOpened?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return sel
-    ? <TicketDetail key={sel} id={sel} reviewer={reviewer} onBack={() => setSel(null)} />
-    : <Inbox onOpen={setSel} reviewer={reviewer} />;
+    ? <TicketDetail key={sel} id={sel} onBack={() => setSel(null)} />
+    : <Inbox onOpen={setSel} />;
 }

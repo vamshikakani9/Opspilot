@@ -26,13 +26,12 @@ def test_ticket_length_limits():
 
 
 def test_document_and_decision_limits():
+    """Documents need a title, and a decision's edited draft is capped at 10,000 characters."""
     with pytest.raises(ValidationError):
         DocumentIn(title="", content="c")
     with pytest.raises(ValidationError):
-        Decision(reviewer="")
-    with pytest.raises(ValidationError):
-        Decision(reviewer="x" * 101)
-    assert Decision(reviewer="Sam").edited_draft is None
+        Decision(edited_draft="x" * 10001)
+    assert Decision().edited_draft is None
 
 
 # -------------------------------------------------------------- usage models
