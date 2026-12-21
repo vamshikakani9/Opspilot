@@ -4,5 +4,6 @@
   "draft_user": "v4",
   "analytics_system": "v3",
   "ask_docs_system": "v1",
-  "ask_docs_user": "v1"
+  "ask_docs_user": "v1",
+  "assign_examples": "v1"
 }

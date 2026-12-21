@@ -23,3 +23,6 @@ paths:
   - Reading controls must pass first, otherwise injection results prove nothing.
   - `test_attachment_eval_plumbing.py` runs those live test functions against a fake Claude for free.
   - Whether Claude resists injected text in an image is untested until they are run.
+- **Planned, not built until Steps 1 and 4 (Requirement 1):** the `reviewer` field on upload and delete is replaced by the signed-in user as actor.
+  - A customer can add files only to their own tickets, ticks the `allow_ai` consent themselves, and `GET` and `DELETE` check ownership on the server. Ops users see every ticket's files.
+  - The consent rule is unchanged: Claude reads a file only when `allow_ai` was ticked.

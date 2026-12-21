@@ -11,4 +11,4 @@ paths:
 - Tool descriptions and schemas are not versioned (they live in `backend/app/agent.py`); changing one changes behaviour like a prompt does, so say so in the commit.
 - A prompt that needs a tool call names the tool and says to call it (as triage `v5.md` does).
 - A new version is unproven until the live evals run against it (`evaluations/LIVE_RUN.md`): don't claim it is better.
-- Current versions (source: `backend/prompts/manifest.json`): `triage` v5, `draft_system` / `draft_user` v4, `analytics_system` v3, `ask_docs_system` / `ask_docs_user` v1.
+- Current versions (source: `backend/prompts/manifest.json`): `triage` v5, `draft_system` / `draft_user` v4, `analytics_system` v3, `ask_docs_system` / `ask_docs_user` v1, `assign_examples` v1 (few-shot examples for assignment, not used until Step 3; keep in step with `docs/assignment-scoring.md`).

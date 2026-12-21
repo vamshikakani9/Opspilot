@@ -20,6 +20,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 
 ## Core architecture
 
+- Terminology: "agent" means only the AI reply agent (`agent.py`, the Agent steps panel). People are ops users (roles `ops_specialist`, `ops_lead`) or customers; never call a person an agent.
 - Agent (`backend/app/agent.py`): `triage()` forces a `record_triage` tool call; `draft()` is a manual tool loop (`search_docs`, `get_customer_history`, `get_ticket`, `draft_reply`).
 - **Human-approval invariant:** the agent has no send tool.
   - `draft_reply` only inserts a `replies` row with `status='pending'`.
@@ -39,6 +40,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - Ask Docs: no matching document means the fixed `ask_docs.NOT_FOUND` sentence and no Claude call; the prompt sentence and `NOT_FOUND` stay identical; citations must name a provided document.
 - Analytics: numbers in `table` come from the database, never from Claude's wording; rows masked and capped at 50.
 - Triage: at most one retry (two paid calls); batch results are not retried.
+- Assignment (Requirement 1, BR-19 to BR-23, planned): Claude may assign a ticket but can never send or approve. Every assignment is audited and reversible. See `brd/OpsPilot – Requirement 1 brief for Claude Code.md`.
 - Live evals and real batch/triage runs spend money: ask first. Live results are unverified until run; never claim a Claude-facing change "works" from fake-client tests alone.
 - After `/compact`, scoped rules are gone: read a file in the area again (Read tool) before changing it, so its rule file loads.
 

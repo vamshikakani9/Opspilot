@@ -50,3 +50,9 @@ paths:
   - Transport from `OUTBOUND_TRANSPORT` (default `mock`: records a row in `outbox`). Add real transports to `outbox.TRANSPORTS`.
   - Delivery failure: reply stays `pending`, API returns 502.
 - Approve/reject require a non-empty `reviewer` name (UI stores it in localStorage); it is the audit `actor`. No real logins.
+- **Planned, not built until Steps 1-5 (Requirement 1, BR-19 to BR-23; brief in `brd/`):** the lines above about the typed reviewer change when it lands.
+  - The signed-in user is the actor; only the assignee or an `ops_lead` can approve; only the lead or the current assignee can reassign (reason required, audited; the lead may override capacity with a warning).
+  - Tickets get `assigned_to`, `assignment_reason`, `assignment_source` (`claude`, `fallback`, `manual`, `needs_lead`), `similar_ticket_id`, `assigned_at`. Needs a lead is `assigned_to` NULL with `needs_lead`, not a new status. Open = status not `resolved`.
+  - One Claude call analyses and proposes the assignee (enum built per request from valid candidates, prompt `triage` v6). Code validates; the capacity check and assignment are one atomic step; a failed call goes to Needs a lead; an invalid assignee uses the scoring fallback; batch results re-check capacity when applied.
+  - Scoring and the hard rules: `docs/assignment-scoring.md` is the source of truth (the lead's urgent bonus applies only when no main-expertise specialist has capacity). Decisions are logged in `docs/decisions.md`.
+  - Claude may assign but can never send or approve. New code goes in `auth.py`, `assignment.py`, `portal.py`, not `main.py`. People are "ops users" (`ops_specialist`, `ops_lead`); "agent" means only the AI reply agent.
