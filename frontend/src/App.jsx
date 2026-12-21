@@ -20,7 +20,7 @@ function StatusBanner({ health }) {
   if (error) notes.push(error);
   else if (data) {
     if (!data.database) notes.push("The database is unavailable. Is SQL Server running?");
-    if (!data.anthropic_key) notes.push("No ANTHROPIC_API_KEY in .env, so triage, drafting and analytics will fail until one is added (a signed-in `ant` profile also works). Everything else works.");
+    if (!data.anthropic_key) notes.push("No ANTHROPIC_API_KEY in .env, so ticket analysis, drafting and analytics will fail until one is added (a signed-in `ant` profile also works). Everything else works.");
   }
   return notes.length ? <div className="banner" role="status">{notes.map((n) => <div key={n}>{n}</div>)}</div> : null;
 }

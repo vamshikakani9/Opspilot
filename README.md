@@ -2,7 +2,7 @@
 
 A local, full-stack AI app that helps support teams handle tickets faster.
 
-- **Claude triages** each ticket (category, priority, sentiment).
+- **Claude analyses** each ticket (category, priority, sentiment, one-line summary).
 - **A tool-using agent** answers from your company documents and **drafts a reply**.
 - **A person approves every reply** before anything is sent. The agent has no tool that can send.
 - **A custom MCP server** lets managers ask analytics questions about the database in plain language.
@@ -48,7 +48,7 @@ npm run dev                     # open http://localhost:5173
 auth to `.\SQLEXPRESS`, database `opspilot`), `OUTBOUND_TRANSPORT` (default `mock`), `CLAUDE_TIMEOUT_S`,
 `CLAUDE_MAX_RETRIES`.
 
-**Without a key:** the app starts and tickets, documents, outbox, audit log and usage all work. Triage, drafting and
+**Without a key:** the app starts and tickets, documents, outbox, audit log and usage all work. Ticket analysis, drafting and
 analytics return a clear "Claude is not configured" error, and the UI shows a banner. Leaving the key unset (or as the
 `sk-ant-...` placeholder) also lets a signed-in `ant auth login` profile work.
 

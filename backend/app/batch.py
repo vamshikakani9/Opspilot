@@ -68,7 +68,7 @@ def start(ids: list[int] | None = None) -> tuple[dict, int | None]:
     with _lock:
         latest = _latest()
         if latest and latest["status"] == "processing":
-            raise Busy("A batch triage is already running.")
+            raise Busy("A batch analysis is already running.")
         ids = pending_ids() if ids is None else list(ids)
         requests, versions, skipped = {}, set(), 0
         for tid in ids:

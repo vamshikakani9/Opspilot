@@ -8,7 +8,7 @@ export default function Audit() {
   const { data, error, loading } = useLoad(() => api.audit({ action, limit: 200 }), [action], 10000);
   return (
     <main>
-      <PageHeader title="Audit log" subtitle="Every triage, draft, tool call, approval and document change. Refreshes every 10 seconds." />
+      <PageHeader title="Audit log" subtitle="Every ticket analysis, draft, tool call, approval and document change. Refreshes every 10 seconds." />
       <input placeholder="Filter by action (e.g. reply_, tool:, triage)" value={action} onChange={(e) => setAction(e.target.value)} />
       {error && <p className="error">{error}</p>}
       {loading && !data && <p className="meta">Loading…</p>}

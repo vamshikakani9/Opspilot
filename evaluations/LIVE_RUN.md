@@ -59,6 +59,6 @@ escaped or scanned, so only the prompts and the structure (no send tool, drafts 
       (see the `new-prompt-version` skill) and compare with `PROMPT_VERSION_<NAME>`.
 
 ## 6. Then the app itself
-- [ ] Start both servers (see the `run-opspilot` skill), open a ticket, click Triage, then Draft reply, approve it,
+- [ ] Start both servers (see the `run-opspilot` skill), open a ticket, click Analyse ticket, then Draft reply, approve it,
       and check the Outbox, Audit and Usage tabs tell the same story.
 - [ ] Ask the Analytics tab "How many tickets are in each status?".

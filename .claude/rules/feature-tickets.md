@@ -20,14 +20,14 @@ paths:
   - `AUTO_TRIAGE=0` in `.env` turns it off (each triage is a paid call); `/api/health` reports `auto_triage`.
   - Tests set `AUTO_TRIAGE=0` in `conftest.py` so scripted fake replies aren't consumed; tests wanting it monkeypatch `main.AUTO_TRIAGE`.
   - Only new tickets: existing ones need the manual button or batch triage.
-- **Batch triage (Message Batches API):** the "Triage backlog" button calls `POST /api/triage/backlog`; `app/batch.py` makes ONE batch job for every ticket still `new` (oldest first, max 200 per click). Half price, results usually within an hour (up to 24 h), tickets stay `new` until results are collected.
+- **Batch triage (Message Batches API):** the "Analyse all new tickets" button calls `POST /api/triage/backlog`; `app/batch.py` makes ONE batch job for every ticket still `new` (oldest first, max 200 per click). Half price, results usually within an hour (up to 24 h), tickets stay `new` until results are collected.
   - `agent.triage_request` builds each request and `agent.apply_triage` validates/stores each result: same code as live `triage()`. Batch usage is logged at half price via `usage_tracking.record_batch_result`.
   - Job is a row in `triage_batches` (migration 006: Anthropic batch id, counts, errors); the FastAPI lifespan calls `batch.resume()` so a restart loses nothing.
   - A background task polls every 30 s (5 failed checks in a row end the job; the batch stays at Anthropic 29 days), then applies results: tickets triaged meanwhile are skipped; a bad/errored/expired/refused result is recorded per ticket and the rest carry on.
   - One job at a time (409 if busy); progress at `GET /api/triage/backlog`; audit rows `batch_triage_started/finished`. A submit failure (no key, rate limit) is a normal JSON error and creates no job.
   - Tests use `helpers.FakeBatchClient` and must replace `batch.pending_ids` so they never touch real tickets. The UI confirms first (paid call).
 - **Triage retry (BR-03):** `agent.triage` asks a second time with the identical request when the first answer is an `InvalidClassification` (no `record_triage` call, or category/priority/sentiment outside the allowed lists; a missing summary is not invalid).
-  - Audit `triage_retry` ("Triage retried" in steps). Never a third try: at most two paid calls per ticket.
+  - Audit `triage_retry` ("Analysis retried" in steps). Never a third try: at most two paid calls per ticket.
   - Refusals, cut-off answers and API errors are not retried here (SDK retries transient errors).
   - Covers manual, auto-triage and single-ticket paths; batch results are not retried (failed ticket stays `new` for the next backlog run).
 - **Edit a ticket (BR-01):** `PATCH /api/tickets/{id}` takes required `reviewer` (audit actor) plus any of `subject`, `body` (non-empty, trimmed, same limits as creation), `status`, `category`, `priority`.

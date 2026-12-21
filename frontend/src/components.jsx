@@ -16,5 +16,5 @@ export function Badge({ kind = "", children }) {
   return <span className={`badge ${kind}`}>{children}</span>;
 }
 
-export const LABELS = { new: "New", triaged: "Triaged", drafted: "Draft ready", resolved: "Resolved" };
+export const LABELS = { new: "New", triaged: "Analysed", drafted: "Draft ready", resolved: "Resolved" };
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");

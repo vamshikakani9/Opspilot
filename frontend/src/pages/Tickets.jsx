@@ -8,7 +8,7 @@ const isHigh = (t) => t.priority === "high" || t.priority === "urgent";
 const FILTERS = [
   ["all", "All", () => true],
   ["high", "High priority", (t) => t.status !== "resolved" && isHigh(t)],
-  ["new", "Needs triage", (t) => t.status === "new"],
+  ["new", "Needs analysis", (t) => t.status === "new"],
   ["drafted", "Draft ready", (t) => t.status === "drafted"],
   ["resolved", "Resolved", (t) => t.status === "resolved"],
 ];
@@ -43,7 +43,7 @@ function NewTicket({ onCreated, onCancel, reviewer = "" }) {
   const [allowAi, setAllowAi] = useState(false);
   const [made, setMade] = useState(null);   // a ticket that was created but had a file that could not be attached
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  // Creates the ticket, then attaches the files and only then starts automatic triage, so Claude sees the files it may read.
+  // Creates the ticket, then attaches the files and only then starts the automatic analysis, so Claude sees the files it may read.
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -80,17 +80,17 @@ function NewTicket({ onCreated, onCancel, reviewer = "" }) {
   );
 }
 
-const BACKLOG_CAP = 200;   // the backend triages at most this many per click
+const BACKLOG_CAP = 200;   // the backend analyses at most this many per click
 
-/** Describes a finished batch triage in one line, including why it stopped early. */
+/** Describes a finished batch analysis in one line, including why it stopped early. */
 function backlogSummary(job) {
-  const parts = [`${job.done} triaged`];
+  const parts = [`${job.done} analysed`];
   if (job.failed) parts.push(`${job.failed} failed`);
   if (job.skipped) parts.push(`${job.skipped} already done`);
-  return `Batch triage finished: ${parts.join(", ")}.${job.stopped_reason ? ` Stopped early: ${job.stopped_reason}` : ""}`;
+  return `Batch analysis finished: ${parts.join(", ")}.${job.stopped_reason ? ` Stopped early: ${job.stopped_reason}` : ""}`;
 }
 
-/** Offers "Triage backlog" for tickets still new: one Message Batches job with a cost note and progress.
+/** Offers "Analyse all new tickets" for tickets still new: one Message Batches job with a cost note and progress.
  *  It runs on the server, so progress survives a page refresh; `onActive` lets the list refresh faster meanwhile. */
 function BacklogTriage({ pending, onActive }) {
   const [pollMs, setPollMs] = useState(0);
@@ -110,16 +110,16 @@ function BacklogTriage({ pending, onActive }) {
   const click = async () => {
     const n = Math.min(pending, BACKLOG_CAP);
     const more = pending > BACKLOG_CAP ? ` (the first ${BACKLOG_CAP}; run it again for the rest)` : "";
-    if (!window.confirm(`Triage ${n} new ticket${n === 1 ? "" : "s"} with Claude${more}?\n\nThey go to Claude as one batch at half price. Results usually arrive within an hour (up to 24 hours) and the tickets stay New until then. You can keep working.`)) return;
+    if (!window.confirm(`Analyse ${n} new ticket${n === 1 ? "" : "s"} with Claude${more}?\n\nThey go to Claude as one batch at half price. Results usually arrive within an hour (up to 24 hours) and the tickets stay New until then. You can keep working.`)) return;
     setError("");
     setResult("");
     try { await api.startBacklog(); await reload(); } catch (e) { setError(e.message); }
   };
-  const label = running ? `Claude is triaging: ${job.processed} of ${job.total} ready…` : `Triage backlog (${pending})`;
+  const label = running ? `Claude is analysing: ${job.processed} of ${job.total} ready…` : `Analyse all new tickets (${pending})`;
   return (
     <>
       <button disabled={running || pending === 0} onClick={click}
-        title={pending === 0 ? "Every ticket has already been triaged" : "Triage every ticket that is still new"}>{label}</button>
+        title={pending === 0 ? "Every ticket has already been analysed" : "Analyse every ticket that is still new"}>{label}</button>
       {(result || error) && (
         <p className={error ? "error backlog-note" : "meta backlog-note"} role="status">{error || result}</p>
       )}
@@ -144,7 +144,7 @@ function Inbox({ onOpen, reviewer }) {
     || `${t.subject} ${t.customer_email} ${t.body || ""}`.toLowerCase().includes(needle)));
   return (
     <main>
-      <PageHeader title="Tickets" subtitle="Triage with Claude, review the drafted reply, approve to send.">
+      <PageHeader title="Tickets" subtitle="Analyse with Claude, review the drafted reply, approve to send.">
         <BacklogTriage pending={all.filter((t) => t.status === "new").length} onActive={setBatchActive} />
         <button className="ok" onClick={() => setCreating(!creating)}>{creating ? "Close form" : "+ New ticket"}</button>
       </PageHeader>
@@ -152,7 +152,7 @@ function Inbox({ onOpen, reviewer }) {
       <div className="stats">
         <Stat label="Open tickets" value={all.filter((t) => t.status !== "resolved").length} />
         <Stat label="High priority" value={all.filter(FILTERS[1][2]).length} tone="warn" />
-        <Stat label="Needs triage" value={all.filter(FILTERS[2][2]).length} />
+        <Stat label="Needs analysis" value={all.filter(FILTERS[2][2]).length} />
         <Stat label="Drafts awaiting approval" value={all.filter(FILTERS[3][2]).length} tone="accent" />
       </div>
       <div className="toolbar">
@@ -197,15 +197,15 @@ function Inbox({ onOpen, reviewer }) {
 function describeStep(s) {
   const input = (() => { try { return JSON.parse(s.detail || "{}"); } catch { return {}; } })();
   switch (s.action) {
-    case "triage": return { title: "Triage", note: s.outcome };
+    case "triage": return { title: "Ticket analysed", note: s.outcome };
     case "tool:search_docs": return { title: "search_docs", mono: true, note: [input.query && `“${input.query}”`, s.outcome].filter(Boolean).join(" → ") };
     case "tool:get_customer_history": return { title: "get_customer_history", mono: true, note: s.outcome };
     case "tool:get_ticket": return { title: "get_ticket", mono: true, note: s.outcome || (input.ticket_id && `Ticket #${input.ticket_id}`) };
     case "tool:draft_reply": return { title: "draft_reply", mono: true, note: s.outcome || "Saved as pending" };
     case "security_flag": return { title: "Flagged", note: s.outcome };
-    case "auto_triage_failed": return { title: "Automatic triage failed", note: `${s.outcome || "Unknown error"}. Press Triage to try again.` };
+    case "auto_triage_failed": return { title: "Automatic analysis failed", note: `${s.outcome || "Unknown error"}. Press Analyse ticket to try again.` };
     case "ticket_created": return { title: "Ticket created", note: "" };
-    case "triage_retry": return { title: "Triage retried", note: s.outcome };
+    case "triage_retry": return { title: "Analysis retried", note: s.outcome };
     case "reply_from_docs": return { title: "Draft added from Ask Docs", note: `by ${s.actor}` };
     case "attachment_added": return { title: "Attachment added", note: `by ${s.actor}: ${s.outcome}` };
     case "attachment_deleted": return { title: "Attachment removed", note: `by ${s.actor}` };
@@ -222,7 +222,7 @@ function AgentSteps({ steps }) {
   return (
     <div className="card">
       <strong>Agent steps</strong>
-      {steps.length === 0 ? <p className="meta">Nothing yet. Triage or draft to see what the AI does.</p> : (
+      {steps.length === 0 ? <p className="meta">Nothing yet. Analyse the ticket or draft a reply to see what the AI does.</p> : (
         <ol className="steps">
           {steps.map((s) => {
             const d = describeStep(s);
@@ -353,7 +353,7 @@ function Attachments({ t, reviewer, onChanged }) {
 }
 
 function TicketDetail({ id, reviewer, onBack }) {
-  // A brand-new ticket is triaged in the background within seconds, so check often until that has happened.
+  // A brand-new ticket is analysed in the background within seconds, so check often until that has happened.
   const [pollMs, setPollMs] = useState(3000);
   const { data: t, error: loadError, reload: reloadTicket } = useLoad(() => api.ticket(id), [id], pollMs);
   const { data: steps, reload: reloadSteps } = useLoad(() => api.steps(id), [id], pollMs);
@@ -414,7 +414,7 @@ function TicketDetail({ id, reviewer, onBack }) {
           )}
           <div className="actions">
             <button disabled={!!busy} onClick={() => run("triage", () => api.triage(id))}>
-              {busy === "triage" ? "Triaging…" : "Triage"}
+              {busy === "triage" ? "Analysing…" : "Analyse ticket"}
             </button>
             <button disabled={!!busy} onClick={() => run("draft", () => api.draft(id))}>
               {busy === "draft" ? "Drafting…" : "Draft reply"}
@@ -451,7 +451,7 @@ function TicketDetail({ id, reviewer, onBack }) {
         </div>
         <aside>
           <div className="card">
-            <strong>AI triage</strong>
+            <strong>AI analysis</strong>
             {t.category || t.priority || t.sentiment ? (
               <dl className="facts">
                 <div><dt>Category</dt><dd>{cap(t.category) || "—"}</dd></div>
@@ -459,7 +459,7 @@ function TicketDetail({ id, reviewer, onBack }) {
                 <div><dt>Sentiment</dt><dd>{cap(t.sentiment) || "—"}</dd></div>
                 <div><dt>Status</dt><dd>{LABELS[t.status] || t.status}</dd></div>
               </dl>
-            ) : <p className="meta">{waiting ? "Triage is running automatically…" : (autoTriage ? "Not triaged yet. Press “Triage” to classify it." : "Not triaged yet. Automatic triage is off: press “Triage” to classify it.")}</p>}
+            ) : <p className="meta">{waiting ? "Analysis is running automatically…" : (autoTriage ? "Not analysed yet. Press “Analyse ticket” to classify it." : "Not analysed yet. Automatic analysis is off: press “Analyse ticket” to classify it.")}</p>}
             {t.summary && <p className="summary">{t.summary}</p>}
           </div>
           <AgentSteps steps={steps || []} />

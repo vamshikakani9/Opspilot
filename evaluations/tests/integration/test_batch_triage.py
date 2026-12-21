@@ -1,4 +1,4 @@
-"""Triage backlog through the Message Batches API: one job triages every ticket still 'new' at half price.
+"""Analyse all new tickets (batch triage) through the Message Batches API: one job triages every ticket still 'new' at half price.
 Scripted fake batch client, real database. Ticket selection is replaced with the test's own tickets."""
 import anthropic
 import httpx
