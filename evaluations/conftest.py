@@ -11,6 +11,10 @@ from helpers import TEST_PASSWORD, signed_in_client
 
 os.environ.setdefault("AUTO_REPLY_POLLER", "0")  # tests call auto_send.send_due() themselves
 os.environ.setdefault("AUTO_TRIAGE", "0")  # tests that want it monkeypatch app.main.AUTO_TRIAGE; set before app.config is imported
+# Without RUN_LIVE_EVALS=1 the tests must never hold a real key: with one, tests that create tickets (and their background
+# analysis) would make paid Claude calls. A placeholder is read as "no key" by app.config.
+if os.environ.get("RUN_LIVE_EVALS") != "1":
+    os.environ["ANTHROPIC_API_KEY"] = "sk-ant-placeholder..."
 
 ROOT = Path(__file__).resolve().parents[1]
 for p in (ROOT / "backend", ROOT / "mcp_server", ROOT / "db"):
