@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { bestMatch, findArticle } from "../content.js";
+import { PRODUCT } from "../content/product.js";
 import Shell from "../Shell.jsx";
+import { BatteryArt, HeroVisual, LandmarkArt, useWordByWord } from "../visuals.jsx";
 
 const LANGS = {
   es: { label: "Spanish", heard: "¿Dónde puedo comprar billetes de tren?", said: "Where can I buy train tickets?" },
@@ -77,6 +79,7 @@ export default function Home() {
   const [period, setPeriod] = useState("month");
   const { hash } = useLocation();
   const cur = LANGS[lang];
+  const said = useWordByWord(`"${cur.said}"`);
 
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
@@ -90,16 +93,16 @@ export default function Home() {
             <h1 className="h-hero">AI you <span className="ser accent">wear.</span></h1>
             <div className="hero-side">
               <p>Lumo glasses translate conversations as they happen, tell you about what you are looking at, and answer quietly in your ear.</p>
-              <div className="row"><Link className="pill p-lime" to="/#plans">Pre-order · [PRICE]</Link><a className="pill p-ghost" href="#how">Watch the film</a></div>
+              <div className="row"><Link className="pill p-lime" to="/#plans">Pre-order · {PRODUCT.glassesPrice}</Link><a className="pill p-ghost" href="#how">Watch the film</a></div>
             </div>
           </div>
           <div className="hero-photo">
-            <div className="slot slot-dark" data-picture-slot>Hero photo: person wearing Lumo glasses</div>
+            <HeroVisual />
             <div className="hero-overlay">
               <div className="glass-card">
                 <p className="gc-top"><span className="dot" />Live translation · heard in {cur.label}</p>
                 <p className="gc-heard">{cur.heard}</p>
-                <p className="gc-said">"{cur.said}"</p>
+                <p className="gc-said" aria-label={`"${cur.said}"`}><span aria-hidden="true">{said}</span></p>
               </div>
               <div role="group" aria-label="Choose a language to preview" className="langs">
                 {Object.entries(LANGS).map(([k, l]) => (
@@ -130,7 +133,7 @@ export default function Home() {
                 <h3>Talk to anyone. <span className="ser">Keep eye contact.</span></h3>
               </div>
               <div className="b-photo">
-                <div className="slot slot-cream" data-picture-slot>Photo: Lumo looking at a landmark</div>
+                <LandmarkArt />
                 <div className="b-quote"><p className="eyebrow">Ask what you see</p><p>"That's the Duomo. Its dome was finished in 1436."</p></div>
               </div>
               <div className="b-private">
@@ -138,7 +141,8 @@ export default function Home() {
                 <div><h3>Private by design</h3><p>A light shows when the camera is on. Nothing is saved unless you choose.</p></div>
               </div>
               <div className="b-battery">
-                <p className="big-num">[HRS]<span> h</span></p>
+                <BatteryArt />
+                <p className="big-num">{PRODUCT.batteryHours}<span> h</span></p>
                 <div><h3>All-day battery</h3><p>Plus a pocket case that charges on the go.</p></div>
               </div>
             </div>
@@ -162,13 +166,13 @@ export default function Home() {
           <div className="plan-grid">
             <div className="plan dark-plan">
               <h3>Lumo Glasses</h3>
-              <p className="price">[PRICE]</p>
+              <p className="price">{PRODUCT.glassesPrice}</p>
               <p className="plan-d">Everyday translation and visual answers with a daily allowance, voice help, messages. Clear or prescription lenses.</p>
               <a className="pill p-ghost self-start" href="#plans">Choose glasses</a>
             </div>
             <div className="plan cream-plan">
               <div className="plan-title"><h3>Glasses + Lumo AI Pro</h3><span className="badge">Unlimited AI</span></div>
-              <p className="price">[PRICE] <span>+ {period === "month" ? "[MONTHLY PRICE]/month" : "[YEARLY PRICE]/year"}</span></p>
+              <p className="price">{PRODUCT.glassesPrice} <span>+ {period === "month" ? `${PRODUCT.proMonthly}/month` : `${PRODUCT.proYearly}/year`}</span></p>
               <p className="plan-d">Unlimited translation and visual answers, conversation summaries, priority help. Cancel any time.</p>
               <a className="pill p-ink self-start" href="#plans">Choose Pro</a>
             </div>

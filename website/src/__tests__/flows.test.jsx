@@ -1,10 +1,13 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import App from "../App.jsx";
 import { AuthProvider } from "../auth.jsx";
+import { PRODUCT } from "../content/product.js";
+import { suggest } from "../content.js";
 import { composeBody } from "../pages/RaiseTicket.jsx";
 import { safeNext } from "../pages/SignIn.jsx";
 
@@ -124,7 +127,7 @@ describe("my tickets", () => {
     api.confirm.mockResolvedValue({ ...base, can_confirm: false, can_reopen: true, replies: WAIT.replies });
     site("/tickets/9");
     expect(await screen.findByText(/Live translation supports English/)).toBeTruthy();
-    expect(screen.getByText(/Answered by Lumo AI support/)).toBeTruthy();
+    expect(screen.getByText(/Lumo AI support · /)).toBeTruthy();
     expect(screen.getByText(/closes automatically in 1:\d\d/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Still need help?" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Yes, solved" }));
@@ -179,7 +182,7 @@ describe("my tickets", () => {
     api.ticket.mockResolvedValue({ ...base, replies: [{ text: "Hello from a person", sent_at: "2026-01-01T10:06:00Z", by_ai: false }], can_reopen: false });
     site("/tickets/9");
     expect(await screen.findByText("Hello from a person")).toBeTruthy();
-    expect(screen.getByText(/Reply from the Lumo support team/)).toBeTruthy();
+    expect(screen.getByText(/Lumo Support team · /)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Still need help?" })).toBeNull();
   });
 });
@@ -197,5 +200,131 @@ describe("the home page", () => {
     site("/");
     await userEvent.click(screen.getByRole("button", { name: "Japanese" }));
     expect(screen.getByText('"The museum opens at ten."')).toBeTruthy();
+  });
+});
+
+describe("the finished look", () => {
+  const WAIT = { id: 9, subject: "Charged twice", body: "I was charged twice.", stage: 3, status: "Replied: waiting for you", team: "Billing team", created_at: "2026-01-01T10:00:00Z", updated_at: "2026-01-01T10:06:00Z",
+    has_reply: true, attachments: [], can_confirm: true, can_reopen: true, closes_in_seconds: 60, closed_after_seconds: null, reopen_note: null,
+    timeline: [{ label: "Received", at: "2026-01-01T10:00:00Z" }, { label: "With our team", at: "2026-01-01T10:00:20Z" }, { label: "Replied", at: "2026-01-01T10:06:00Z" }, { label: "Solved", at: null }],
+    replies: [{ text: "Hi, I have refunded the extra payment.\n\nNot quite right? Use the buttons below your reply.", sent_at: "2026-01-01T10:06:00Z", by_ai: false }] };
+
+  it("shows the conversation in time order: your message, our reply, then your note, with the card last", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.ticket.mockResolvedValue({ ...WAIT, status: "With our team", stage: 2, can_confirm: false, can_reopen: false, reopen_note: "Still charged" });
+    site("/tickets/9");
+    await screen.findByText(/I have refunded/);
+    const log = screen.getByRole("log", { name: "Conversation" });
+    const order = [...log.querySelectorAll(".bubble")].map((b) => b.className.includes("me") ? "me" : "them");
+    expect(order).toEqual(["me", "them", "me"]);
+    expect(within(log).getByText("You wrote: Still charged")).toBeTruthy();
+    expect(within(log).getByText(/Lumo Billing team/)).toBeTruthy();
+  });
+
+  it("puts the Did this solve your problem card after the thread while waiting", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.ticket.mockResolvedValue(WAIT);
+    site("/tickets/9");
+    const log = await screen.findByRole("log", { name: "Conversation" });
+    const card = screen.getByRole("region", { name: "Did this solve your problem?" });
+    expect(log.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/Not quite right\? Use the buttons below your reply\./)).toBeTruthy();
+  });
+
+  it("hides the buttons-below-your-reply line once the ticket is solved or closed", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.ticket.mockResolvedValue({ ...WAIT, status: "Solved", stage: 4, can_confirm: false });
+    site("/tickets/9");
+    await screen.findByText(/I have refunded/);
+    expect(screen.queryByText(/Not quite right/)).toBeNull();
+  });
+
+  it("names the last timeline step Closed when the ticket closed by itself, and Solved otherwise", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    const done = { ...WAIT, stage: 4, can_confirm: false, timeline: WAIT.timeline.map((s) => ({ ...s, at: "2026-01-01T10:09:00Z" })) };
+    api.ticket.mockResolvedValue({ ...done, status: "Closed", closed_after_seconds: 180 });
+    site("/tickets/9");
+    const steps = await screen.findByRole("list", { name: "Progress" });
+    expect(within(steps).getByText("Closed")).toBeTruthy();
+    expect(within(steps).queryByText("Solved")).toBeNull();
+  });
+
+  it("keeps Solved on the timeline when the customer confirmed", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.ticket.mockResolvedValue({ ...WAIT, status: "Solved", stage: 4, can_confirm: false, timeline: WAIT.timeline.map((s) => ({ ...s, at: "2026-01-01T10:09:00Z" })) });
+    site("/tickets/9");
+    expect(within(await screen.findByRole("list", { name: "Progress" })).getByText("Solved")).toBeTruthy();
+  });
+
+  it("offers up to 3 matching guides after 3 characters of the subject and still sends the ticket as before", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.createTicket.mockResolvedValue({ id: 5, subject: "Battery drains fast" });
+    site("/tickets/new");
+    const subject = await screen.findByLabelText("Subject");
+    await userEvent.type(subject, "ba");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByRole("complementary", { name: "Suggested guides" })).toBeNull();
+    await userEvent.type(subject, "ttery drains fast");
+    const box = await screen.findByRole("complementary", { name: "Suggested guides" });
+    expect(within(box).getByText("These guides might help")).toBeTruthy();
+    expect(within(box).getAllByRole("link").length).toBeLessThanOrEqual(3);
+    expect(within(box).getByRole("link", { name: "Charging and battery" }).getAttribute("href")).toBe("/help/charging-and-battery");
+    expect(within(box).getByText("Didn't find it? Carry on and send your ticket.")).toBeTruthy();
+    await userEvent.type(screen.getByLabelText(/Describe what/), "The battery runs out in two hours.");
+    await userEvent.click(screen.getByRole("button", { name: "Send ticket" }));
+    await waitFor(() => expect(api.createTicket).toHaveBeenCalled());
+  });
+
+  it("suggests nothing for a subject with no matching words", async () => {
+    expect(suggest("zzqx")).toEqual([]);
+    expect(suggest("ab")).toEqual([]);
+    expect(suggest("battery charging case", 3).length).toBeLessThanOrEqual(3);
+  });
+
+  it("shows no placeholder such as [PRICE] anywhere on the home page, in either billing period, or in a help article", async () => {
+    const { unmount } = site("/");
+    await userEvent.click(screen.getByRole("button", { name: "Yearly" }));
+    expect(document.body.textContent).toContain(PRODUCT.glassesPrice);
+    expect(document.body.textContent).toContain(`${PRODUCT.proYearly}/year`);
+    expect(document.body.textContent).not.toMatch(/\[[A-Z][A-Z ]+\]/);
+    await userEvent.click(screen.getByRole("button", { name: "Monthly" }));
+    expect(document.body.textContent).toContain(`${PRODUCT.proMonthly}/month`);
+    expect(document.body.textContent).toContain(`${PRODUCT.batteryHours} h`);
+    unmount();
+    site("/help/charging-and-battery");
+    await screen.findByRole("heading", { name: "Charging and battery" });
+    expect(document.body.textContent).not.toMatch(/\[[A-Z][A-Z ]+\]/);
+    expect(document.body.textContent).toContain(`Updated ${PRODUCT.updated}`);
+  });
+
+  it("has no picture placeholder boxes left, and the drawn visuals are hidden from screen readers", () => {
+    site("/");
+    expect(document.querySelector("[data-picture-slot]")).toBeNull();
+    for (const svg of document.querySelectorAll("svg.art-glasses, svg.art-landmark, svg.art-battery")) expect(svg.getAttribute("aria-hidden")).toBe("true");
+    expect(document.querySelectorAll("svg.art-glasses, svg.art-landmark, svg.art-battery")).toHaveLength(3);
+  });
+
+  it("reveals the translation caption word by word unless the visitor asked for reduced motion", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} });
+    try {
+      site("/");
+      expect(screen.queryByText('"Where can I buy train tickets?"')).toBeNull();
+      expect(await screen.findByText('"Where can I buy train tickets?"', {}, { timeout: 3000 })).toBeTruthy();
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+});
+
+describe("the battery tile", () => {
+  it("styles the number as the big figure and the h as the small unit, even inside the tile's paragraph rule", () => {
+    const css = readFileSync("src/styles.css", "utf8");
+    expect(css).toMatch(/\.b-battery \.big-num \{[^}]*font-size: 64px/);
+    expect(css).toMatch(/\.b-battery \.big-num span \{[^}]*font-size: 24px/);
+    site("/");
+    const num = document.querySelector(".b-battery .big-num");
+    expect(num.firstChild.textContent).toBe(String(PRODUCT.batteryHours));
+    expect(num.querySelector("span").textContent.trim()).toBe("h");
   });
 });

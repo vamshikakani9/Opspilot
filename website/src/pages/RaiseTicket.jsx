@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
-import { TOPICS } from "../content.js";
+import { suggest, TOPICS } from "../content.js";
 import Shell from "../Shell.jsx";
 
 /** Builds the ticket text from the description plus the optional order number and topic, so the support team sees them. */
@@ -16,6 +16,12 @@ export default function RaiseTicket() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const [hints, setHints] = useState([]);
+  // After 3 or more characters of the subject, wait a moment and then offer up to 3 matching help guides (local search, no AI call).
+  useEffect(() => {
+    const timer = setTimeout(() => setHints(suggest(f.subject)), 300);
+    return () => clearTimeout(timer);
+  }, [f.subject]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   /** Checks the lengths the API will check, then raises the ticket. */
@@ -59,6 +65,13 @@ export default function RaiseTicket() {
         <form className="card form" onSubmit={submit} noValidate>
           <label htmlFor="rs">Subject</label>
           <input id="rs" maxLength={120} value={f.subject} onChange={set("subject")} required />
+          {hints.length > 0 && (
+            <aside className="suggest" aria-label="Suggested guides">
+              <p className="suggest-h">These guides might help</p>
+              <ul>{hints.map((a) => <li key={a.slug}><Link to={`/help/${a.slug}`}>{a.title}</Link><span>{a.summary}</span></li>)}</ul>
+              <p className="hint">Didn't find it? Carry on and send your ticket.</p>
+            </aside>
+          )}
           <label htmlFor="rd">Describe what's happening</label>
           <textarea id="rd" rows={6} maxLength={4000} value={f.description} onChange={set("description")} required />
           <label htmlFor="ro">Order number <span className="opt">(optional)</span></label>

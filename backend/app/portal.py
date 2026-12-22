@@ -26,7 +26,7 @@ CUSTOMER = Depends(auth.require_customer)
 router = APIRouter(prefix="/api/portal", tags=["portal"])
 ops_router = APIRouter(prefix="/api/customers", tags=["portal"], dependencies=[Depends(auth.require_ops)])
 
-_TICKET = ("SELECT t.id, t.subject, t.category, t.created_at, t.assigned_at, t.resolved_at, t.status AS raw_status, t.resolved_by, t.waiting_since, "
+_TICKET = ("SELECT t.id, t.subject, t.category, t.created_at, t.assigned_at, t.resolved_at, t.status AS raw_status, t.resolved_by, t.waiting_since, t.reopen_note, "
            f"{lifecycle.CLOSE_SECONDS_SQL}, "
            "(SELECT MAX(r.decided_at) FROM replies r WHERE r.ticket_id = t.id AND r.status = 'sent') AS replied_at FROM tickets t ")
 
@@ -93,7 +93,7 @@ def _summary(row: dict) -> dict:
 
 
 def _detail(ticket_id: int, user_id: int) -> dict:
-    """The ticket page shape for its owner: the list fields plus message, timeline, sent replies and file names. 404 for anyone else."""
+    """The ticket page shape for its owner: the list fields plus message, timeline, sent replies, their own reopen note and file names. 404 for anyone else."""
     rows = db.query(_TICKET.replace("t.subject,", "t.subject, t.body,") + "WHERE t.id = ? AND t.customer_user_id = ?", (ticket_id, user_id))
     if not rows:
         raise HTTPException(404, "ticket not found")
@@ -106,6 +106,8 @@ def _detail(ticket_id: int, user_id: int) -> dict:
             # only replies with status 'sent' are ever shown; by_ai marks one the AI sent by itself (never an edited, person-approved one)
             "replies": [{"text": r["draft"], "sent_at": _iso(r["decided_at"]), "by_ai": r["source"] == "ai"} for r in replies],
             "can_reopen": _can_reopen(row),
+            # the customer's own "still need help" note, shown back to them only while the team is working on it again
+            "reopen_note": row["reopen_note"] if row["raw_status"] not in ("waiting_customer", "resolved") else None,
             # seconds until a waiting ticket closes by itself, and how long a closed one waited (both null otherwise)
             "closes_in_seconds": row["auto_close_seconds_left"],
             "closed_after_seconds": int((row["resolved_at"] - row["waiting_since"]).total_seconds())

@@ -6,6 +6,21 @@ import { when } from "./MyTickets.jsx";
 
 const POLL_MS = 5000;
 
+const REPLY_FOOTER = /\s*Not quite right\? Use the buttons below your reply\.\s*$/;
+
+/** Orders the conversation: the customer's message, each reply we sent, then the note they wrote when asking for more help.
+ *  The "buttons below your reply" line is dropped once the ticket is solved or closed, because the buttons are gone. */
+export function thread(t) {
+  const done = t.status === "Solved" || t.status === "Closed";
+  const items = [{ key: "msg", mine: true, text: t.body, at: t.created_at }];
+  t.replies.forEach((r, i) => items.push({
+    key: `r${i}`, mine: false, who: r.by_ai ? "Lumo AI support" : `Lumo ${t.team}`,
+    text: done ? r.text.replace(REPLY_FOOTER, "") : r.text, at: r.sent_at,
+  }));
+  if (t.reopen_note) items.push({ key: "note", mine: true, text: t.reopen_note, at: null });
+  return items;
+}
+
 /** Formats a length of time in seconds as "N minutes", "N hours" or "N days" for the closed message. */
 export function spanWords(seconds) {
   const m = Math.max(1, Math.round(seconds / 60));
@@ -76,18 +91,19 @@ export default function TicketDetail() {
             <h1 className="h-ticket">{t.subject}</h1>
             <p className="art-meta">Ticket #{t.id} · {t.team} · <span className={`t-status s${t.stage}`}>{t.status}</span></p>
             <ol className="timeline" aria-label="Progress">
-              {t.timeline.map((s) => <li key={s.label} className={s.at ? "done" : ""}><span>{s.label}</span>{s.at && <time dateTime={s.at}>{when(s.at)}</time>}</li>)}
+              {t.timeline.map((s) => {
+                const label = s.label === "Solved" && t.status === "Closed" ? "Closed" : s.label;   // an automatically closed ticket was not solved by anyone
+                return <li key={s.label} className={s.at ? "done" : ""}><span>{label}</span>{s.at && <time dateTime={s.at}>{when(s.at)}</time>}</li>;
+              })}
             </ol>
-            <section className="msg" aria-label="Your message">
-              <p className="msg-h">You wrote</p>
-              <p className="msg-b">{t.body}</p>
-            </section>
-            {t.replies.map((r, i) => (
-              <section key={i} className="msg reply" aria-label="Reply from Lumo support">
-                <p className="msg-h">{r.by_ai ? "Answered by Lumo AI support" : "Reply from the Lumo support team"} · {when(r.sent_at)}</p>
-                <p className="msg-b">{r.text}</p>
-              </section>
-            ))}
+            <div className="thread" role="log" aria-label="Conversation">
+              {thread(t).map((m) => (
+                <section key={m.key} className={`bubble ${m.mine ? "me" : "them"}`} aria-label={m.mine ? "You" : m.who}>
+                  <p className="msg-h">{m.mine ? "You" : m.who}{m.at ? ` · ${when(m.at)}` : ""}</p>
+                  <p className="msg-b">{m.mine && m.key === "note" ? `You wrote: ${m.text}` : m.text}</p>
+                </section>
+              ))}
+            </div>
             {t.replies.length === 0 && t.stage < 4 && <p className="hint" role="status">We're on it. A reply will appear here.</p>}
             {t.can_confirm && (
               <section className="confirm-card" aria-label="Did this solve your problem?">

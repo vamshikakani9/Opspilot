@@ -18,6 +18,9 @@ if (typeof globalThis.localStorage?.getItem !== "function") {
   Object.defineProperty(globalThis, "localStorage", { value: new MemoryStorage(), configurable: true, writable: true });
 }
 
+// Reduced motion by default so captions appear at once; a test that wants the animation overrides window.matchMedia.
+globalThis.window.matchMedia = (query) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+
 afterEach(() => {
   cleanup();
   localStorage.clear();

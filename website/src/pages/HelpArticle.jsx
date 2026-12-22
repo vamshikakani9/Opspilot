@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ARTICLES, articlesIn, findArticle, TOPICS } from "../content.js";
 import { ArticleBody } from "../markdown.jsx";
+import { PRODUCT } from "../content/product.js";
 import Shell from "../Shell.jsx";
 
 /** One help article: breadcrumbs, topic sidebar, the guide, a helpful yes/no, the raise-a-ticket box and related guides. */
@@ -38,7 +39,7 @@ export default function HelpArticle() {
           <article className="art">
             <header>
               <h1 className="h-art">{a.title}</h1>
-              <p className="art-meta">{a.topic} · {a.minutes} min read · Updated [DATE]</p>
+              <p className="art-meta">{a.topic} · {a.minutes} min read · Updated {PRODUCT.updated}</p>
             </header>
             <ArticleBody body={a.body} />
             <div className="fb-row">

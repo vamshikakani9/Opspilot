@@ -75,6 +75,21 @@ describe("the ticket list", () => {
   });
 });
 
+describe("the reopened card wording", () => {
+  const REOPENED = (source) => T(30, { auto_reply_state: "reopened", replies: [{ id: 90, status: "sent", source, draft: "Hello", decided_at: "2026-01-01T00:06:00" }] });
+
+  it("says the AI answered when the last sent reply was the AI's", async () => {
+    await open(REOPENED("ai"));
+    expect(screen.getByText(/The AI answered this ticket and the customer asked for more help/)).toBeTruthy();
+  });
+
+  it("says the customer asked for more help after our reply when a person sent the last reply", async () => {
+    await open(REOPENED("ai_edited"));
+    expect(screen.getByText("The customer asked for more help after our reply. A person now owns it.")).toBeTruthy();
+    expect(screen.queryByText(/The AI answered this ticket/)).toBeNull();
+  });
+});
+
 describe("the AI reply card", () => {
   it("shows a held reply with its text, sources, confidence, checks in words and a countdown", async () => {
     await open(HELD);

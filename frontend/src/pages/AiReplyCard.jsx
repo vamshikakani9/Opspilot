@@ -56,6 +56,8 @@ export default function AiReplyCard({ t, canDecide, onChanged }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const reply = (t.replies || []).find((r) => r.source === "ai" && ["held", "sending", "sent"].includes(r.status));
+  const lastSent = (t.replies || []).find((r) => r.status === "sent");   // replies come newest first
+  const lastSentByPerson = !!lastSent && lastSent.source !== "ai";
   const checks = parse(t.auto_reply_checks, []);
   const sources = parse(t.auto_reply_sources, []);
   const body = reply?.draft || t.auto_reply_text || "";
@@ -82,7 +84,8 @@ export default function AiReplyCard({ t, canDecide, onChanged }) {
   if (state === "cancelled" || state === "edited" || state === "reopened") {
     const words = { cancelled: "The AI reply was cancelled, so nothing was sent automatically.",
       edited: "The AI reply was edited and is now a normal draft that a person approves.",
-      reopened: "The AI answered this ticket and the customer asked for more help. A person now owns it." }[state];
+      reopened: lastSentByPerson ? "The customer asked for more help after our reply. A person now owns it."
+        : "The AI answered this ticket and the customer asked for more help. A person now owns it." }[state];
     return (
       <section className="card ai-card" aria-label="AI reply">
         <h3>AI reply</h3>

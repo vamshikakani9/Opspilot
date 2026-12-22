@@ -120,6 +120,18 @@ def test_reopen_with_a_note_stores_it_for_ops_and_audits_only_its_length(mine, c
     assert a["detail"] == f"ticket={tid} note_chars={len(note)}" and "statement" not in json.dumps(a)
 
 
+def test_the_customer_sees_their_own_note_only_while_the_team_is_working_on_it(mine, customer_api):
+    """reopen_note comes back to the owner after reopening, and is null again once the ticket waits or is resolved."""
+    tid = mine()
+    assert customer_api.get(f"/api/portal/tickets/{tid}").json()["reopen_note"] is None
+    customer_api.post(f"/api/portal/tickets/{tid}/reopen", json={"note": "Still charged"})
+    assert customer_api.get(f"/api/portal/tickets/{tid}").json()["reopen_note"] == "Still charged"
+    db.execute("UPDATE tickets SET status='waiting_customer' WHERE id=?", (tid,))
+    assert customer_api.get(f"/api/portal/tickets/{tid}").json()["reopen_note"] is None
+    db.execute("UPDATE tickets SET status='resolved', resolved_at=SYSUTCDATETIME() WHERE id=?", (tid,))
+    assert customer_api.get(f"/api/portal/tickets/{tid}").json()["reopen_note"] is None
+
+
 def test_the_note_is_limited_to_500_characters(mine, customer_api):
     """501 characters is a 422 and nothing changes; exactly 500 is accepted."""
     tid = mine()
