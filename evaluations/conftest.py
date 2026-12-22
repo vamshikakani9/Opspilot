@@ -11,6 +11,10 @@ from helpers import TEST_PASSWORD, signed_in_client
 
 os.environ.setdefault("AUTO_REPLY_POLLER", "0")  # tests call auto_send.send_due() themselves
 os.environ["AUTO_TRIAGE"] = "0"  # forced, not defaulted: run_report passes on the user's settings. Tests that want it monkeypatch app.main.AUTO_TRIAGE; set before app.config is imported
+# The demo settings (1-minute hold, 1-minute auto-close) must not change what the tests see: force the defaults, like AUTO_TRIAGE.
+os.environ["AUTO_CLOSE_MINUTES"] = "4320"
+os.environ["REOPEN_DAYS"] = "7"
+os.environ["AUTO_REPLY_HOLD_MINUTES"] = "5"
 # Without RUN_LIVE_EVALS=1 the tests must never hold a real key: with one, tests that create tickets (and their background
 # analysis) would make paid Claude calls. A placeholder is read as "no key" by app.config.
 if os.environ.get("RUN_LIVE_EVALS") != "1":
