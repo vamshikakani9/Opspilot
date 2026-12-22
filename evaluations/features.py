@@ -66,6 +66,8 @@ FILE_FEATURE = {
     "test_assignment_scoring.py": "assignment",
     "test_assignment_db.py": "assignment",
     "test_auto_assign.py": "assignment",
+    "test_intent.py": "triage",
+    "test_intent_logic.py": "triage",
     "test_portal.py": "portal",
     "test_team.py": "assignment",
     "test_mcp_tools.py": "analytics",
@@ -98,6 +100,7 @@ FILE_FEATURE = {
     "test_dataset.py": "ai_quality",
     "test_live_quality.py": "ai_quality",
     "test_live_assignment.py": "assignment",
+    "test_live_intent.py": "ai_quality",
 }
 
 RULES = {

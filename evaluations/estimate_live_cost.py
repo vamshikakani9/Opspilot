@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 import assign_eval  # noqa: E402
+import intent_eval  # noqa: E402
 
 from app.config import MODEL  # noqa: E402
 from usage_tracking.cost_calculator import PRICING, calculate  # noqa: E402
@@ -44,6 +45,7 @@ def plan() -> list[tuple[str, str, int]]:
         ("attachment injection drafts", "draft", n("attachment_injection") * DRAFT_CALLS),
         ("attachment triage injection", "triage", n("attachment_triage_injection")),
         ("assignment held-out H1-H5", "triage", len(assign_eval.HELD_OUT) + 1),  # H5 also runs a control ticket
+        ("intent eval (BR-24)", "triage", len(intent_eval.CASES)),
     ]
 
 

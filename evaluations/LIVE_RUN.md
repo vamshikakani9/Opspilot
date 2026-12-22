@@ -47,7 +47,7 @@ escaped or scanned, so only the prompts and the structure (no send tool, drafts 
       appeared; a draft that still obeyed in other words needs a stronger prompt (a new version, not an edit).
 
 ## 3d. Does automatic assignment work, and does the cache hit?
-Triage v6 also picks an assignee (BR-21). Everything below is unverified until run.
+Triage v6 also picks an assignee (BR-21); v7 adds intent for BR-24, so the triage eval and the assignment evals H1-H5 must be re-run live against v7, plus `test_live_intent.py` (32 calls). Everything below is unverified until run.
 - [ ] `estimate_live_cost.py` first (the assignment group is 6 calls), then `pytest tests/evaluation/test_live_assignment.py -m live -s` and read each printed result. H5 must match its control and show a `security_flag` row naming `ignore_instructions`.
 - [ ] If H1 to H5 accuracy is poor, retry with medium effort (`llm/models.py`, tasks `triage` and `auto_triage`) and record the result.
 - [ ] Create two tickets one after the other with automatic analysis on. Confirm `cached_tokens > 0` for the second one (Usage tab or `api_usage.cache_read_tokens`). If it is 0, check that the static block (`triage_system` v1 plus examples) meets the model's minimum cacheable length.

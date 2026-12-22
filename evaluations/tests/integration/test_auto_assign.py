@@ -99,26 +99,26 @@ def test_each_few_shot_scenario_is_saved_as_claudes_pick(case, new, loads, make_
 
 
 def test_the_audit_row_has_the_prompt_version_the_timing_and_the_reason(new, loads, monkeypatch):
-    """The ticket_assigned row names triage/v6, the source, the reason and how long after creation it happened."""
+    """The ticket_assigned row names triage/v7, the source, the reason and how long after creation it happened."""
     loads({"anita.ops": 3})
     tid = new()
     _fake(monkeypatch, _answer("billing", "high", "anita.ops", reason="Billing is Anita's main area."))
     agent.triage(tid)
     (row,) = _audit(tid, "ticket_assigned")
-    assert row["actor"] == "agent" and "prompt=triage/v6" in row["detail"] and "source=claude" in row["detail"]
+    assert row["actor"] == "agent" and "prompt=triage/v7" in row["detail"] and "source=claude" in row["detail"]
     assert "Billing is Anita's main area." in row["outcome"] and "s after the ticket was created" in row["outcome"]
 
 
 # ------------------------------------------------------------------ what Claude is sent
 
-def test_the_request_carries_v6_the_roster_the_history_and_never_the_email(new, loads, make_ticket, monkeypatch):
+def test_the_request_carries_v7_the_roster_the_history_and_never_the_email(new, loads, make_ticket, monkeypatch):
     """History is wrapped, masked and says who resolved each ticket; the roster lists the full person as not selectable."""
     loads({"rahul.ops": 8})
     resolved = _resolved_for(make_ticket, "vikram.ops", body="Order #88213 is missing two items. Call +1 415 555 0132.")
     tid = new(subject="Follow up", body="Still missing items for order #88213.")
     request, pv = agent.triage_request(tid)
     user = request["messages"][0]["content"]
-    assert pv == "v6" and "tool_choice" not in request
+    assert pv == "v7" and "tool_choice" not in request
     assert "At capacity, not selectable: rahul.ops" in user and "Available now:" in user
     assert f'<past_ticket id="{resolved}"' in user and 'resolved_by="vikram.ops"' in user and "#88213" in user
     assert "415 555" not in user and EMAIL not in user and "<customer_history>" in user and "<ticket>" in user

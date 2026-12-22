@@ -45,3 +45,15 @@ DB_CONN = os.environ.get(
     r"Trusted_Connection=yes;TrustServerCertificate=yes;",
 )
 MCP_SERVER_PATH = str(Path(__file__).resolve().parents[2] / "mcp_server" / "server.py")
+
+# BR-24 auto-reply. The AI may only read a ticket as informational; these decide when that is trusted.
+AUTO_REPLY_THRESHOLD = float(os.getenv("AUTO_REPLY_THRESHOLD", "0.85"))
+# Phrases (lower case) that keep a ticket away from auto-reply: money, account changes, legal and security topics.
+# Phrases, not single words like "account" or "security", so a plain how-to question is not blocked by accident.
+BLOCKED_TOPIC_PHRASES = (
+    "refund", "money back", "chargeback", "charged twice", "double charged", "overcharged", "unauthorised charge",
+    "unauthorized charge", "cancel my subscription", "cancel my account", "delete my account", "close my account",
+    "change my email", "change my password", "reset my password", "forgot my password", "locked out", "hacked",
+    "data breach", "security breach", "vulnerability", "lawsuit", "legal action", "lawyer", "solicitor", "sue ", "gdpr",
+    "compensation", "dispute", "fraud",
+)

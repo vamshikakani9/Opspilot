@@ -7,10 +7,11 @@ import pytest
 import seed_demo_team
 
 from app import assignment as a
+from app import prompts
 
 ROOT = Path(__file__).resolve().parents[3]
 CASES = json.loads((ROOT / "evaluations/tests/evaluation/assignment_cases.json").read_text(encoding="utf-8"))
-EXAMPLES = (ROOT / "backend/prompts/assign_examples/v1.md").read_text(encoding="utf-8")
+EXAMPLES = (ROOT / "backend/prompts/assign_examples" / f"{prompts.active_version('assign_examples')}.md").read_text(encoding="utf-8")
 
 
 def P(username, role="ops_specialist", main=(), also=(), max_open=8, open_count=0, active=True, pid=None):

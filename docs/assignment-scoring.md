@@ -4,7 +4,7 @@ This is the source of truth for how OpsPilot picks the person who handles a new 
 
 - this document;
 - the requirement brief, `brd/OpsPilot – Requirement 1 brief for Claude Code.md` (rules, examples and held-out eval cases H1 to H5);
-- the few-shot examples shown to Claude, `backend/prompts/assign_examples/v1.md`;
+- the few-shot examples shown to Claude, `backend/prompts/assign_examples/` (active version in `manifest.json`);
 - the scoring function in `backend/app/assignment.py`, whose docstring points here. The data in `evaluations/tests/evaluation/assignment_cases.json` and the tests in `test_assignment_scoring.py` check all of the above against each other.
 
 If one changes, update the others in the same commit.

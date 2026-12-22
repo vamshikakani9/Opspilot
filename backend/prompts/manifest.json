@@ -1,10 +1,10 @@
 {
-  "triage": "v6",
+  "triage": "v7",
   "draft_system": "v4",
   "draft_user": "v4",
   "analytics_system": "v3",
   "ask_docs_system": "v1",
   "ask_docs_user": "v1",
-  "assign_examples": "v1",
-  "triage_system": "v1"
+  "assign_examples": "v2",
+  "triage_system": "v2"
 }
