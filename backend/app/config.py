@@ -57,3 +57,11 @@ BLOCKED_TOPIC_PHRASES = (
     "data breach", "security breach", "vulnerability", "lawsuit", "legal action", "lawyer", "solicitor", "sue ", "gdpr",
     "compensation", "dispute", "fraud",
 )
+
+# Most automatic replies one customer can get in a UTC day (counts eligible, held and sent), and the longest reply allowed.
+AUTO_REPLY_PER_CUSTOMER_PER_DAY = int(os.getenv("AUTO_REPLY_PER_CUSTOMER_PER_DAY", "3"))
+AUTO_REPLY_MAX_CHARS = 1200
+# A decision stuck in "checking" this long (the server stopped mid-decision) is closed as blocked at the next start.
+AUTO_REPLY_CHECKING_STALE_MINUTES = 10
+# The sentence code adds to every automatic reply (never the AI). BR-25 (email channel) will change it.
+AUTO_REPLY_FOOTER = "Still need help? Choose it on your ticket in the portal."

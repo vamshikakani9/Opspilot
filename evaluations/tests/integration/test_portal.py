@@ -17,9 +17,11 @@ from llm import client as llm_client
 A_EMAIL, B_EMAIL = "zz_portal_a@example.com", "zz_portal_b@example.com"
 LIST_KEYS = {"id", "subject", "stage", "status", "team", "has_reply", "created_at", "updated_at"}
 DETAIL_KEYS = LIST_KEYS | {"body", "timeline", "replies", "attachments"}
-HIDDEN_MARKERS = ["ZZSUMMARYMARK", "ZZREASONMARK", "ZZPENDINGMARK", "ZZREJECTEDMARK", "anita.ops", "Anita Rao", "urgent", "negative"]
+HIDDEN_MARKERS = ["ZZAUTOREPLYTEXT", "ZZAUTOCHECKS", "ZZAUTOSOURCE", "ZZAUTOREASON", "ZZSUMMARYMARK", "ZZREASONMARK", "ZZPENDINGMARK", "ZZREJECTEDMARK", "anita.ops", "Anita Rao", "urgent", "negative"]
 HIDDEN_KEYS = ["priority", "category", "sentiment", "summary", "assigned_to", "assignment_reason", "assignment_source", "similar_ticket_id",
-               "draft", "reviewer", "customer_email", "security_flags", "created_via", "customer_user_id", "steps"]
+               "draft", "reviewer", "customer_email", "security_flags", "created_via", "customer_user_id", "steps",
+               "auto_reply_text", "auto_reply_checks", "auto_reply_confidence", "auto_reply_sources", "auto_reply_state", "auto_reply_reason",
+               "auto_reply_model", "auto_reply_prompt", "auto_reply_at", "intent", "intent_confidence", "is_english", "injection_suspected"]
 ANALYSIS = {"category": "billing", "priority": "high", "sentiment": "negative", "summary": "Charged twice.",
             "similar_ticket_id": None, "assignee": None, "reason": "Rule based."}
 
@@ -87,9 +89,18 @@ def _analysed_ticket(people):
 
 # ------------------------------------------------------------------ hidden fields
 
+def _with_auto_reply(tid):
+    """Fills every BR-24 column of a ticket with a marker value, to prove none of it can reach the customer."""
+    db.execute("UPDATE tickets SET intent='informational', intent_confidence=0.91, is_english=1, injection_suspected=0, auto_reply_state='eligible', "
+               "auto_reply_reason='ZZAUTOREASON', auto_reply_checks='[{\"text\": \"ZZAUTOCHECKS\"}]', auto_reply_text='ZZAUTOREPLYTEXT', "
+               "auto_reply_sources='[{\"title\": \"ZZAUTOSOURCE\"}]', auto_reply_confidence=0.91, auto_reply_model='m', auto_reply_prompt='p', "
+               "auto_reply_at=SYSUTCDATETIME() WHERE id=?", (tid,))
+
+
 def test_list_and_detail_have_exactly_the_allowed_fields(people, a_api):
     """The responses carry a fixed set of keys: nothing else can slip in through a column added later."""
     tid = _analysed_ticket(people)
+    _with_auto_reply(tid)
     (item,) = a_api.get("/api/portal/tickets").json()
     detail = a_api.get(f"/api/portal/tickets/{tid}").json()
     assert set(item) == LIST_KEYS and set(detail) == DETAIL_KEYS
@@ -100,6 +111,7 @@ def test_list_and_detail_have_exactly_the_allowed_fields(people, a_api):
 def test_no_internal_value_or_key_reaches_the_customer(people, a_api):
     """Priority, analysis, assignee, reasons, drafts, reviewer names and the raw status never appear, as values or key names."""
     tid = _analysed_ticket(people)
+    _with_auto_reply(tid)
     texts = [a_api.get("/api/portal/tickets").text, a_api.get(f"/api/portal/tickets/{tid}").text]
     for text in texts:
         for marker in HIDDEN_MARKERS:

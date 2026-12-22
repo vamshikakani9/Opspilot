@@ -6,5 +6,7 @@
   "ask_docs_system": "v1",
   "ask_docs_user": "v1",
   "assign_examples": "v2",
-  "triage_system": "v2"
+  "triage_system": "v2",
+  "auto_reply_system": "v1",
+  "auto_reply_user": "v1"
 }

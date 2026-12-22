@@ -9,8 +9,8 @@ Two separate things live here, with very different strength:
 
 2. Hints (scan, warnings). A short list of regular expressions that spot well-known injection phrasing
    ("ignore previous instructions", "reveal your system prompt", forged role markup...). Pattern lists are easy to
-   bypass and will sometimes flag harmless text. They exist only to warn the human reviewer, and must never be used to
-   block, allow or trust anything.
+   bypass and will sometimes flag harmless text. They exist to warn the human reviewer, and must never be used to allow
+   or trust anything. The one other use is decline-only: a hit stops an AI auto-reply (BR-24); no hit proves nothing.
 
 The real protection is structural, not here: the agent has no send tool, drafts stay pending until a person approves,
 and analytics SQL is read-only.

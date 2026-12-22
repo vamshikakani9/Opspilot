@@ -26,6 +26,7 @@ from . import (
     assignment,
     attachments,
     auth,
+    auto_reply,
     batch,
     cost_cap,
     db,
@@ -41,9 +42,11 @@ log = logging.getLogger("opspilot")
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
-    """Refuses to start if automatic analysis could run on an unpriced model, then restarts any unfinished batch triage."""
+    """Refuses to start if automatic analysis could run on an unpriced model, restarts any unfinished batch triage and
+    closes any auto-reply decision the last run left half-made."""
     cost_cap.check_startup(MODEL, AUTO_TRIAGE, HAS_API_KEY)
     batch.resume()
+    auto_reply.recover_interrupted()
     yield
 
 
@@ -174,6 +177,7 @@ def _auto_triage(tid: int) -> None:
             assignment.mark_needs_lead(tid, "daily automatic analysis cost cap reached", "agent")
         else:
             agent.triage(tid, task="auto_triage")
+            auto_reply.consider(tid)  # BR-24: decides once, never raises, never sends anything at this step
     except Exception as e:  # noqa: BLE001
         reason = translate(e).detail
         log.warning("auto-triage of ticket %s failed: %s: %s", tid, type(e).__name__, e)

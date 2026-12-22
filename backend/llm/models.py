@@ -28,6 +28,7 @@ TASKS: dict[str, TaskSettings] = {
     "auto_triage": TaskSettings(MODEL, max_tokens=2000, effort="low"),
     "draft": TaskSettings(MODEL, max_tokens=4000),
     "analytics": TaskSettings(MODEL, max_tokens=4000),
+    "auto_reply": TaskSettings(MODEL, max_tokens=2000, effort="low"),  # BR-24: a short grounded reply that may be sent unreviewed
     "ask_docs": TaskSettings(MODEL, max_tokens=3000, effort="low"),  # a short grounded answer: low effort keeps the first words fast
 }
 
