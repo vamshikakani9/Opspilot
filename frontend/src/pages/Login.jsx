@@ -55,7 +55,7 @@ export default function Login({ onSignedIn }) {
         </div>
         <div className="login-pitch">
           <h1>AI drafts.<br /><span>You decide.</span></h1>
-          <p>Support tickets are analysed in seconds and answered from your own documents. A person approves every reply.</p>
+          <p>Support tickets are analysed in seconds and answered from your own documents. A person approves every reply, except simple questions answered from our help guides.</p>
         </div>
         <ol className="login-steps" aria-label="How OpsPilot works">
           {STEPS.map(([title, text], i) => (
