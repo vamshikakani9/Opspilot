@@ -10,7 +10,7 @@ import { safeNext } from "../pages/SignIn.jsx";
 
 vi.mock("../api.js", () => ({
   ApiError: class extends Error {},
-  api: { me: vi.fn(), login: vi.fn(), logout: vi.fn(), signup: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), createTicket: vi.fn(), reopen: vi.fn() },
+  api: { me: vi.fn(), login: vi.fn(), logout: vi.fn(), signup: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), createTicket: vi.fn(), confirm: vi.fn(), reopen: vi.fn() },
 }));
 
 const CUSTOMER = { id: 5, username: "pat", display_name: "Pat", role: "customer" };
@@ -104,28 +104,74 @@ describe("raising a ticket", () => {
 });
 
 describe("my tickets", () => {
-  const base = { id: 9, subject: "Languages", body: "Which languages?", stage: 4, status: "Resolved", team: "Support team", created_at: "2026-01-01T10:00:00Z", updated_at: "2026-01-01T10:06:00Z", has_reply: true, attachments: [],
-    timeline: [{ label: "Received", at: "2026-01-01T10:00:00Z" }, { label: "With our team", at: "2026-01-01T10:00:20Z" }, { label: "Replied", at: "2026-01-01T10:06:00Z" }, { label: "Resolved", at: "2026-01-01T10:06:00Z" }] };
+  const base = { id: 9, subject: "Languages", body: "Which languages?", stage: 4, status: "Solved", team: "Support team", created_at: "2026-01-01T10:00:00Z", updated_at: "2026-01-01T10:06:00Z", has_reply: true, attachments: [],
+    timeline: [{ label: "Received", at: "2026-01-01T10:00:00Z" }, { label: "With our team", at: "2026-01-01T10:00:20Z" }, { label: "Replied", at: "2026-01-01T10:06:00Z" }, { label: "Solved", at: "2026-01-01T10:06:00Z" }] };
 
   it("lists the customer's tickets", async () => {
     api.me.mockResolvedValue(CUSTOMER);
     api.tickets.mockResolvedValue([base]);
     site("/tickets");
     expect(await screen.findByText("Languages")).toBeTruthy();
-    expect(screen.getByText("Resolved")).toBeTruthy();
+    expect(screen.getByText("Solved")).toBeTruthy();
   });
 
-  it("shows an AI reply with its label and a Still need help button, which reopens the ticket", async () => {
+  const WAIT = { ...base, stage: 3, status: "Replied: waiting for you", can_confirm: true, can_reopen: true, closes_in_seconds: 90, closed_after_seconds: null,
+    replies: [{ text: "Live translation supports English, Spanish, Japanese, French and Hindi.", sent_at: "2026-01-01T10:06:00Z", by_ai: true }] };
+
+  it("shows a reply with the Did this solve your problem card and a live countdown, and Yes, solved confirms", async () => {
     api.me.mockResolvedValue(CUSTOMER);
-    api.ticket.mockResolvedValue({ ...base, replies: [{ text: "Live translation supports English, Spanish, Japanese, French and Hindi.", sent_at: "2026-01-01T10:06:00Z", by_ai: true }], can_reopen: true });
-    api.reopen.mockResolvedValue({ ...base, stage: 2, status: "With our team", replies: [{ text: "x", sent_at: "2026-01-01T10:06:00Z", by_ai: true }], can_reopen: false });
+    api.ticket.mockResolvedValue(WAIT);
+    api.confirm.mockResolvedValue({ ...base, can_confirm: false, can_reopen: true, replies: WAIT.replies });
     site("/tickets/9");
     expect(await screen.findByText(/Live translation supports English/)).toBeTruthy();
     expect(screen.getByText(/Answered by Lumo AI support/)).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Still need help?" }));
-    await waitFor(() => expect(api.reopen).toHaveBeenCalledWith("9"));
-    expect(await screen.findByText(/person on our team will take it from here/)).toBeTruthy();
+    expect(screen.getByText(/closes automatically in 1:\d\d/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Still need help?" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, solved" }));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledWith("9"));
+    expect(await screen.findByText(/we've marked this as solved/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Yes, solved" })).toBeNull();
+  });
+
+  it("No, I still need help asks for an optional note (500 characters) and sends it with the reopen", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.ticket.mockResolvedValue(WAIT);
+    api.reopen.mockResolvedValue({ ...base, stage: 2, status: "With our team", can_confirm: false, can_reopen: false, replies: WAIT.replies });
+    site("/tickets/9");
+    await userEvent.click(await screen.findByRole("button", { name: "No, I still need help" }));
+    const box = screen.getByLabelText(/What's still not working/);
+    expect(box.getAttribute("maxlength")).toBe("500");
+    await userEvent.type(box, "Still charged");
+    await userEvent.click(screen.getByRole("button", { name: "Send to our team" }));
+    await waitFor(() => expect(api.reopen).toHaveBeenCalledWith("9", "Still charged"));
+    expect(await screen.findByText(/person on our team will take it from here/)).toBeTruthy();
+  });
+
+  it("shows how long a closed ticket waited and lets the customer reopen it while allowed", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.ticket.mockResolvedValue({ ...base, status: "Closed", can_confirm: false, can_reopen: true, closed_after_seconds: 3 * 86400, closes_in_seconds: null, replies: WAIT.replies });
+    site("/tickets/9");
+    expect(await screen.findByText(/Closed after 3 days with no reply/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reopen this ticket" })).toBeTruthy();
+  });
+
+  it("lists a ticket with a reply waiting first, with the lime status, and puts a dot on My tickets", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.tickets.mockResolvedValue([{ ...base, id: 1, subject: "Older solved" }, { ...WAIT, id: 2, subject: "Waiting one" }]);
+    site("/tickets");
+    await screen.findByText("Waiting one");
+    const links = screen.getAllByRole("link").filter((a) => a.className.includes("t-card"));
+    expect(links[0].textContent).toContain("Waiting one");
+    expect(screen.getAllByText("Replied: waiting for you").length).toBeGreaterThan(0);
+    expect(screen.getByRole("img", { name: "a reply is waiting for you" })).toBeTruthy();
+  });
+
+  it("shows no dot when nothing is waiting", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.tickets.mockResolvedValue([base]);
+    site("/tickets");
+    await screen.findByText("Languages");
+    expect(screen.queryByRole("img", { name: "a reply is waiting for you" })).toBeNull();
   });
 
   it("shows no Still need help button on a reply a person wrote", async () => {

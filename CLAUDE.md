@@ -25,7 +25,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - Agent (`backend/app/agent.py`): `triage()` forces a `record_triage` tool call; `draft()` is a manual tool loop (`search_docs`, `get_customer_history`, `get_ticket`, `draft_reply`).
 - **Human-approval invariant:** the agent has no send tool.
   - `draft_reply` only inserts a `replies` row with `status='pending'`.
-  - Only `/api/replies/{id}/approve` in `main.py` moves a reply to `sent` and resolves the ticket.
+  - Only `/api/replies/{id}/approve` in `main.py` moves a reply to `sent` and makes the ticket wait for the customer (`waiting_customer`; the customer, or auto-close, resolves it: BR-32).
   - Never give the agent a tool that sends or approves.
 - Analytics: the backend is the MCP client (`backend/app/analytics.py`); `mcp_server/server.py` is a read-only server enforced by SQL Server itself via user `opspilot_ro`. Never loosen it.
 - Every Claude call goes through `backend/llm/client.py` (model settings in `llm/models.py`, usage tracked); never call `client.messages.create` directly. Never force `tool_choice`.

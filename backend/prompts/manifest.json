@@ -1,12 +1,12 @@
 {
   "triage": "v7",
-  "draft_system": "v4",
-  "draft_user": "v4",
+  "draft_system": "v5",
+  "draft_user": "v5",
   "analytics_system": "v3",
   "ask_docs_system": "v1",
   "ask_docs_user": "v1",
   "assign_examples": "v2",
   "triage_system": "v2",
-  "auto_reply_system": "v1",
+  "auto_reply_system": "v2",
   "auto_reply_user": "v1"
 }

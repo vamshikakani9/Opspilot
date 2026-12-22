@@ -31,7 +31,7 @@ describe("design tokens", () => {
     expect(styles).not.toMatch(/--(bg|card|line|ink|muted|accent|accent-soft|accent-dark|warn|good|bad)\s*:/);
   });
 
-  const CHIPS = ["neutral", "urgent", "high", "medium", "low", "analysed", "draft", "needs", "ai"];
+  const CHIPS = ["neutral", "urgent", "high", "medium", "low", "analysed", "draft", "needs", "ai", "waiting"];
   it.each(CHIPS)("chip %s text on its fill is at least 4.5:1", (name) => {
     expect(ratio(value(`--chip-${name}-fg`).replace(/^#fff$/, "#ffffff"), value(`--chip-${name}-bg`))).toBeGreaterThanOrEqual(4.5);
   });
@@ -53,12 +53,12 @@ describe("design tokens", () => {
 
 describe("status chips", () => {
   const purples = ["--accent", "--accent-dark", "--accent-soft"].map((v) => vars[v]);
-  it.each(["neutral", "analysed", "draft", "low", "ai"])("the %s chip does not reuse the action purple", (name) => {
+  it.each(["neutral", "analysed", "draft", "low", "ai", "waiting"])("the %s chip does not reuse the action purple", (name) => {
     expect(purples).not.toContain(vars[`--chip-${name}-bg`]);
     expect(purples).not.toContain(vars[`--chip-${name}-fg`]);
   });
-  it("gives New, Analysed, Draft ready, Resolved and Answered by AI five different fills", () => {
-    const fills = ["neutral", "analysed", "draft", "low", "ai"].map((n) => vars[`--chip-${n}-bg`]);
-    expect(new Set(fills).size).toBe(5);
+  it("gives New, Analysed, Draft ready, Resolved, Answered by AI and Waiting on customer six different fills", () => {
+    const fills = ["neutral", "analysed", "draft", "low", "ai", "waiting"].map((n) => vars[`--chip-${n}-bg`]);
+    expect(new Set(fills).size).toBe(6);
   });
 });

@@ -12,9 +12,10 @@ Two workflows, one customer site (Lumo smart glasses) and one support tool (OpsP
    | `ENV` | `development` | the demo users need it |
    | `AUTO_TRIAGE` | `1` | new tickets are analysed and assigned automatically |
    | `AUTO_REPLY_HOLD_MINUTES` | `1` | the AI reply waits 1 minute, not 5 |
-   | `DAILY_AUTO_COST_CAP_USD` | `2` | stops automatic AI spend for the day at 2 dollars |
+   | `AUTO_CLOSE_MINUTES` | `1` | a ticket the customer does not answer closes by itself after 1 minute (shows the auto-close) |
+| `DAILY_AUTO_COST_CAP_USD` | `2` | stops automatic AI spend for the day at 2 dollars |
 
-2. **Database and articles:** `.\.venv\Scripts\python db\migrate.py --status` must show `pending: -` (15 migrations). The 10 Lumo help articles must be in Documents (`.\.venv\Scripts\python db\load_help_articles.py --dry-run` shows what it would add; it needs `OPSPILOT_LEAD_PASSWORD` set to Sara's password).
+2. **Database and articles:** `.\.venv\Scripts\python db\migrate.py --status` must show `pending: -` (16 migrations). The 10 Lumo help articles must be in Documents (`.\.venv\Scripts\python db\load_help_articles.py --dry-run` shows what it would add; it needs `OPSPILOT_LEAD_PASSWORD` set to Sara's password).
 3. **Back up the database** (see "Back up and restore" below). Do this before every rehearsal and before the real demo.
 4. **Cost:** every ticket makes 1 to 3 paid AI calls (analysis, then a reply or a draft). Rough guess, not measured: 2 to 5 cents per ticket, so the whole demo is well under 1 dollar. The daily cap above is the safety net.
 
@@ -65,7 +66,8 @@ Both changes are in the Audit log.
 
 **Story:** a customer is charged twice. A person must act, so the AI prepares everything and a person decides.
 
-1. **Lumo site** (normal window): sign in, choose **Raise a ticket**, and type:
+0. **Use a newly created customer account** (Lumo > Sign up). The limit is 3 AI auto-replies per customer per day and older demo customers have unrelated tickets.
+1. **Lumo site** (normal window): sign in as that customer, choose **Raise a ticket**, and type:
    - Subject: `Charged twice for Lumo AI Pro`
    - Message: `I was charged twice for AI Pro this month. Please refund the extra payment.`
 2. Say: "Nobody here sees AI. The customer gets a ticket number."
@@ -75,9 +77,11 @@ Both changes are in the Audit log.
 4. Open the ticket. Show: the **AI analysis** card, the **Assignment** card with why, the **Agent steps** list, and the reply **Drafted by AI, waiting for your approval**.
 5. Point out the **AI reply card** says **No automatic AI reply** and **Not sent automatically: …** with the first failed check (a billing ticket always goes to a person).
 6. Read the draft, edit a word if you like, press **Approve & send**. (Sara is the lead, so she may approve any ticket.)
-7. **Lumo site:** open **My tickets**. The ticket is **Resolved** and the reply is there.
+7. **Lumo site:** open **My tickets**. The ticket says **Replied: waiting for you** (lime, at the top, with a dot on the menu) and the reply is there with **Did this solve your problem?**.
 
-What to say: "The AI never sends this one. Only a person pressing Approve sends it."
+What to say: "The AI never sends this one. Only a person pressing Approve sends it. And a reply is not a solution: the ticket waits for the customer."
+
+In OpsPilot the ticket now shows **Waiting on customer** with an **Auto-closes in m:ss** countdown.
 
 ## Workflow 2: an informational ticket. The AI answers from the help articles
 
@@ -92,7 +96,8 @@ What to say: "The AI never sends this one. Only a person pressing Approve sends 
    - the reply text, its **sources** (Lumo Help: Supported languages), the confidence and every safety check ticked;
    - **Cancel reply** and **Edit** buttons (to show the human stays in control; do not press them unless you want to show them).
 4. Wait for the countdown. Up to 15 seconds after 0:00 the reply is sent (the sender checks every 15 seconds). The card becomes **Answered by AI**, the list shows the **Answered by AI** chip, and the **AI replied** filter finds it.
-5. **Lumo site:** the ticket shows the reply, labelled as from Lumo AI support, with a **Still need help?** button.
+5. **Lumo site:** the ticket shows the reply, labelled as from Lumo AI support, with **Did this solve your problem?** and a countdown ("closes automatically in m:ss").
+6. Click **Yes, solved**. The ticket becomes **Solved**. (To show the other path, click **No, I still need help**, add a note, and see "Customer says: …" at the top of the ticket in OpsPilot. If nobody answers, the ticket closes by itself after the minute and Lumo shows "Closed after 1 minute with no reply".)
 
 What to say: "Only informational tickets, only when the lead switched this on, and only after every safety check passed. A person can cancel it for a minute first."
 
@@ -119,4 +124,4 @@ Restore it after a rehearsal (**stop the backend first**; this replaces every ti
 sqlcmd -S "lpc:.\SQLEXPRESS" -E -C -b -Q "ALTER DATABASE opspilot SET SINGLE_USER WITH ROLLBACK IMMEDIATE; RESTORE DATABASE opspilot FROM DISK = N'opspilot_demo_start.bak' WITH REPLACE; ALTER DATABASE opspilot SET MULTI_USER;"
 ```
 
-Then start the backend again. Rehearsal tickets, drafts, replies and audit rows are gone, and the switches go back to how they were when you took the backup. Check them in **Settings** afterwards.
+After restoring a backup taken before migration 016, run `.\.venv\Scripts\python db\migrate.py` before starting the backend (it adds the lifecycle columns). Then start the backend again. Rehearsal tickets, drafts, replies and audit rows are gone, and the switches go back to how they were when you took the backup. Check them in **Settings** afterwards.

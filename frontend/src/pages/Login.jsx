@@ -9,7 +9,7 @@ export function greeting(hour = new Date().getHours()) {
 const STEPS = [
   ["A ticket arrives", "The AI analyses its category, priority and tone."],
   ["A reply is drafted", "Using only your documents, with sources shown."],
-  ["You approve it", "Nothing reaches a customer without a person."],
+  ["You approve it", "A person approves every reply, except simple questions answered from the help guides."],
 ];
 const PROMISES = [["PII masked", "before text leaves"], ["Read-only data", "for AI queries"], ["Fully audited", "every action logged"]];
 

@@ -78,16 +78,26 @@ AGENT_TOOLS = [
 def _ticket_for_claude(ticket_id: int) -> str:
     """The ticket as data: card numbers, keys, emails and phone numbers masked, wrapped so it cannot pose as
     instructions. Possible injection phrasing is noted in the audit log (the UI warns the reviewer separately)."""
-    t = db.query("SELECT subject, body FROM tickets WHERE id=?", (ticket_id,))[0]
+    t = db.query("SELECT subject, body, reopen_note FROM tickets WHERE id=?", (ticket_id,))[0]
+    note = (t["reopen_note"] or "").strip()  # what the customer said is still not working after a reply (BR-32); data like the body
     files = attachments.readable(ticket_id)
     pdfs = attachments.pdf_texts(files)
-    flags = untrusted.scan("\n".join([t["subject"], t["body"], *(p["text"] for p in pdfs)]))
+    flags = untrusted.scan("\n".join([t["subject"], t["body"], note, *(p["text"] for p in pdfs)]))
     if flags:
         db.audit("agent", "security_flag", f"ticket={ticket_id} flags={','.join(flags)}", ticket_id=ticket_id,
                  outcome="Text looks like instructions to the AI: " + ", ".join(flags))
     if files:
         db.audit("agent", "attachments_sent", f"ticket={ticket_id} files={len(files)}", ticket_id=ticket_id, outcome=attachments.summary(files))
-    return untrusted.wrap_ticket(redaction.redact_pii(t["subject"]), redaction.redact_pii(t["body"]), pdfs)
+    body = redaction.redact_pii(t["body"])
+    if note:
+        body += "\n\nThe customer's note when they asked for more help:\n" + redaction.redact_pii(note)
+    return untrusted.wrap_ticket(redaction.redact_pii(t["subject"]), body, pdfs)
+
+
+def _assignee_first_name(ticket_id: int) -> str:
+    """The first name of the ticket's assignee for the draft prompt, or 'the support team' when nobody is assigned yet."""
+    rows = db.query("SELECT u.display_name FROM tickets t JOIN users u ON u.id = t.assigned_to WHERE t.id=?", (ticket_id,))
+    return rows[0]["display_name"].split()[0] if rows and rows[0]["display_name"] else "the support team"
 
 
 def _user_content(ticket_id: int, prompt: str):
@@ -189,7 +199,7 @@ def _dispatch(name: str, i: dict, ticket_id: int, sv: str, uv: str):
 def draft(ticket_id: int, max_turns: int = 6, task: str = "draft") -> int:
     """Run the tool-using agent; returns the id of the pending reply.
     `task` picks the settings and usage name ("auto_draft" for the automatic run, whose spend is capped per day)."""
-    user_prompt, uv = render("draft_user", ticket=_ticket_for_claude(ticket_id))
+    user_prompt, uv = render("draft_user", ticket=_ticket_for_claude(ticket_id), assignee=_assignee_first_name(ticket_id))
     system, sv = render("draft_system")
     messages = [{"role": "user", "content": _user_content(ticket_id, user_prompt)}]
     token = current_ticket.set(ticket_id)  # tool hooks attach their audit rows to this ticket

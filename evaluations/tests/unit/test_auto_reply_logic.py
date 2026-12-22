@@ -24,9 +24,9 @@ def test_a_clean_reply_loses_its_markers_and_gets_the_footer_once():
 
 
 def test_the_footer_does_not_mention_email():
-    """Until BR-25 there is no email channel, so the footer only points at the portal."""
-    assert config.AUTO_REPLY_FOOTER == "Still need help? Choose it on your ticket in the portal."
-    assert "email" not in config.AUTO_REPLY_FOOTER.lower()
+    """Until BR-25 there is no email channel, so the footer only points at the buttons under the reply (and never says portal)."""
+    assert config.AUTO_REPLY_FOOTER == "Not quite right? Use the buttons below your reply."
+    assert "email" not in config.AUTO_REPLY_FOOTER.lower() and "portal" not in config.AUTO_REPLY_FOOTER.lower()
 
 
 @pytest.mark.parametrize("raw,reason", [

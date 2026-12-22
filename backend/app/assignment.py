@@ -168,10 +168,10 @@ def roster_text(people: list) -> str:
 
 
 def load_roster() -> list:
-    """Reads every ops user with their expertise, capacity and open-ticket count (status not resolved, drafts included)."""
+    """Reads every ops user with their expertise, capacity and open-ticket count (status not resolved or waiting on the customer, drafts included)."""
     rows = db.query(
         "SELECT u.id, u.username, u.display_name, u.role, p.max_open, CAST(u.is_active & p.active AS BIT) AS active, "
-        "(SELECT COUNT(*) FROM tickets t WHERE t.assigned_to = u.id AND t.status <> 'resolved') AS open_count "
+        "(SELECT COUNT(*) FROM tickets t WHERE t.assigned_to = u.id AND t.status NOT IN ('resolved', 'waiting_customer')) AS open_count "
         "FROM users u JOIN ops_profiles p ON p.user_id = u.id WHERE u.role IN ('ops_specialist', 'ops_lead') ORDER BY u.id")
     levels: dict = {}
     for r in db.query("SELECT user_id, category, level FROM ops_expertise"):
@@ -216,7 +216,7 @@ def assign(ticket_id: int, user_id: int, source: str, reason: str, actor: str, s
             return _refuse(c, "the ticket has no category yet", "category")
         if not cur.execute("SELECT 1 FROM dbo.ops_expertise WHERE user_id = ? AND category = ?", (user_id, t.category)).fetchone():
             return _refuse(c, f"{prof.username} does not cover {t.category}", "expertise")
-        opened = cur.execute("SELECT COUNT(*) FROM dbo.tickets WHERE assigned_to = ? AND status <> 'resolved' AND id <> ?",
+        opened = cur.execute("SELECT COUNT(*) FROM dbo.tickets WHERE assigned_to = ? AND status NOT IN ('resolved', 'waiting_customer') AND id <> ?",
                              (user_id, ticket_id)).fetchone()[0]
         over = opened >= prof.max_open
         if over and not (allow_over_capacity and source == "manual"):
@@ -226,7 +226,7 @@ def assign(ticket_id: int, user_id: int, source: str, reason: str, actor: str, s
         detail = f"ticket={ticket_id} assignee={prof.username} source={source} previous={t.assigned_to or 'none'} reason={reason}"
         if note:
             detail += f" {note}"
-        outcome = f"{prof.display_name} ({source}): {reason}"
+        outcome = f"{prof.display_name} ({'AI' if source == 'claude' else source}): {reason}"
         if over:
             outcome += f" · over capacity {opened + 1}/{prof.max_open}"
         outcome += f" · {t.age}s after the ticket was created"

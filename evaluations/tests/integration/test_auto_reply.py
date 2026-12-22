@@ -286,7 +286,7 @@ def test_an_eligible_ticket_stores_the_reply_sources_confidence_model_and_prompt
     assert row["auto_reply_text"] == f"The zzquokka desk is open Monday to Friday, 9am to 5pm.\n\n{config.AUTO_REPLY_FOOTER}"
     assert json.loads(row["auto_reply_sources"]) == [{"id": doc, "title": DOC_TITLE}]
     assert row["auto_reply_confidence"] == pytest.approx(0.93) and row["auto_reply_model"] == config.MODEL
-    assert row["auto_reply_prompt"] == "auto_reply_system:v1,auto_reply_user:v1"
+    assert row["auto_reply_prompt"] == "auto_reply_system:v2,auto_reply_user:v1"
     assert all(c["passed"] for c in json.loads(row["auto_reply_checks"]))
     (audit,) = _audit(tid)
     detail = json.loads(audit["detail"])

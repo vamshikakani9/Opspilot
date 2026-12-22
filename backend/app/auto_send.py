@@ -11,7 +11,7 @@ import threading
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import auth, auto_reply, config, db, outbox, team
+from . import auth, auto_reply, config, db, lifecycle, outbox, team
 
 log = logging.getLogger("opspilot")
 router = APIRouter(prefix="/api", tags=["auto-reply"])
@@ -42,7 +42,7 @@ def hold(tid: int) -> int | None:
                          "VALUES (?,?,?, 'held', 'ai', DATEADD(MINUTE, ?, SYSUTCDATETIME()))",
                          (tid, t["auto_reply_text"], json.dumps(ids), config.AUTO_REPLY_HOLD_MINUTES))
         db.audit(ACTOR, "auto_reply_held", f"ticket={tid} reply={rid} hold_minutes={config.AUTO_REPLY_HOLD_MINUTES}", ticket_id=tid,
-                 outcome=f"Held for {config.AUTO_REPLY_HOLD_MINUTES} minutes; the assignee or the ops lead can cancel or edit it before it is sent")
+                 outcome=f"Held for {config.AUTO_REPLY_HOLD_MINUTES} minute{"" if config.AUTO_REPLY_HOLD_MINUTES == 1 else "s"}; the assignee or the ops lead can cancel or edit it before it is sent")
         return rid
     except Exception as e:  # noqa: BLE001
         log.warning("holding the auto-reply of ticket %s failed: %s: %s", tid, type(e).__name__, e)
@@ -57,13 +57,13 @@ def hold(tid: int) -> int | None:
 
 # ------------------------------------------------------------------ send
 def _finish_sent(reply: dict, ticket: dict) -> None:
-    """Records a delivered AI reply: reply sent, ticket resolved as answered by the AI, and the audit row with what was used."""
+    """Records a delivered AI reply: reply sent, ticket waiting for the customer and marked answered by the AI, and the audit row with what was used."""
     db.execute("UPDATE replies SET status='sent', reviewer=?, decided_at=SYSUTCDATETIME() WHERE id=?", (ACTOR, reply["id"]))
-    db.execute("UPDATE tickets SET status='resolved', resolved_at=SYSUTCDATETIME(), auto_reply_state='sent' WHERE id=?", (ticket["id"],))
+    lifecycle.mark_replied(ticket["id"], ", auto_reply_state='sent'")
     docs = [s["id"] for s in json.loads(ticket["auto_reply_sources"] or "[]")]
     db.audit(ACTOR, "auto_reply_sent", json.dumps({"ticket_id": ticket["id"], "reply": reply["id"], "documents": docs,
              "confidence": ticket["auto_reply_confidence"], "model": ticket["auto_reply_model"], "prompts": ticket["auto_reply_prompt"]}),
-             ticket_id=ticket["id"], outcome="Answered by the AI after the hold; the ticket is resolved")
+             ticket_id=ticket["id"], outcome="Answered by the AI after the hold; the ticket now waits for the customer")
 
 
 def _fail(reply: dict, ticket_id: int, reason: str) -> None:
@@ -132,9 +132,10 @@ def recover_sending() -> int:
 
 
 def _loop() -> None:
-    """Calls send_due every few seconds until stopped."""
+    """Calls send_due and the auto-close job every few seconds until stopped."""
     while not _stop.wait(config.AUTO_REPLY_POLL_SECONDS):
         send_due()
+        lifecycle.close_due()
 
 
 def start_poller() -> None:

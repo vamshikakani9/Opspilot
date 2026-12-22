@@ -10,13 +10,13 @@ from pathlib import Path
 import pyodbc
 import pytest
 
-from app import auth, cost_cap, db, main, portal
+from app import auth, cost_cap, db, main
 from helpers import PNG, FakeClient, message, signed_in_client, text_pdf, tool_use
 from llm import client as llm_client
 
 A_EMAIL, B_EMAIL = "zz_portal_a@example.com", "zz_portal_b@example.com"
-LIST_KEYS = {"id", "subject", "stage", "status", "team", "has_reply", "created_at", "updated_at"}
-DETAIL_KEYS = LIST_KEYS | {"body", "timeline", "replies", "attachments", "can_reopen"}
+LIST_KEYS = {"id", "subject", "stage", "status", "team", "has_reply", "can_confirm", "created_at", "updated_at"}
+DETAIL_KEYS = LIST_KEYS | {"body", "timeline", "replies", "attachments", "can_reopen", "closes_in_seconds", "closed_after_seconds"}
 HIDDEN_MARKERS = ["ZZAUTOREPLYTEXT", "ZZAUTOCHECKS", "ZZAUTOSOURCE", "ZZAUTOREASON", "ZZSUMMARYMARK", "ZZREASONMARK", "ZZPENDINGMARK", "ZZREJECTEDMARK", "anita.ops", "Anita Rao", "urgent", "negative"]
 HIDDEN_KEYS = ["priority", "category", "sentiment", "summary", "assigned_to", "assignment_reason", "assignment_source", "similar_ticket_id",
                "draft", "reviewer", "customer_email", "security_flags", "created_via", "customer_user_id", "steps",
@@ -169,24 +169,25 @@ def test_ops_users_cannot_use_the_portal(api, lead_api):
 
 # ------------------------------------------------------------------ stages and team labels
 
-@pytest.mark.parametrize("cols,sent,stage", [
-    ({}, False, 1),
-    ({"assigned_at": "now"}, False, 2),
-    ({"assigned_at": "now", "status": "drafted"}, False, 2),            # a pending draft is not shown as progress
-    ({"assigned_at": "now"}, True, 3),
-    ({"assigned_at": "now", "status": "resolved", "resolved_at": "now"}, True, 4),
-    ({"status": "resolved", "resolved_at": "now"}, False, 4),            # resolved by hand, no reply
-    ({"assigned_at": "now", "assignment_source": "claude"}, True, 3),    # reopened after a reply: resolved_at is empty again
-    ({"assignment_source": "needs_lead"}, False, 1),                     # waiting for a lead still reads as Received
-], ids=["new", "assigned", "pending draft", "replied", "resolved", "resolved no reply", "reopened", "needs a lead"])
-def test_the_stage_is_derived_from_timestamps(cols, sent, stage, people, a_api):
-    """Received, With our team, Replied, Resolved come from created, assigned, reply-sent and resolved times."""
+@pytest.mark.parametrize("cols,sent,stage,label", [
+    ({}, False, 1, "Received"),
+    ({"assigned_at": "now"}, False, 2, "With our team"),
+    ({"assigned_at": "now", "status": "drafted"}, False, 2, "With our team"),            # a pending draft is not shown as progress
+    ({"assigned_at": "now", "status": "waiting_customer", "waiting_since": "now"}, True, 3, "Replied: waiting for you"),
+    ({"assigned_at": "now", "status": "resolved", "resolved_at": "now", "resolved_by": "customer"}, True, 4, "Solved"),
+    ({"assigned_at": "now", "status": "resolved", "resolved_at": "now", "resolved_by": "auto_close", "waiting_since": "now"}, True, 4, "Closed"),
+    ({"status": "resolved", "resolved_at": "now"}, False, 4, "Solved"),                  # resolved by hand, no reply
+    ({"assigned_at": "now", "assignment_source": "claude", "status": "triaged"}, True, 2, "With our team"),  # reopened after a reply
+    ({"assignment_source": "needs_lead"}, False, 1, "Received"),                         # waiting for a lead still reads as Received
+], ids=["new", "assigned", "pending draft", "waiting", "solved", "closed", "resolved no reply", "reopened", "needs a lead"])
+def test_the_stage_and_status_word_come_from_the_status_and_times(cols, sent, stage, label, people, a_api):
+    """Received, With our team, Replied: waiting for you, Solved and Closed come from the status, who resolved it and the times."""
     now = datetime.now(UTC).replace(tzinfo=None)
     tid = _ticket(people["a"], A_EMAIL, **{k: now if v == "now" else v for k, v in cols.items()})
     if sent:
         _reply(tid, "Done.", "sent", "anita.ops")
     d = a_api.get(f"/api/portal/tickets/{tid}").json()
-    assert d["stage"] == stage and d["status"] == portal.STAGES[stage - 1]
+    assert d["stage"] == stage and d["status"] == label
     assert [bool(s["at"]) for s in d["timeline"]][0] is True and d["updated_at"] >= d["created_at"]
 
 

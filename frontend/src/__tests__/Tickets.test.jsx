@@ -306,7 +306,7 @@ describe("Tickets page", () => {
       step(2, "needs_lead", "no specialist for shipping has free capacity")]);
     const { unmount } = render(<Tickets user={LEAD} />);
     await open();
-    expect(await screen.findByText(/Anita Rao \(claude\): Billing is Anita's main area/)).toBeTruthy();
+    expect(await screen.findByText(/Anita Rao \(AI\): Billing is Anita's main area/)).toBeTruthy();   // old audit rows say (claude); the page says (AI)
     expect(screen.getAllByText("Needs a lead")).toHaveLength(2);   // the step and the Assignment card
     expect(screen.getByText("no specialist for shipping has free capacity")).toBeTruthy();
     unmount();

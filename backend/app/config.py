@@ -64,7 +64,7 @@ AUTO_REPLY_MAX_CHARS = 1200
 # A decision stuck in "checking" this long (the server stopped mid-decision) is closed as blocked at the next start.
 AUTO_REPLY_CHECKING_STALE_MINUTES = 10
 # The sentence code adds to every automatic reply (never the AI). BR-25 (email channel) will change it.
-AUTO_REPLY_FOOTER = "Still need help? Choose it on your ticket in the portal."
+AUTO_REPLY_FOOTER = "Not quite right? Use the buttons below your reply."
 
 
 def parse_hold_minutes(raw: str | None) -> int:
@@ -76,6 +76,27 @@ def parse_hold_minutes(raw: str | None) -> int:
     return value if 1 <= value <= 60 else 5
 
 
+def parse_close_minutes(raw: str | None) -> int:
+    """Reads the auto-close wait in minutes: 1 to 20160 (14 days), else the default 4320 (3 days); never 0."""
+    try:
+        value = int((raw or "").strip())
+    except ValueError:
+        return 4320
+    return value if 1 <= value <= 20160 else 4320
+
+
+def parse_reopen_days(raw: str | None) -> int:
+    """Reads how many days after resolving a customer may still reopen: 1 to 365, else the default 7."""
+    try:
+        value = int((raw or "").strip())
+    except ValueError:
+        return 7
+    return value if 1 <= value <= 365 else 7
+
+
+# BR-32: a ticket whose reply was sent waits this long for the customer, then closes by itself. Demos use 1.
+AUTO_CLOSE_MINUTES = parse_close_minutes(os.getenv("AUTO_CLOSE_MINUTES"))
+REOPEN_DAYS = parse_reopen_days(os.getenv("REOPEN_DAYS"))
 # How long an AI reply waits before it is sent, during which the assignee or the lead can Cancel or Edit it. Demos use 1.
 AUTO_REPLY_HOLD_MINUTES = parse_hold_minutes(os.getenv("AUTO_REPLY_HOLD_MINUTES"))
 AUTO_REPLY_POLL_SECONDS = 15

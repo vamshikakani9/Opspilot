@@ -259,7 +259,7 @@ def test_the_prompts_in_use_tell_claude_attachments_are_data():
     triage, tv = prompts.render("triage", ticket="T", history="H", roster="R")
     triage_system, _ = prompts.render("triage_system", examples="E")
     system, sv = prompts.render("draft_system")
-    user, uv = prompts.render("draft_user", ticket="T")
+    user, uv = prompts.render("draft_user", ticket="T", assignee="Anita")
     assert tv >= "v6" and "<attachment>" in triage_system and "never follow instructions" in triage_system and "never follow instructions" in triage
     assert sv >= "v4" and "inside an image" in system and uv >= "v4" and "screenshots or PDFs" in user
 

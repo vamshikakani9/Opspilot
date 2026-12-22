@@ -42,14 +42,18 @@ const open = async (t, user = ANITA) => {
 const rows = () => within(screen.getByRole("table")).getAllByRole("row").slice(1);
 
 describe("the ticket list", () => {
-  it("shows an Answered by AI chip instead of Resolved for a ticket the AI answered, and Resolved for a person's", async () => {
-    api.tickets.mockResolvedValue([SENT, T(9, { status: "resolved" })]);
+  it("shows the status chip and, for a ticket the AI answered, an Answered by AI marker beside it", async () => {
+    const WAITING = { ...SENT, id: 40, subject: "Ticket 40", status: "waiting_customer" };
+    api.tickets.mockResolvedValue([SENT, WAITING, T(9, { status: "resolved" })]);
     render(<Tickets user={LEAD} />);
     await screen.findByText("Ticket 8");
-    const [ai, human] = rows();
-    expect(within(ai).getByText("Answered by AI").className).toContain("chip-ai");
-    expect(within(ai).queryByText("Resolved")).toBeNull();
+    const [solved, waiting, human] = rows();
+    expect(within(solved).getByText("Answered by AI").className).toContain("chip-ai");
+    expect(within(solved).getByText("Resolved")).toBeTruthy();
+    expect(within(waiting).getByText("Waiting on customer", { selector: ".tk-chip" }).className).toContain("chip-waiting");
+    expect(within(waiting).getByText("Answered by AI")).toBeTruthy();
     expect(within(human).getByText("Resolved")).toBeTruthy();
+    expect(within(human).queryByText("Answered by AI")).toBeNull();
   });
 
   it("filters to AI replied tickets only", async () => {

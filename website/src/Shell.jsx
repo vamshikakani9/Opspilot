@@ -1,10 +1,33 @@
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { api } from "./api.js";
 import { useAuth } from "./auth.jsx";
+
+/** Tells whether any of the customer's tickets has a reply waiting for them; looks again on every page change. */
+function useReplyWaiting(user) {
+  const [waiting, setWaiting] = useState(false);
+  const here = useLocation();
+  useEffect(() => {
+    if (!user) { setWaiting(false); return undefined; }
+    let live = true;
+    Promise.resolve(api.tickets()).then((rows) => live && setWaiting(Array.isArray(rows) && rows.some((t) => t.can_confirm))).catch(() => {});
+    return () => { live = false; };
+  }, [user, here.pathname]);
+  return waiting;
+}
+
+/** Scrolls to the top when the page changes, unless the address points at a part of the page (#plans). */
+function useScrollTop() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => { if (!hash) window.scrollTo?.(0, 0); }, [pathname, hash]);
+}
 
 /** The floating glass navigation bar with the sign-in state; the Pre-order button uses dark text on lime like every lime button. */
 function Header() {
   const { user, signOut } = useAuth();
   const go = useNavigate();
+  const waiting = useReplyWaiting(user);
+  useScrollTop();
   return (
     <header className="topbar">
       <div className="nav">
@@ -19,7 +42,7 @@ function Header() {
         <div className="nav-end">
           {user ? (
             <>
-              <Link to="/tickets" className="nav-link-end">My tickets</Link>
+              <Link to="/tickets" className="nav-link-end">My tickets{waiting && <span className="nav-dot" role="img" aria-label="a reply is waiting for you" />}</Link>
               <button type="button" className="nav-btn" onClick={async () => { await signOut(); go("/"); }}>Sign out</button>
             </>
           ) : (

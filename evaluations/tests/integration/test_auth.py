@@ -20,7 +20,8 @@ PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/au
 ANY_SIGNED_IN = {("GET", "/api/auth/me")}
 # The customer portal: customers only. Ops users (specialist and lead) get 403 here.
 CUSTOMER_ONLY = {("GET", "/api/portal/tickets"), ("GET", "/api/portal/tickets/{tid}"), ("POST", "/api/portal/tickets"),
-                 ("GET", "/api/portal/attachments/{aid}"), ("GET", "/api/portal/limit"), ("POST", "/api/portal/tickets/{tid}/reopen")}
+                 ("GET", "/api/portal/attachments/{aid}"), ("GET", "/api/portal/limit"), ("POST", "/api/portal/tickets/{tid}/reopen"),
+                 ("POST", "/api/portal/tickets/{tid}/confirm")}
 
 
 @pytest.fixture(autouse=True)

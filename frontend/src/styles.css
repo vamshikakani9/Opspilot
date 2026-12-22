@@ -405,6 +405,11 @@ main.tk-page { max-width: 1440px; }
 .tk-chip.chip-analysed { background: var(--chip-analysed-bg); color: var(--chip-analysed-fg); }
 .tk-chip.chip-draft { background: var(--chip-draft-bg); color: var(--chip-draft-fg); }
 .tk-chip.chip-ai { background: var(--chip-ai-bg); color: var(--chip-ai-fg); }
+.tk-chip.chip-waiting { background: var(--chip-waiting-bg); color: var(--chip-waiting-fg); }
+.tk-reopened { border-left: 4px solid var(--chip-high-fg); }
+.tk-reopened h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-lg); }
+.tk-reopened p { margin: var(--sp-1) 0; white-space: pre-wrap; }
+.tk-close-line { font-variant-numeric: tabular-nums; }
 .tk-next { padding: 6px 12px; border: 1px solid #c9beff; border-radius: var(--radius-sm); background: #fff; color: var(--accent-dark); font-size: var(--fs-sm); font-weight: 600; }
 .tk-next:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-dark); }
 .tk-next-text { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }

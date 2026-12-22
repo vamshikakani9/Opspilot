@@ -143,7 +143,7 @@ def test_a_due_reply_is_delivered_and_the_ticket_is_answered_by_the_ai(held):
     assert (o["reply_id"], o["to_email"], o["body"], o["transport"], o["status"]) == (rid, EMAIL, BODY_TEXT, "mock", "delivered")
     r, t = _r(rid), _t(tid)
     assert (r["status"], r["reviewer"]) == ("sent", "auto_reply") and r["decided_at"] is not None
-    assert (t["status"], t["auto_reply_state"]) == ("resolved", "sent") and t["resolved_at"] is not None
+    assert (t["status"], t["auto_reply_state"]) == ("waiting_customer", "sent") and t["resolved_at"] is None and t["waiting_since"] is not None
     (a,) = _audit(tid, "auto_reply_sent")
     d = json.loads(a["detail"])
     assert d["documents"] == [11, 12] and d["confidence"] == 0.93 and d["model"] == "m-1" and "auto_reply_system:v1" in d["prompts"]
@@ -197,7 +197,7 @@ def test_a_crash_after_delivery_is_completed_at_startup_without_a_second_deliver
     outbox.deliver(_r(rid), _t(tid))
     db.execute("UPDATE replies SET status='sending' WHERE id=?", (rid,))
     assert auto_send.recover_sending() >= 1
-    assert _r(rid)["status"] == "sent" and _t(tid)["status"] == "resolved" and len(_outbox(tid)) == 1
+    assert _r(rid)["status"] == "sent" and _t(tid)["status"] == "waiting_customer" and len(_outbox(tid)) == 1
 
 
 def test_a_sending_reply_with_no_outbox_row_becomes_failed_and_the_ticket_goes_to_people(held):
@@ -291,7 +291,7 @@ def test_an_edited_reply_becomes_a_normal_pending_draft_that_only_approve_can_se
     assert api.post(f"/api/replies/{rid}/approve", json={}).status_code == 200
     (o,) = _outbox(tid)
     assert o["body"] == "A better answer." and _r(rid)["status"] == "sent" and _r(rid)["reviewer"] == "zz_test_specialist"
-    assert _t(tid)["status"] == "resolved" and _t(tid)["auto_reply_state"] == "edited"
+    assert _t(tid)["status"] == "waiting_customer" and _t(tid)["auto_reply_state"] == "edited"
 
 
 @pytest.mark.parametrize("text", ["", "   ", "x" * 5001])
@@ -414,15 +414,15 @@ def test_a_reopened_ticket_counts_in_the_assignees_open_load_again(held, custome
         db.execute("DELETE FROM ops_profiles WHERE user_id=?", (uid,))
 
 
-def test_only_the_owner_can_reopen_and_only_an_ai_answered_ticket(held, customer_api, api, make_ticket, test_users):
-    """Another customer's or an unknown ticket is 404; ops users 403; a human-resolved or unresolved ticket is 409."""
+def test_only_the_owner_can_reopen_and_only_while_waiting_or_within_the_window(held, customer_api, api, make_ticket, test_users):
+    """Another customer's or an unknown ticket is 404; ops users 403; an open ticket or one resolved over REOPEN_DAYS ago is 409."""
     tid, rid = _answered(held)
     assert api.post(f"/api/portal/tickets/{tid}/reopen").status_code == 403
     assert customer_api.post("/api/portal/tickets/99999999/reopen").status_code == 404
     other = make_ticket("x", "y", "zz_other@example.com")
     assert customer_api.post(f"/api/portal/tickets/{other}/reopen").status_code == 404
     mine = make_ticket("mine", "body body body", EMAIL)
-    db.execute("UPDATE tickets SET customer_user_id=?, status='resolved', resolved_at=SYSUTCDATETIME() WHERE id=?", (test_users["customer"]["id"], mine))
+    db.execute("UPDATE tickets SET customer_user_id=?, status='resolved', resolved_at=DATEADD(DAY, -8, SYSUTCDATETIME()) WHERE id=?", (test_users["customer"]["id"], mine))
     assert customer_api.post(f"/api/portal/tickets/{mine}/reopen").status_code == 409
     db.execute("UPDATE tickets SET status='triaged', resolved_at=NULL, auto_reply_state='held' WHERE id=?", (mine,))
     assert customer_api.post(f"/api/portal/tickets/{mine}/reopen").status_code == 409

@@ -34,6 +34,7 @@ from . import (
     cost_cap,
     db,
     extract,
+    lifecycle,
     outbox,
     portal,
     team,
@@ -112,7 +113,7 @@ OPS_USER = Depends(auth.require_ops)    # specialists and the ops lead; as a par
 LEAD_USER = Depends(auth.require_lead)  # the ops lead only
 OPS, LEAD = [OPS_USER], [LEAD_USER]     # for routes that need the check but not the user
 EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-STATUSES = {"new", "triaged", "drafted", "resolved"}
+STATUSES = {"new", "triaged", "drafted", "waiting_customer", "resolved"}
 # "drafted" is set by writing a draft, never by hand, so a ticket cannot claim a draft that does not exist.
 MANUAL_STATUSES = {"new", "triaged", "resolved"}
 
@@ -159,7 +160,7 @@ class DocQuestion(BaseModel):
 def list_tickets(status: str | None = None, q: str | None = None):
     if status and status not in STATUSES:
         raise HTTPException(422, f"status must be one of {sorted(STATUSES)}")
-    sql, params = (f"SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username, {auto_send.SECONDS_LEFT_SQL} FROM tickets t "
+    sql, params = (f"SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username, {auto_send.SECONDS_LEFT_SQL}, {lifecycle.CLOSE_SECONDS_SQL} FROM tickets t "
                    "LEFT JOIN users u ON u.id = t.assigned_to WHERE 1=1"), []
     if status:
         sql += " AND t.status=?"
@@ -255,7 +256,7 @@ def delete_attachment(aid: int, user: dict = OPS_USER):
 @app.get("/api/tickets/{tid}")
 def get_ticket(tid: int, user: dict = OPS_USER):
     """Returns one ticket with its replies and files, its assignee's name, and whether this user may decide a draft or reassign it."""
-    rows = db.query(f"SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username, {auto_send.SECONDS_LEFT_SQL} FROM tickets t "
+    rows = db.query(f"SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username, {auto_send.SECONDS_LEFT_SQL}, {lifecycle.CLOSE_SECONDS_SQL} FROM tickets t "
                     "LEFT JOIN users u ON u.id = t.assigned_to WHERE t.id=?", (tid,))
     if not rows:
         raise HTTPException(404, "ticket not found")
@@ -294,7 +295,8 @@ def update_ticket(tid: int, u: TicketUpdate, user: dict = OPS_USER):
     if changes:
         sets = [f"{k}=?" for k in changes]
         if "status" in changes:
-            sets.append("resolved_at=SYSUTCDATETIME()" if changes["status"] == "resolved" else "resolved_at=NULL")
+            sets.append("resolved_at=SYSUTCDATETIME(), resolved_by='person', waiting_since=NULL" if changes["status"] == "resolved"
+                        else "resolved_at=NULL, resolved_by=NULL, waiting_since=NULL")
         db.execute(f"UPDATE tickets SET {', '.join(sets)} WHERE id=?", (*changes.values(), tid))
         # The text itself stays out of the audit log; it records which fields changed and the old and new short values.
         notes = [f"{k} changed" if k in ("subject", "body") else f"{k}: {ticket[k] or 'none'} → {v}" for k, v in changes.items()]
@@ -398,8 +400,7 @@ def _decide(rid: int, status: str, d: Decision, user: dict, note: str = ""):
             raise HTTPException(502, str(e)) from e
         db.execute("UPDATE replies SET status='sent', reviewer=?, decided_at=SYSUTCDATETIME() WHERE id=?",
                    (reviewer, rid))
-        db.execute("UPDATE tickets SET status='resolved', resolved_at=SYSUTCDATETIME() WHERE id=?",
-                   (reply["ticket_id"],))
+        lifecycle.mark_replied(reply["ticket_id"])  # a sent reply waits for the customer; it does not resolve the ticket
     else:
         db.execute("UPDATE replies SET status='rejected', reviewer=?, decided_at=SYSUTCDATETIME() WHERE id=?",
                    (reviewer, rid))

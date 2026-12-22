@@ -6,36 +6,64 @@ import { when } from "./MyTickets.jsx";
 
 const POLL_MS = 5000;
 
-/** One ticket: the message, where it is now, every reply we sent, and "Still need help?" after an AI answer. Refreshes while waiting. */
+/** Formats a length of time in seconds as "N minutes", "N hours" or "N days" for the closed message. */
+export function spanWords(seconds) {
+  const m = Math.max(1, Math.round(seconds / 60));
+  if (m < 120) return `${m} minute${m === 1 ? "" : "s"}`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} hours`;
+  return `${Math.round(h / 24)} days`;
+}
+
+/** Counts down from the server's seconds left and returns "m:ss"; null when there is nothing to count. */
+function useCountdown(seconds) {
+  const [left, setLeft] = useState(seconds);
+  useEffect(() => { setLeft(seconds); }, [seconds]);
+  useEffect(() => {
+    if (left == null) return undefined;
+    const timer = setInterval(() => setLeft((v) => (v == null ? v : Math.max(0, v - 1))), 1000);
+    return () => clearInterval(timer);
+  }, [seconds]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (left == null) return null;
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+}
+
+/** One ticket: the message, where it is now, every reply, and, after a reply, "Did this solve your problem?". Refreshes while open. */
 export default function TicketDetail() {
   const { id } = useParams();
   const [t, setT] = useState(null);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [note, setNote] = useState("");
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const left = useCountdown(t ? t.closes_in_seconds : null);
 
   const load = useCallback(() => api.ticket(id).then(setT).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
-  // A reply can arrive at any moment (an AI answer is sent after a short hold), so look again every few seconds until the ticket is resolved.
+  // A reply can arrive at any moment (an AI answer is sent after a short hold), so look again every few seconds until the ticket is solved or closed.
   useEffect(() => {
     if (!t || t.stage >= 4) return undefined;
     const timer = setInterval(load, POLL_MS);
     return () => clearInterval(timer);
   }, [t, load]);
 
-  /** Asks the team to look again after an AI answer; the ticket goes back to a person. */
-  async function reopen() {
+  /** Runs one answer button (confirm or reopen), shows the new ticket and a clear confirmation, or the error. */
+  async function answer(call, done) {
     setBusy(true);
     setError("");
     try {
-      setT(await api.reopen(id));
-      setNote("Thanks. A person on our team will take it from here.");
+      setT(await call());
+      setMessage(done);
+      setAsking(false);
     } catch (e) {
       setError(e.message);
     } finally {
       setBusy(false);
     }
   }
+  const solved = () => answer(() => api.confirm(id), "Great, we've marked this as solved. Thanks for letting us know.");
+  const reopen = () => answer(() => api.reopen(id, note.trim()), "Thanks. A person on our team will take it from here.");
 
   return (
     <Shell theme="light">
@@ -61,13 +89,43 @@ export default function TicketDetail() {
               </section>
             ))}
             {t.replies.length === 0 && t.stage < 4 && <p className="hint" role="status">We're on it. A reply will appear here.</p>}
-            {t.can_reopen && (
+            {t.can_confirm && (
+              <section className="confirm-card" aria-label="Did this solve your problem?">
+                <h2>Did this solve your problem?</h2>
+                {left && <p className="hint countdown">If we don't hear back, this ticket closes automatically in {left}.</p>}
+                <div className="confirm-row">
+                  <button type="button" className="pill p-lime" onClick={solved} disabled={busy}>Yes, solved</button>
+                  <button type="button" className="pill p-ink" onClick={() => setAsking(true)} disabled={busy}>No, I still need help</button>
+                </div>
+                {asking && (
+                  <>
+                    <label htmlFor="still">What's still not working? (optional)</label>
+                    <textarea id="still" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+                    <div><button type="button" className="pill p-lime" onClick={reopen} disabled={busy}>Send to our team</button></div>
+                  </>
+                )}
+              </section>
+            )}
+            {!t.can_confirm && t.status === "Closed" && (
               <div className="cta-dark">
-                <div><h2>Still need help?</h2><p>If this didn't answer your question, ask a person on our team to take a look.</p></div>
-                <button type="button" className="pill p-lime" onClick={reopen} disabled={busy}>Still need help?</button>
+                <div>
+                  <h2>This ticket was closed</h2>
+                  <p>Closed after {spanWords(t.closed_after_seconds || 0)} with no reply.{t.can_reopen ? " Still need help? You can reopen it." : ""}</p>
+                </div>
+                {t.can_reopen && <button type="button" className="pill p-lime" onClick={() => setAsking(true)} disabled={busy}>Reopen this ticket</button>}
               </div>
             )}
-            {note && <p role="status" className="ok">{note}</p>}
+            {!t.can_confirm && t.status === "Solved" && t.can_reopen && (
+              <p className="hint"><button type="button" className="linklike" onClick={() => setAsking(true)} disabled={busy}>Not solved after all? Reopen this ticket</button></p>
+            )}
+            {!t.can_confirm && t.can_reopen && asking && (
+              <section className="confirm-card" aria-label="Reopen this ticket">
+                <label htmlFor="still2">What's still not working? (optional)</label>
+                <textarea id="still2" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+                <div><button type="button" className="pill p-lime" onClick={reopen} disabled={busy}>Send to our team</button></div>
+              </section>
+            )}
+            {message && <p role="status" className="ok">{message}</p>}
           </>
         )}
       </main>

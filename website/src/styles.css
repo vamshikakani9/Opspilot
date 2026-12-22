@@ -122,7 +122,14 @@ a { color: inherit; }
 .t-main span { font-size: 14px; color: var(--muted-cream); }
 .t-status { display: inline-block; font-size: 13px; font-weight: 700; border-radius: 999px; padding: 5px 12px; background: #e8e4da; color: var(--ink); }
 .t-status.s4 { background: var(--ink); color: var(--lime); }
-.t-status.s3 { background: #dff5b0; color: var(--ink); }
+.t-status.s3 { background: var(--lime); color: #07080b; }
+.t-status.closed { background: #d6d1c5; color: var(--ink); }
+.nav-dot { display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 50%; background: var(--lime); vertical-align: middle; }
+.confirm-card { background: #fff; border: 1px solid var(--line); border-radius: 24px; padding: 24px 28px; margin-top: 24px; display: flex; flex-direction: column; gap: 14px; }
+.confirm-card h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+.confirm-card textarea { width: 100%; min-height: 84px; border: 1px solid var(--line); border-radius: 14px; padding: 12px; font: inherit; box-sizing: border-box; }
+.confirm-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.countdown { font-variant-numeric: tabular-nums; }
 .timeline { list-style: none; margin: 24px 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .timeline li { border-top: 4px solid #d6d1c5; padding-top: 8px; display: flex; flex-direction: column; font-size: 14px; color: var(--muted-cream); }
 .timeline li.done { border-color: var(--ink); color: var(--ink); font-weight: 600; }
@@ -248,3 +255,4 @@ a { color: inherit; }
   .nav-end { margin-left: 0; }
   .timeline { grid-template-columns: 1fr 1fr; }
 }
+.linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }

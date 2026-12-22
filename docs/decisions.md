@@ -178,3 +178,13 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - Cost: feature name `auto_draft`, counted by the daily automatic cap with `auto_triage` and `auto_reply`. Estimated 0.02 to 0.05 USD per draft, not yet measured live.
 - Audit (actor `system`): `auto_draft_created` (reply id, model, prompt versions), `auto_draft_skipped`, `auto_draft_failed`. A failure leaves the manual Draft reply button.
 - Lead-only switch `GET/PUT /api/settings/auto-draft` (`app_settings.auto_draft_enabled`, default ON, changes audited as `settings_changed`), on the Settings page next to auto-reply.
+
+## BR-32: ticket lifecycle (a reply is not a solution)
+
+- Sending a reply (approve route or `auto_send`) now sets status `waiting_customer` and `waiting_since` (migration 016), not `resolved`. `auto_reply_state='sent'` still means "answered by AI".
+- The customer ends it: `POST /api/portal/tickets/{id}/confirm` (owner only, only while waiting) resolves with `resolved_by='customer'`; reopen (owner only, while waiting or within `REOPEN_DAYS`, default 7, after resolved) takes an optional note of up to 500 characters, shown to ops as "Customer says: ...", masked before any AI sees it, audited by length only; a reopened ticket is never auto-replied again.
+- Auto-close: the 15-second poller in `auto_send` also runs `lifecycle.close_due()`, which resolves tickets waiting longer than `AUTO_CLOSE_MINUTES` (1 to 20160, default 4320, bad value gives 4320, never 0) with `resolved_by='auto_close'`. Stored times and an atomic UPDATE, so restarts lose nothing and nothing closes twice.
+- Waiting tickets do not count towards a specialist's open load, open counts or Needs a lead.
+- Decision: a ticket with no customer account (typed by ops) cannot confirm, so approving its reply resolves it at once (`resolved_by='person'`).
+- Prompts: `draft_system` and `draft_user` v5 (written as the assigned specialist, never asks for card digits or passwords, no refund promises unless a document says so), `auto_reply_system` v2 (no "documents/guides" wording). Customer text no longer says "portal".
+- Customer site: statuses Received, With our team, Replied: waiting for you, Solved, Closed; "Did this solve your problem?" card with countdown.

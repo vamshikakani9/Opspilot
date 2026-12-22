@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { ago } from "../hooks.js";
 
-/** True for a ticket the AI answered by itself: the reply was sent automatically and the ticket resolved. */
+/** True for a ticket the AI answered by itself: the reply was sent automatically (the ticket then waits for the customer or is resolved). */
 export function aiAnswered(t) {
-  return t.status === "resolved" && t.auto_reply_state === "sent";
+  return t.auto_reply_state === "sent";
 }
 
 /** Reads a JSON column the API sends as text; anything unreadable counts as the fallback. */
@@ -19,7 +19,7 @@ export function clock(seconds) {
 }
 
 /** Counts down from the seconds the server reported; restarts whenever the server sends a fresh number. */
-function useCountdown(seconds) {
+export function useCountdown(seconds) {
   const [left, setLeft] = useState(seconds);
   useEffect(() => {
     setLeft(seconds);

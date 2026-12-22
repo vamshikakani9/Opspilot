@@ -13,20 +13,21 @@ from pydantic import BaseModel, Field
 
 from security import redaction
 
-from . import assignment, attachments, auth, db
+from . import assignment, attachments, auth, config, db, lifecycle
 from .config import COOKIE_SECURE
 
 DAILY_LIMIT = 10          # tickets a customer may raise per UTC day
 MAX_SUBJECT = 120
 MIN_BODY, MAX_BODY = 10, 4000
-STAGES = ("Received", "With our team", "Replied", "Resolved")
+STAGES = ("Received", "With our team", "Replied", "Solved")
 TEAMS = {"billing": "Billing team", "account": "Account team", "shipping": "Shipping team", "technical": "Technical team"}
 
 CUSTOMER = Depends(auth.require_customer)
 router = APIRouter(prefix="/api/portal", tags=["portal"])
 ops_router = APIRouter(prefix="/api/customers", tags=["portal"], dependencies=[Depends(auth.require_ops)])
 
-_TICKET = ("SELECT t.id, t.subject, t.category, t.created_at, t.assigned_at, t.resolved_at, "
+_TICKET = ("SELECT t.id, t.subject, t.category, t.created_at, t.assigned_at, t.resolved_at, t.status AS raw_status, t.resolved_by, t.waiting_since, "
+           f"{lifecycle.CLOSE_SECONDS_SQL}, "
            "(SELECT MAX(r.decided_at) FROM replies r WHERE r.ticket_id = t.id AND r.status = 'sent') AS replied_at FROM tickets t ")
 
 
@@ -56,25 +57,44 @@ def _iso(value) -> str | None:
 
 
 def _stage(row: dict) -> int:
-    """Derives 1 Received, 2 With our team, 3 Replied or 4 Resolved from timestamps, so the raw status (which would reveal drafts) stays hidden."""
-    if row["resolved_at"]:
+    """Derives 1 Received, 2 With our team, 3 Replied (waiting for the customer) or 4 Solved or Closed. Only these coarse steps
+    leave the server: drafts, holds and the real status stay hidden."""
+    if row["raw_status"] == "resolved":
         return 4
-    if row["replied_at"]:
+    if row["raw_status"] == "waiting_customer":
         return 3
     return 2 if row["assigned_at"] else 1
 
 
+def _label(row: dict) -> str:
+    """The customer's status word: Received, With our team, Replied: waiting for you, Solved (they or we confirmed) or Closed (no reply in time)."""
+    if row["raw_status"] == "waiting_customer":
+        return "Replied: waiting for you"
+    if row["raw_status"] == "resolved":
+        return "Closed" if row["resolved_by"] == "auto_close" else "Solved"
+    return "With our team" if row["assigned_at"] else "Received"
+
+
+def _can_reopen(row: dict) -> bool:
+    """True while the ticket waits for the customer, or for REOPEN_DAYS after it was resolved."""
+    if row["raw_status"] == "waiting_customer":
+        return True
+    return bool(row["raw_status"] == "resolved" and row["resolved_at"]
+                and row["resolved_at"] >= datetime.now(UTC).replace(tzinfo=None) - timedelta(days=config.REOPEN_DAYS))
+
+
 def _summary(row: dict) -> dict:
-    """The list shape: id, subject, stage and its label, team label, whether a reply was sent, and times; nothing internal."""
+    """The list shape: id, subject, stage, the status word, team label, whether a reply was sent, can_confirm and times; nothing internal."""
     stage = _stage(row)
     times = [row["created_at"], row["assigned_at"], row["replied_at"], row["resolved_at"]]
-    return {"id": row["id"], "subject": row["subject"], "stage": stage, "status": STAGES[stage - 1], "team": team_label(row["category"]),
+    return {"id": row["id"], "subject": row["subject"], "stage": stage, "status": _label(row), "team": team_label(row["category"]),
+            "can_confirm": row["raw_status"] == "waiting_customer",
             "has_reply": row["replied_at"] is not None, "created_at": _iso(row["created_at"]), "updated_at": _iso(max(t for t in times if t))}
 
 
 def _detail(ticket_id: int, user_id: int) -> dict:
     """The ticket page shape for its owner: the list fields plus message, timeline, sent replies and file names. 404 for anyone else."""
-    rows = db.query(_TICKET.replace("t.subject,", "t.subject, t.body, t.auto_reply_state, t.status AS raw_status,") + "WHERE t.id = ? AND t.customer_user_id = ?", (ticket_id, user_id))
+    rows = db.query(_TICKET.replace("t.subject,", "t.subject, t.body,") + "WHERE t.id = ? AND t.customer_user_id = ?", (ticket_id, user_id))
     if not rows:
         raise HTTPException(404, "ticket not found")
     row = rows[0]
@@ -85,7 +105,11 @@ def _detail(ticket_id: int, user_id: int) -> dict:
             "timeline": [{"label": label, "at": _iso(when)} for label, when in zip(STAGES, at, strict=True)],
             # only replies with status 'sent' are ever shown; by_ai marks one the AI sent by itself (never an edited, person-approved one)
             "replies": [{"text": r["draft"], "sent_at": _iso(r["decided_at"]), "by_ai": r["source"] == "ai"} for r in replies],
-            "can_reopen": row["raw_status"] == "resolved" and row["auto_reply_state"] == "sent",
+            "can_reopen": _can_reopen(row),
+            # seconds until a waiting ticket closes by itself, and how long a closed one waited (both null otherwise)
+            "closes_in_seconds": row["auto_close_seconds_left"],
+            "closed_after_seconds": int((row["resolved_at"] - row["waiting_since"]).total_seconds())
+            if row["resolved_by"] == "auto_close" and row["resolved_at"] and row["waiting_since"] else None,
             "attachments": files}
 
 
@@ -157,20 +181,43 @@ def _resets_at() -> str:
     return (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
 
 
-@router.post("/tickets/{tid}/reopen")
-def reopen(tid: int, user: dict = CUSTOMER):
-    """Reopens the customer's own ticket after an AI reply ("Still need help?"): back to the team, same assignee or Needs a lead.
-    Only a ticket the AI answered can be reopened this way, once; it is never auto-replied again. Audited with the customer's name."""
+class ReopenIn(BaseModel):
+    """What the customer says is still not working (optional, up to 500 characters)."""
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/tickets/{tid}/confirm")
+def confirm(tid: int, user: dict = CUSTOMER):
+    """The customer says the reply solved their problem: the ticket becomes resolved (by the customer). Only the owner,
+    and only while it waits for them; audited with the customer's name."""
     if not db.query("SELECT 1 AS x FROM tickets WHERE id = ? AND customer_user_id = ?", (tid, user["id"])):
         raise HTTPException(404, "ticket not found")
-    moved = db.query("UPDATE tickets SET status='triaged', resolved_at=NULL, auto_reply_state='reopened', auto_reply_at=SYSUTCDATETIME() "
-                     "OUTPUT inserted.assigned_to AS assigned_to WHERE id = ? AND customer_user_id = ? AND status='resolved' AND auto_reply_state='sent'",
-                     (tid, user["id"]))
+    done = db.query("UPDATE tickets SET status='resolved', resolved_at=SYSUTCDATETIME(), resolved_by='customer' OUTPUT inserted.id AS id "
+                    "WHERE id = ? AND customer_user_id = ? AND status='waiting_customer'", (tid, user["id"]))
+    if not done:
+        raise HTTPException(409, "This ticket isn't waiting for your answer.")
+    db.audit(user["username"], "ticket_confirmed", f"ticket={tid}", ticket_id=tid, outcome="The customer confirmed the problem is solved")
+    return _detail(tid, user["id"])
+
+
+@router.post("/tickets/{tid}/reopen")
+def reopen(tid: int, body: ReopenIn | None = None, user: dict = CUSTOMER):
+    """Reopens the customer's own ticket ("No, I still need help"): back to the team, same assignee or Needs a lead. Allowed while the
+    ticket waits for them or for REOPEN_DAYS after it was resolved. The optional note is stored for ops (masked before any AI sees it).
+    The ticket is never auto-replied again. Audited with the note's length, never its text."""
+    if not db.query("SELECT 1 AS x FROM tickets WHERE id = ? AND customer_user_id = ?", (tid, user["id"])):
+        raise HTTPException(404, "ticket not found")
+    note = ((body.note if body else None) or "").strip() or None
+    moved = db.query("UPDATE tickets SET status='triaged', resolved_at=NULL, resolved_by=NULL, waiting_since=NULL, auto_reply_state='reopened', "
+                     "auto_reply_at=SYSUTCDATETIME(), reopen_note=?, reopened_at=SYSUTCDATETIME() OUTPUT inserted.assigned_to AS assigned_to "
+                     "WHERE id = ? AND customer_user_id = ? AND (status='waiting_customer' OR (status='resolved' "
+                     "AND resolved_at >= DATEADD(DAY, ?, SYSUTCDATETIME())))", (note, tid, user["id"], -int(config.REOPEN_DAYS)))
     if not moved:
         raise HTTPException(409, "This ticket can't be reopened.")
     if moved[0]["assigned_to"] is None:
-        assignment.mark_needs_lead(tid, "customer asked for more help after an AI reply", "portal")
-    db.audit(user["username"], "ticket_reopened", f"ticket={tid}", ticket_id=tid, outcome="The customer asked for more help after the AI reply")
+        assignment.mark_needs_lead(tid, "customer asked for more help", "portal")
+    db.audit(user["username"], "ticket_reopened", f"ticket={tid} note_chars={len(note or '')}", ticket_id=tid,
+             outcome="The customer said they still need help" + (" and left a note" if note else ""))
     return _detail(tid, user["id"])
 
 

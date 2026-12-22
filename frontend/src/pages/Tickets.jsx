@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { Badge, LABELS, cap } from "../components.jsx";
 import { ago, fmt, useLoad } from "../hooks.js";
-import AiReplyCard, { aiAnswered } from "./AiReplyCard.jsx";
+import AiReplyCard, { aiAnswered, clock, useCountdown } from "./AiReplyCard.jsx";
 
 const EMPTY = { customer_email: "", subject: "", body: "" };
 const isHigh = (t) => t.priority === "high" || t.priority === "urgent";
@@ -13,9 +13,11 @@ const FILTERS = [
   ["drafted", "Draft ready", (t) => t.status === "drafted"],
   ["resolved", "Resolved", (t) => t.status === "resolved"],
   ["ai", "AI replied", aiAnswered],
+  ["waiting", "Waiting on customer", (t) => t.status === "waiting_customer"],
 ];
 
-const isOpen = (t) => t.status !== "resolved";
+// Open work for the team: a ticket waiting on the customer is not (it does not count towards anyone's load or Needs a lead).
+const isOpen = (t) => t.status !== "resolved" && t.status !== "waiting_customer";
 const CATEGORY_LIST = ["billing", "account", "shipping", "technical", "other"];
 const SOURCE_WORDS = { claude: "Assigned by AI", fallback: "Assigned by the scoring rules (the AI's pick was not valid)", manual: "Assigned by a person" };
 
@@ -162,7 +164,7 @@ function BacklogTriage({ pending, onActive }) {
 }
 
 const ROLE_WORDS = { ops_lead: "Ops lead", ops_specialist: "Specialist" };
-const STATUS_CHIP = { new: "neutral", triaged: "analysed", drafted: "draft", resolved: "low" };
+const STATUS_CHIP = { new: "neutral", triaged: "analysed", drafted: "draft", waiting_customer: "waiting", resolved: "low" };
 
 /** Picks the greeting for an hour of the day (0 to 23). */
 export function greeting(hour) {
@@ -174,6 +176,7 @@ export function greeting(hour) {
 export function nextStep(t, user) {
   const lead = user.role === "ops_lead";
   if (t.status === "resolved") return { label: "Done", action: false };
+  if (t.status === "waiting_customer") return { label: "Waiting on customer", action: false };
   if (t.assigned_to == null) return lead ? { label: "Assign", action: true } : { label: "Waiting for the ops lead", action: false };
   if (t.status === "new") return { label: "Analyse with AI", action: true };
   if (t.status === "triaged") return { label: "Draft a reply", action: true };
@@ -367,9 +370,8 @@ function Inbox({ onOpen, user }) {
                         : isOpen(t) ? <span className="tk-needs" title={unassignedReason(t)}>Needs a lead</span> : "—"}</td>
                       <td className="c-pri">{t.priority ? <span className={`tk-chip chip-${t.priority}`}>{cap(t.priority)}</span> : "—"}
                         {t.sentiment && <div className={`tk-sub s-${t.sentiment}`}>{cap(t.sentiment)}</div>}</td>
-                      <td className="c-st">{aiAnswered(t)
-                        ? <span className="tk-chip chip-ai">Answered by AI</span>
-                        : <span className={`tk-chip chip-${STATUS_CHIP[t.status] || "neutral"}`}>{LABELS[t.status] || t.status}</span>}</td>
+                      <td className="c-st"><span className={`tk-chip chip-${STATUS_CHIP[t.status] || "neutral"}`}>{LABELS[t.status] || t.status}</span>
+                        {aiAnswered(t) && <span className="tk-chip chip-ai">Answered by AI</span>}</td>
                       <td className="c-next">{next.action
                         ? <button className="tk-next" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{next.label}</button>
                         : <span className="tk-next-text">{next.label}</span>}</td>
@@ -397,7 +399,7 @@ function describeStep(s) {
     case "security_flag": return { title: "Flagged", note: s.outcome };
     case "auto_triage_failed": return { title: "Automatic analysis failed", note: `${s.outcome || "Unknown error"}. Press Analyse ticket to try again.` };
     case "ticket_created": return { title: "Ticket created", note: "" };
-    case "ticket_assigned": return { title: "Assigned", note: s.outcome };
+    case "ticket_assigned": return { title: "Assigned", note: (s.outcome || "").replace(/\(claude\)/i, "(AI)") };
     case "needs_lead": return /not configured/.test(s.outcome || "")
       ? { title: "AI analysis is off (no API key).", note: "A lead assigns this ticket by hand." }
       : { title: "Needs a lead", note: s.outcome };
@@ -420,6 +422,8 @@ function describeStep(s) {
     case "auto_reply_edited": return { title: "AI reply edited", note: `by ${s.actor}` };
     case "auto_reply_blocked": return { title: "Not sent automatically", note: s.outcome };
     case "ticket_reopened": return { title: "Customer asked for more help", note: s.outcome };
+    case "ticket_confirmed": return { title: "Customer confirmed it is solved", note: "" };
+    case "ticket_auto_closed": return { title: "Closed automatically", note: s.outcome };
     default: return { title: s.action.replace(/^tool:/, ""), mono: s.action.startsWith("tool:"), note: s.outcome || "" };
   }
 }
@@ -475,6 +479,7 @@ function EditTicket({ t, hasPending, onSaved, onCancel }) {
         <label>Status
           <select value={f.status} disabled={hasPending} onChange={set("status")}>
             {t.status === "drafted" && <option value="drafted" disabled>Draft ready</option>}
+            {t.status === "waiting_customer" && <option value="waiting_customer" disabled>Waiting on customer</option>}
             {MANUAL_STATUSES.map((s) => <option key={s} value={s}>{LABELS[s]}</option>)}
           </select>
         </label>
@@ -566,7 +571,7 @@ function AssignmentCard({ t, isLead, onChanged }) {
   const [error, setError] = useState("");
   const [over, setOver] = useState(null);   // the full person the lead is being asked to confirm
   const owned = t.assigned_to != null;
-  const open = isOpen(t);
+  const open = t.status !== "resolved";   // a ticket waiting on the customer can still be reassigned
   // The lead sees full people too (to override); a specialist only sees people with a free slot.
   const people = (team || []).filter((p) => p.id !== t.assigned_to && [...p.main, ...p.also].includes(t.category)
     && (p.free > 0 || isLead));
@@ -639,6 +644,7 @@ function TicketDetail({ id, onBack, isLead }) {
   const failed = (steps || []).some((s) => s.action === "auto_triage_failed" || s.action === "needs_lead");
   const waiting = autoTriage && !failed && !!t && t.status === "new"
     && Date.now() - new Date(t.created_at + (t.created_at.endsWith("Z") ? "" : "Z")).getTime() < 120000;
+  const closeLeft = useCountdown(t?.status === "waiting_customer" ? t.auto_close_seconds_left : null);   // seconds until the waiting ticket closes
   const held = t?.auto_reply_state === "held";   // a held AI reply is about to be sent, so look often
   useEffect(() => { setPollMs(waiting || held || !t ? 3000 : 10000); }, [waiting, held, !!t]); // eslint-disable-line react-hooks/exhaustive-deps
   const reload = async () => { await Promise.all([reloadTicket(), reloadSteps()]); };
@@ -674,6 +680,17 @@ function TicketDetail({ id, onBack, isLead }) {
         {aiAnswered(t) && <span className="tk-chip chip-ai">Answered by AI</span>}
       </div>
       <p className="meta">{t.customer_email} · opened {ago(t.created_at)}</p>
+      {t.status === "waiting_customer" && (
+        <p className="meta tk-close-line" role="timer" aria-live="off">
+          Waiting on the customer. {closeLeft != null ? <>Auto-closes in <strong>{clock(closeLeft)}</strong>.</> : null}
+        </p>
+      )}
+      {t.reopened_at && !["resolved", "waiting_customer"].includes(t.status) && (
+        <section className="card tk-reopened" aria-label="Customer reopened">
+          <h3>Customer asked for more help</h3>
+          {t.reopen_note ? <p>Customer says: “{t.reopen_note}”</p> : <p className="meta">They did not add a note.</p>}
+        </section>
+      )}
       <div className="detail-grid">
         <div>
           {editing ? (
@@ -755,7 +772,7 @@ function TicketDetail({ id, onBack, isLead }) {
           <AgentSteps steps={steps || []} />
           <p className="guardrails">
             Guardrails: emails, phone numbers and card numbers are masked before text reaches the AI · ticket text is
-            treated as data, not instructions · nothing is sent until a person approves.
+            treated as data, not instructions · a person approves every reply, except simple questions answered from the help guides.
           </p>
         </aside>
       </div>
