@@ -3,7 +3,9 @@ import { useAuth } from "./auth.jsx";
 import Shell from "./Shell.jsx";
 import HelpArticle from "./pages/HelpArticle.jsx";
 import HelpCentre from "./pages/HelpCentre.jsx";
+import Account from "./pages/Account.jsx";
 import Home from "./pages/Home.jsx";
+import Orders from "./pages/Orders.jsx";
 import MyTickets from "./pages/MyTickets.jsx";
 import RaiseTicket from "./pages/RaiseTicket.jsx";
 import SignIn from "./pages/SignIn.jsx";
@@ -40,6 +42,8 @@ export default function App() {
       <Route path="/help/:slug" element={<HelpArticle />} />
       <Route path="/signin" element={<SignIn />} />
       <Route path="/signup" element={<SignUp />} />
+      <Route path="/orders" element={<RequireAuth><Orders /></RequireAuth>} />
+      <Route path="/account" element={<RequireAuth><Account /></RequireAuth>} />
       <Route path="/tickets/new" element={<RequireAuth><RaiseTicket /></RequireAuth>} />
       <Route path="/tickets" element={<RequireAuth><MyTickets /></RequireAuth>} />
       <Route path="/tickets/:id" element={<RequireAuth><TicketDetail /></RequireAuth>} />

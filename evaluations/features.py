@@ -10,6 +10,7 @@ import re
 FEATURES = {
     "auth": "Sign-in, sessions, lockout, roles and the origin guard",
     "portal": "Customer portal: own-ticket shapes, ownership, hidden fields, rate limit, ops customer dropdown, migration 011",
+    "actions": "Lumo action tools (BR-27): mock orders, plan and invoices, ownership-checked lookups, customer-click actions",
     "assignment": "Ops profiles, assignment rules, scoring, the validator and the atomic assign",
     "tickets": "Create, list, filter and view tickets; request validation",
     "triage": "AI triage: category, priority and sentiment as validated structured output",
@@ -76,6 +77,7 @@ FILE_FEATURE = {
     "test_portal.py": "portal",
     "test_signup.py": "portal",
     "test_lifecycle.py": "portal",
+    "test_lumo_data.py": "actions",
     "test_help_articles.py": "documents",
     "test_team.py": "assignment",
     "test_mcp_tools.py": "analytics",

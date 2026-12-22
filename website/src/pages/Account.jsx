@@ -1,0 +1,53 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../api.js";
+import Shell from "../Shell.jsx";
+import { day } from "./Orders.jsx";
+
+const PLAN_STATUS = { active: "Active", paused: "Paused", cancelling: "Ends at the end of the period", cancelled: "Cancelled" };
+
+/** The Account page: the customer's Lumo AI Pro plan and their invoices (read-only for now). */
+export default function Account() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => { api.account().then(setData).catch((e) => setError(e.message)); }, []);
+  const plan = data && data.plan;
+  return (
+    <Shell theme="light">
+      <main className="wrap narrow">
+        <h1 className="h-page">Your <span className="ser">account</span></h1>
+        {error && <p role="alert" className="err">{error}</p>}
+        {!data && !error && <p role="status">Loading…</p>}
+        {data && (
+          <>
+            <section className="card" aria-label="Your plan">
+              <h2 className="h-card">Lumo AI Pro</h2>
+              {plan ? (
+                <>
+                  <p><strong>{plan.plan_label}</strong> · {PLAN_STATUS[plan.status] || plan.status}</p>
+                  {plan.status === "paused" && plan.paused_until && <p className="hint">Paused until {day(plan.paused_until)}.</p>}
+                  {plan.status !== "paused" && plan.status !== "cancelled" && plan.renews_at && <p className="hint">{plan.status === "cancelling" ? "Ends" : "Renews"} on {day(plan.renews_at)}.</p>}
+                </>
+              ) : <p className="hint">You don't have Lumo AI Pro. <Link to="/#plans">See the plans.</Link></p>}
+            </section>
+            <section className="card" aria-label="Your invoices">
+              <h2 className="h-card">Invoices</h2>
+              {data.invoices.length === 0 ? <p className="hint">No invoices yet.</p> : (
+                <ul className="invoices">
+                  {data.invoices.map((i) => (
+                    <li key={i.invoice_number}>
+                      <span className="inv-no">{i.invoice_number}</span>
+                      <span className="inv-d">{i.description}{i.order_number ? ` · ${i.order_number}` : ""}</span>
+                      <span className="inv-a">${i.amount.toFixed(2)}</span>
+                      <time dateTime={i.issued_at}>{day(i.issued_at)}</time>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </>
+        )}
+      </main>
+    </Shell>
+  );
+}

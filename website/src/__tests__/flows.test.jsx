@@ -13,7 +13,7 @@ import { safeNext } from "../pages/SignIn.jsx";
 
 vi.mock("../api.js", () => ({
   ApiError: class extends Error {},
-  api: { me: vi.fn(), login: vi.fn(), logout: vi.fn(), signup: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), createTicket: vi.fn(), confirm: vi.fn(), reopen: vi.fn() },
+  api: { me: vi.fn(), login: vi.fn(), logout: vi.fn(), signup: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), createTicket: vi.fn(), confirm: vi.fn(), reopen: vi.fn(), orders: vi.fn(), account: vi.fn() },
 }));
 
 const CUSTOMER = { id: 5, username: "pat", display_name: "Pat", role: "customer" };
@@ -326,5 +326,62 @@ describe("the battery tile", () => {
     const num = document.querySelector(".b-battery .big-num");
     expect(num.firstChild.textContent).toBe(String(PRODUCT.batteryHours));
     expect(num.querySelector("span").textContent.trim()).toBe("h");
+  });
+});
+
+describe("track order and account pages", () => {
+  const ORDER = { order_number: "LUMO-20791", items: "Lumo Glasses (clear lenses)", status: "shipped", carrier: "DHL", tracking_number: "DHL4471920038",
+    shipped_at: "2027-01-01T10:00:00Z", estimated_delivery: "2027-01-05", delivered_at: null, created_at: "2026-12-30T10:00:00Z" };
+
+  it("shows each order with its status, carrier, tracking number and expected date", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.orders.mockResolvedValue([ORDER, { ...ORDER, order_number: "LUMO-20792", status: "delayed", tracking_number: "1Z88" }]);
+    site("/orders");
+    expect(await screen.findByText("LUMO-20791")).toBeTruthy();
+    expect(screen.getByText("Shipped", { selector: ".t-status" })).toBeTruthy();
+    expect(screen.getByText("DHL4471920038")).toBeTruthy();
+    expect(screen.getByText("Delayed", { selector: ".t-status" })).toBeTruthy();
+    expect(screen.getByText(/taking longer than planned/)).toBeTruthy();
+    expect(screen.getAllByRole("list", { name: /Progress for/ })).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/shipping_address|Hidden Road/);
+  });
+
+  it("says so when there are no orders and sends a signed-out visitor to sign in", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.orders.mockResolvedValue([]);
+    const { unmount } = site("/orders");
+    expect(await screen.findByText("You haven't placed an order yet.")).toBeTruthy();
+    unmount();
+    api.me.mockRejectedValue(new Error("401"));
+    site("/orders");
+    expect(await screen.findByRole("heading", { name: /sign in/i })).toBeTruthy();
+  });
+
+  it("shows the plan and the invoices on the account page, with no action buttons yet", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.account.mockResolvedValue({ plan: { plan: "ai_pro_monthly", plan_label: "Lumo AI Pro, monthly", status: "active", renews_at: "2027-02-01", paused_until: null },
+      invoices: [{ invoice_number: "INV-30100", order_number: null, description: "Lumo AI Pro, monthly", amount: 9, issued_at: "2027-01-01T00:00:00Z" }] });
+    site("/account");
+    expect(await screen.findByText("Lumo AI Pro, monthly", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText(/Renews on/)).toBeTruthy();
+    expect(screen.getByText("INV-30100")).toBeTruthy();
+    expect(screen.getByText("$9.00")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /pause|cancel|email me/i })).toBeNull();
+  });
+
+  it("shows a friendly line when there is no plan", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.account.mockResolvedValue({ plan: null, invoices: [] });
+    site("/account");
+    expect(await screen.findByText(/You don't have Lumo AI Pro/)).toBeTruthy();
+    expect(screen.getByText("No invoices yet.")).toBeTruthy();
+  });
+
+  it("links Track order in the menu to the real page and shows Account only when signed in", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.tickets.mockResolvedValue([]);
+    site("/help");
+    expect(await screen.findByRole("link", { name: "Account" })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "Track order" })[0].getAttribute("href")).toBe("/orders");
   });
 });

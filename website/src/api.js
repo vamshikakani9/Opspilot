@@ -54,6 +54,8 @@ export const api = {
     form.append("body", body);
     return call("/api/portal/tickets", { method: "POST", form });
   },
+  orders: () => call("/api/portal/orders"),
+  account: () => call("/api/portal/account"),
   confirm: (id) => call(`/api/portal/tickets/${id}/confirm`, { method: "POST" }),
   reopen: (id, note) => call(`/api/portal/tickets/${id}/reopen`, { method: "POST", json: { note: note || "" } }),
 };

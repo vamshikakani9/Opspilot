@@ -188,3 +188,10 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - Decision: a ticket with no customer account (typed by ops) cannot confirm, so approving its reply resolves it at once (`resolved_by='person'`).
 - Prompts: `draft_system` and `draft_user` v5 (written as the assigned specialist, never asks for card digits or passwords, no refund promises unless a document says so), `auto_reply_system` v2 (no "documents/guides" wording). Customer text no longer says "portal".
 - Customer site: statuses Received, With our team, Replied: waiting for you, Solved, Closed; "Did this solve your problem?" card with countdown.
+
+## BR-27 step A1: mock Lumo data and the read-only customer pages (branch br-27-actions)
+
+- Migration 017 (additive): `orders` (LUMO-##### from a sequence starting at 20800), `subscriptions`, `invoices` (INV-##### sequence), `password_resets` and `pending_actions` (used by later steps). A customer is a `users` row; deleting the user cascades to their orders, plan, invoices and reset tokens. No table is granted to `opspilot_ro` (a test pins it).
+- `lumo.get_order_status(customer_id, order_number, actor)` filters by customer in SQL; a malformed, unknown or someone else's number all return `{"found": False}` with no detail, and every lookup is audited (`order_lookup`, with the ticket when there is one). The address and price are never selected for the API or the AI. Order numbers in free text are found by code (`order_numbers_in`), never by the AI.
+- `GET /api/portal/orders` and `GET /api/portal/account` (customers only). Lumo gets the Track order page (`/orders`) and a read-only Account page (`/account`); the menu "Track order" now opens the real page.
+- Demo data: `db/seed_lumo_data.py` (development only, with `migrate.py --seed`) gives Priya a shipped order and AI Pro yearly, Tom a packed order, Lena a delayed order and AI Pro monthly, Arjun a delivered order and Maria an order out for delivery with AI Pro monthly. A new sign-up gets one packed order, one active AI Pro and two invoices only when `ENV=development`.

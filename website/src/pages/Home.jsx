@@ -194,7 +194,7 @@ export default function Home() {
       <footer className="foot-big">
         <nav aria-label="Footer" className="foot-links">
           <Link to="/#glasses">Glasses</Link><Link to="/#plans">AI Pro</Link><Link to="/help">Help centre</Link>
-          <Link to="/help/delivery-times-and-tracking">Track order</Link><Link to="/help/privacy-and-the-camera-light">Privacy</Link>
+          <Link to="/orders">Track order</Link><Link to="/help/privacy-and-the-camera-light">Privacy</Link>
         </nav>
         <p className="foot-word" aria-hidden="true">lumo<span>.</span></p>
         <p className="foot-note">© 2026 Lumo, a fictional demo brand.</p>
