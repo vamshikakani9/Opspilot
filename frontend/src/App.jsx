@@ -9,6 +9,7 @@ import Analytics from "./pages/Analytics.jsx";
 import AskDocs from "./pages/AskDocs.jsx";
 import Usage from "./pages/Usage.jsx";
 import Login from "./pages/Login.jsx";
+import Settings from "./pages/Settings.jsx";
 import Portal from "./pages/Portal.jsx";
 
 export const ROLE_LABEL = { ops_specialist: "Specialist", ops_lead: "Ops lead", customer: "Customer" };
@@ -17,7 +18,7 @@ const NAV = [
   ["Support", [["tickets", "Tickets"], ["outbox", "Outbox"]]],
   ["Knowledge", [["documents", "Documents"], ["askdocs", "Ask Docs"]]],
   ["Insights", [["analytics", "Analytics", "lead"], ["usage", "Usage", "lead"]]],
-  ["System", [["audit", "Audit log", "lead"]]],
+  ["System", [["audit", "Audit log", "lead"], ["settings", "Settings", "lead"]]],
 ];
 
 /** Shows a warning strip when the database or the Claude key is not ready. */
@@ -65,7 +66,7 @@ function Shell({ user, onSignOut }) {
   const page = {
     tickets: <Tickets user={user} openId={openTicket} onOpened={() => setOpenTicket(null)} />, documents: <Documents canEdit={isLead} />,
     askdocs: <AskDocs go={setTab} canUpload={isLead} onOpenTicket={(id) => { setOpenTicket(id); setTab("tickets"); }} />, outbox: <Outbox />,
-    audit: <Audit />, analytics: <Analytics />, usage: <Usage />,
+    audit: <Audit />, analytics: <Analytics />, usage: <Usage />, settings: <Settings />,
   }[current];
 
   return (

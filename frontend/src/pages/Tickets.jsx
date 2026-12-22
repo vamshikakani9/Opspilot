@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { Badge, LABELS, cap } from "../components.jsx";
 import { ago, fmt, useLoad } from "../hooks.js";
+import AiReplyCard, { aiAnswered } from "./AiReplyCard.jsx";
 
 const EMPTY = { customer_email: "", subject: "", body: "" };
 const isHigh = (t) => t.priority === "high" || t.priority === "urgent";
@@ -11,6 +12,7 @@ const FILTERS = [
   ["new", "Needs analysis", (t) => t.status === "new"],
   ["drafted", "Draft ready", (t) => t.status === "drafted"],
   ["resolved", "Resolved", (t) => t.status === "resolved"],
+  ["ai", "AI replied", aiAnswered],
 ];
 
 const isOpen = (t) => t.status !== "resolved";
@@ -365,7 +367,9 @@ function Inbox({ onOpen, user }) {
                         : isOpen(t) ? <span className="tk-needs" title={unassignedReason(t)}>Needs a lead</span> : "—"}</td>
                       <td className="c-pri">{t.priority ? <span className={`tk-chip chip-${t.priority}`}>{cap(t.priority)}</span> : "—"}
                         {t.sentiment && <div className={`tk-sub s-${t.sentiment}`}>{cap(t.sentiment)}</div>}</td>
-                      <td className="c-st"><span className={`tk-chip chip-${STATUS_CHIP[t.status] || "neutral"}`}>{LABELS[t.status] || t.status}</span></td>
+                      <td className="c-st">{aiAnswered(t)
+                        ? <span className="tk-chip chip-ai">Answered by AI</span>
+                        : <span className={`tk-chip chip-${STATUS_CHIP[t.status] || "neutral"}`}>{LABELS[t.status] || t.status}</span>}</td>
                       <td className="c-next">{next.action
                         ? <button className="tk-next" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{next.label}</button>
                         : <span className="tk-next-text">{next.label}</span>}</td>
@@ -406,6 +410,13 @@ function describeStep(s) {
     case "reply_approved": return { title: "Approved", note: `by ${s.actor}` };
     case "reply_rejected": return { title: "Rejected", note: `by ${s.actor}` };
     case "reply_delivery_failed": return { title: "Delivery failed", note: s.detail };
+    case "auto_reply_eligible": return { title: "AI reply ready", note: s.outcome };
+    case "auto_reply_held": return { title: "AI reply held before sending", note: s.outcome };
+    case "auto_reply_sent": return { title: "AI reply sent", note: s.outcome };
+    case "auto_reply_cancelled": return { title: "AI reply cancelled", note: [s.actor && `by ${s.actor}`, s.outcome].filter(Boolean).join(": ") };
+    case "auto_reply_edited": return { title: "AI reply edited", note: `by ${s.actor}` };
+    case "auto_reply_blocked": return { title: "Not sent automatically", note: s.outcome };
+    case "ticket_reopened": return { title: "Customer asked for more help", note: s.outcome };
     default: return { title: s.action.replace(/^tool:/, ""), mono: s.action.startsWith("tool:"), note: s.outcome || "" };
   }
 }
@@ -625,7 +636,8 @@ function TicketDetail({ id, onBack, isLead }) {
   const failed = (steps || []).some((s) => s.action === "auto_triage_failed" || s.action === "needs_lead");
   const waiting = autoTriage && !failed && !!t && t.status === "new"
     && Date.now() - new Date(t.created_at + (t.created_at.endsWith("Z") ? "" : "Z")).getTime() < 120000;
-  useEffect(() => { setPollMs(waiting || !t ? 3000 : 10000); }, [waiting, !!t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const held = t?.auto_reply_state === "held";   // a held AI reply is about to be sent, so look often
+  useEffect(() => { setPollMs(waiting || held || !t ? 3000 : 10000); }, [waiting, held, !!t]); // eslint-disable-line react-hooks/exhaustive-deps
   const reload = async () => { await Promise.all([reloadTicket(), reloadSteps()]); };
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -645,6 +657,7 @@ function TicketDetail({ id, onBack, isLead }) {
     run("regenerate", () => api.regenerate(r.id));
   };
   const back = <button className="link back" onClick={onBack}>← All tickets</button>;
+  const inCard = (r) => r.source === "ai" && ["held", "sending", "sent"].includes(r.status);   // shown on the AI reply card instead
   const canDecide = t?.can_decide !== false;   // the server decides; a response without the flag (older backend) leaves the buttons on
   if (loadError) return <main>{back}<p className="error">{loadError}</p></main>;
   if (!t) return <main>{back}<p className="meta">Loading…</p></main>;
@@ -655,6 +668,7 @@ function TicketDetail({ id, onBack, isLead }) {
         <h2>#{t.id} · {t.subject}</h2>
         {t.priority && <Badge kind={`p-${t.priority}`}>{cap(t.priority)}</Badge>}
         {t.category && <Badge>{cap(t.category)}</Badge>}
+        {aiAnswered(t) && <span className="tk-chip chip-ai">Answered by AI</span>}
       </div>
       <p className="meta">{t.customer_email} · opened {ago(t.created_at)}</p>
       <div className="detail-grid">
@@ -686,9 +700,10 @@ function TicketDetail({ id, onBack, isLead }) {
           </div>
           {error && <p className="error">{error}</p>}
           <Attachments t={t} onChanged={reload} />
+          <AiReplyCard t={t} canDecide={canDecide} onChanged={reload} />
           <h3>Replies</h3>
-          {t.replies.length === 0 && <p className="empty">No drafts yet. “Draft reply” asks Claude to search the documents and write one for you to review.</p>}
-          {t.replies.map((r) => (
+          {t.replies.filter((r) => !inCard(r)).length === 0 && <p className="empty">No drafts yet. “Draft reply” asks Claude to search the documents and write one for you to review.</p>}
+          {t.replies.filter((r) => !inCard(r)).map((r) => (
             <div key={r.id} className={`card draft ${r.status}`}>
               <div className="draft-head">
                 <strong>{r.status === "pending" ? "Draft reply by Claude · awaiting your approval" : "Reply"}</strong>

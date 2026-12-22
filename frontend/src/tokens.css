@@ -32,4 +32,5 @@
   --chip-analysed-bg: #dbeafe; --chip-analysed-fg: #1e3a8a;
   --chip-draft-bg: #cffafe; --chip-draft-fg: #155e75;
   --chip-needs-bg: #fff4e5; --chip-needs-fg: #8a3b00;
+  --chip-ai-bg: #fce7f3; --chip-ai-fg: #831843;
 }

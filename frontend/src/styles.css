@@ -404,7 +404,25 @@ main.tk-page { max-width: 1440px; }
 .tk-chip.chip-low { background: var(--chip-low-bg); color: var(--chip-low-fg); }
 .tk-chip.chip-analysed { background: var(--chip-analysed-bg); color: var(--chip-analysed-fg); }
 .tk-chip.chip-draft { background: var(--chip-draft-bg); color: var(--chip-draft-fg); }
+.tk-chip.chip-ai { background: var(--chip-ai-bg); color: var(--chip-ai-fg); }
 .tk-next { padding: 6px 12px; border: 1px solid #c9beff; border-radius: var(--radius-sm); background: #fff; color: var(--accent-dark); font-size: var(--fs-sm); font-weight: 600; }
 .tk-next:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-dark); }
 .tk-next-text { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .tk-page *, .tk-page *::before { transition: none !important; animation: none !important; } }
+
+/* ---- AI reply card on the ticket page, and the Settings page (BR-24 step 4) */
+.ai-card { border-left: 4px solid var(--chip-ai-fg); }
+.ai-card h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); }
+.ai-card .ai-text { white-space: pre-wrap; margin: var(--sp-2) 0; padding: var(--sp-3); background: var(--surface-track); border-radius: var(--radius-md); }
+.ai-card .ai-timer { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--chip-ai-fg); }
+.ai-checks { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+.ai-checks .pass::before { content: "\2713  "; color: var(--good); font-weight: 700; }
+.ai-checks .fail::before { content: "\2717  "; color: var(--bad); font-weight: 700; }
+.ai-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: var(--sp-2) 0; font-size: var(--fs-sm); color: var(--muted); }
+.set-card { max-width: 760px; }
+.set-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-5); }
+.set-row h3 { margin: 0 0 var(--sp-1); }
+.set-switch { flex: none; min-width: 84px; height: 36px; border-radius: var(--radius-pill); font-weight: 700; }
+.set-switch[aria-checked="true"] { background: var(--chip-low-bg); color: var(--chip-low-fg); border-color: var(--chip-low-fg); }
+.set-switch[aria-checked="false"] { background: var(--chip-neutral-bg); color: var(--chip-neutral-fg); }
+.set-facts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: var(--sp-3) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--muted); }

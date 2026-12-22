@@ -228,4 +228,19 @@ describe("api client", () => {
     fetch.mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(api.tickets()).rejects.toThrow("Cannot reach the backend");
   });
+
+  it("calls the auto-reply settings and the cancel and edit routes with the right method and body", async () => {
+    fetch.mockResolvedValue(ok({}));
+    await api.autoReplySettings();
+    await api.setAutoReply(true);
+    await api.cancelAutoReply(70);
+    await api.editAutoReply(70, "New text");
+    const calls = fetch.mock.calls.map(([url, o]) => [url, o.method || "GET", o.body && JSON.parse(o.body)]);
+    expect(calls).toEqual([
+      ["/api/settings/auto-reply", "GET", undefined],
+      ["/api/settings/auto-reply", "PUT", { enabled: true }],
+      ["/api/auto-replies/70/cancel", "POST", {}],
+      ["/api/auto-replies/70/edit", "POST", { text: "New text" }],
+    ]);
+  });
 });

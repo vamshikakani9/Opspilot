@@ -109,6 +109,10 @@ export const api = {
     }
     if (buffer.trim()) emit(buffer);
   },
+  autoReplySettings: () => req("/settings/auto-reply"),
+  setAutoReply: (enabled) => req("/settings/auto-reply", { method: "PUT", body: { enabled } }),
+  cancelAutoReply: (rid) => req(`/auto-replies/${rid}/cancel`, { method: "POST", body: {} }),
+  editAutoReply: (rid, text) => req(`/auto-replies/${rid}/edit`, { method: "POST", body: { text } }),
   documents: () => req("/documents"),
   createDocument: (d) => req("/documents", { method: "POST", body: d }),
   uploadDocument: (file, title = "") => {

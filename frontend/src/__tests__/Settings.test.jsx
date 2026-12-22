@@ -1,0 +1,69 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api.js";
+import Settings from "../pages/Settings.jsx";
+
+vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn() } }));
+
+const VIEW = { enabled: false, threshold: 0.85, hold_minutes: 5, per_customer_limit: 3, today: { eligible: 2, held: 1, sent: 4, held_now: 0 } };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.autoReplySettings.mockResolvedValue(VIEW);
+});
+
+describe("Settings page", () => {
+  it("shows the auto-reply switch off by default, with the limits and today's counts", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "AI auto-reply" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.textContent).toBe("Off");
+    for (const w of ["Needs 85% confidence", "Held 5 min before sending", "At most 3 per customer per day", "Today: 2 ready, 1 held, 4 sent"]) expect(screen.getByText(new RegExp(w))).toBeTruthy();
+  });
+
+  it("turns it on through the API and shows the new state", async () => {
+    api.setAutoReply.mockImplementation(async () => { api.autoReplySettings.mockResolvedValue({ ...VIEW, enabled: true }); return {}; });
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "AI auto-reply" }));
+    await waitFor(() => expect(api.setAutoReply).toHaveBeenCalledWith(true));
+    expect(await screen.findByText("Auto-reply is on.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "AI auto-reply" }).getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("asks before turning it off while replies are waiting, and does nothing if the lead says no", async () => {
+    api.autoReplySettings.mockResolvedValue({ ...VIEW, enabled: true, today: { ...VIEW.today, held_now: 2 } });
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "AI auto-reply" }));
+    expect(ask).toHaveBeenCalledWith(expect.stringContaining("2 AI replies are waiting"));
+    expect(api.setAutoReply).not.toHaveBeenCalled();
+    ask.mockReturnValue(true);
+    api.setAutoReply.mockResolvedValue({ ...VIEW, enabled: false });
+    fireEvent.click(screen.getByRole("switch", { name: "AI auto-reply" }));
+    await waitFor(() => expect(api.setAutoReply).toHaveBeenCalledWith(false));
+    expect(await screen.findByText(/Waiting replies were cancelled/)).toBeTruthy();
+  });
+
+  it("turns off without a question when nothing is waiting", async () => {
+    api.autoReplySettings.mockResolvedValue({ ...VIEW, enabled: true });
+    api.setAutoReply.mockResolvedValue({ ...VIEW, enabled: false });
+    const ask = vi.spyOn(window, "confirm");
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "AI auto-reply" }));
+    await waitFor(() => expect(api.setAutoReply).toHaveBeenCalledWith(false));
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's message when saving fails, and when the page cannot load", async () => {
+    api.setAutoReply.mockRejectedValue(new Error("Only the ops lead can do this."));
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "AI auto-reply" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Only the ops lead can do this.");
+  });
+
+  it("explains a load failure", async () => {
+    api.autoReplySettings.mockRejectedValue(new Error("Cannot reach the backend."));
+    render(<Settings />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Cannot reach the backend.");
+  });
+});

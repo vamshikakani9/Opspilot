@@ -164,3 +164,8 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - Intentionally not done here: a shared password-strength list, email on sign-up, CAPTCHA.
 
 **Affects.** `website/`, `db/load_help_articles.py`, `portal.py` (signup), `auth.py` (`APP_ORIGINS`), `config.py` (`WEBSITE_ORIGINS`), `main.py` (CORS), `auto_reply.py` (placeholder check), `test_signup.py`, `test_help_articles.py`, CI (website job).
+
+## BR-24 step 4 (slim, for the demo): chip, filter, AI reply card, Settings page
+
+- Ops UI only, no backend change: the "Answered by AI" chip (ticket resolved with auto-reply state `sent`; own soft pink token pair `--chip-ai-*`, contrast-tested), an "AI replied" filter, the AI reply card on the ticket page (reply, sources, checks in words, countdown, Cancel and Edit for the assignee or lead, "Not sent automatically: <reason>" when blocked) and a lead-only Settings page with the auto-reply switch.
+- Still to do from step 4: the customer-site label wording review, "over" on the team load strip when a reopen pushes someone past capacity, a new `analytics_system` prompt version that explains `tickets.auto_reply_state` and `replies.source`, and a decision on counting AI-answered-then-reopened tickets.
