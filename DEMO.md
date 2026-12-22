@@ -70,6 +70,7 @@ Both changes are in the Audit log.
 1. **Lumo site** (normal window): sign in as that customer, choose **Raise a ticket**, and type:
    - Subject: `Charged twice for Lumo AI Pro`
    - Message: `I was charged twice for AI Pro this month. Please refund the extra payment.`
+   - While typing the subject, **These guides might help** shows up to 3 matching help guides (a local search, no AI); keep going and send the ticket.
 2. Say: "Nobody here sees AI. The customer gets a ticket number."
 3. **OpsPilot** (Incognito), sign in as **Sara Thomas** > **Tickets**. Within about 20 seconds the ticket appears and shows:
    - the AI summary, category **Billing**, priority and sentiment;
