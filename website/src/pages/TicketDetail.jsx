@@ -5,6 +5,7 @@ import Shell from "../Shell.jsx";
 import { day } from "./Orders.jsx";
 import { when } from "./MyTickets.jsx";
 import { AddressForm, AddressUndo } from "./AddressForm.jsx";
+import { InvoiceSend } from "./InvoiceSend.jsx";
 import { PlanChoice, UndoNote } from "./PlanChoice.jsx";
 
 const POLL_MS = 5000;
@@ -88,6 +89,27 @@ function AddressCard({ card, busy, step }) {
   );
 }
 
+/** The "Your invoice" card on a ticket: the offer to email a copy to the account address, or what happened to it. Only the customer's click sends it. */
+function InvoiceCard({ card, busy, step }) {
+  const { status, invoice_number: number } = card;
+  return (
+    <section className="confirm-card" aria-label="Your invoice">
+      <h2>Your invoice</h2>
+      {status === "proposed" && card.can_confirm && (
+        <>
+          <p>We can email a copy of {number} to the address on your account. Nothing is sent until you confirm.</p>
+          <InvoiceSend number={number} emailHint={card.email_hint} busy={busy} onConfirm={() => step(() => api.confirmInvoice(card.id))} />
+          <button type="button" className="pill p-ink" disabled={busy} onClick={() => step(() => api.declineInvoice(card.id))}>Not now</button>
+        </>
+      )}
+      {status === "proposed" && !card.can_confirm && <p className="hint">This offer no longer applies. You can ask for a copy from your <Link to="/account">account page</Link>, or <Link to="/tickets/new">raise a ticket</Link>.</p>}
+      {status === "confirmed" && <p role="status" className="ok">A copy of {number} was sent to {card.email_hint}.</p>}
+      {status === "declined" && <p className="hint">You chose not to receive a copy. You can ask for one any time from your <Link to="/account">account page</Link>.</p>}
+      {status === "expired" && <p className="hint">This offer has expired. You can still ask for a copy from your <Link to="/account">account page</Link>.</p>}
+    </section>
+  );
+}
+
 /** One ticket: the message, where it is now, every reply, and, after a reply, "Did this solve your problem?". Refreshes while open. */
 export default function TicketDetail() {
   const { id } = useParams();
@@ -158,6 +180,7 @@ export default function TicketDetail() {
             {t.replies.length === 0 && t.stage < 4 && <p className="hint" role="status">We're on it. A reply will appear here.</p>}
             {t.plan_card && <PlanCard card={t.plan_card} busy={busy} step={planStep} />}
             {t.address_card && <AddressCard card={t.address_card} busy={busy} step={planStep} />}
+            {t.invoice_card && <InvoiceCard card={t.invoice_card} busy={busy} step={planStep} />}
             {t.can_confirm && (
               <section className="confirm-card" aria-label="Did this solve your problem?">
                 <h2>Did this solve your problem?</h2>

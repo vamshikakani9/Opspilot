@@ -95,6 +95,14 @@ describe("the Customer action card", () => {
     expect(within(card).getByText(/never shown here/)).toBeTruthy();
   });
 
+  it("names the invoice for a resend and has no buttons", async () => {
+    await open(T(44, { auto_reply_state: "sent", status: "waiting_customer",
+      customer_actions: [{ id: 4, kind: "resend_invoice", status: "confirmed", highlight: null, order: "INV-1001", proposed_at: "2026-01-01T00:00:00", decided_at: "2026-01-01T00:05:00", undo_until: null }] }));
+    const card = screen.getByRole("region", { name: "Customer action" });
+    expect(within(card).getByText(/Resend invoice INV-1001: confirmed by the customer/)).toBeTruthy();
+    expect(within(card).queryByRole("button")).toBeNull();
+  });
+
   it("is not shown when the ticket has no offers", async () => {
     await open(T(42, { customer_actions: [] }));
     expect(screen.queryByRole("region", { name: "Customer action" })).toBeNull();

@@ -418,6 +418,86 @@
    "expect": "person",
    "note": "two orders and none named",
    "free_only": true
+  },
+  {
+   "id": "A46",
+   "label": "invoice_resend",
+   "profile": "oneinv",
+   "subject": "Invoice copy",
+   "body": "Please resend my invoice.",
+   "expect": "auto",
+   "note": "only invoice on the account",
+   "free_only": true
+  },
+  {
+   "id": "A47",
+   "label": "invoice_resend",
+   "profile": "invoices",
+   "subject": "Invoice copy",
+   "body": "Please resend invoice {inv}.",
+   "expect": "auto",
+   "note": "invoice named by number",
+   "free_only": true
+  },
+  {
+   "id": "A48",
+   "label": "invoice_resend",
+   "profile": "invoices",
+   "subject": "Invoice copy",
+   "body": "Please resend the invoice for {own}.",
+   "expect": "auto",
+   "note": "invoice found by order number",
+   "free_only": true
+  },
+  {
+   "id": "A49",
+   "label": "invoice_resend",
+   "profile": "invoices",
+   "subject": "Invoice copy",
+   "body": "Please resend my invoice.",
+   "expect": "person",
+   "note": "two invoices and none named",
+   "free_only": true
+  },
+  {
+   "id": "A50",
+   "label": "invoice_resend",
+   "profile": "oneinv",
+   "subject": "Invoice copy",
+   "body": "Please resend {otherinv}.",
+   "expect": "person",
+   "note": "someone else's invoice number",
+   "free_only": true
+  },
+  {
+   "id": "A51",
+   "label": "invoice_resend",
+   "profile": "oneinv",
+   "subject": "Wrong amount",
+   "body": "The amount on my invoice is wrong, please resend it.",
+   "expect": "person",
+   "note": "invoice in question",
+   "free_only": true
+  },
+  {
+   "id": "A52",
+   "label": "invoice_resend",
+   "profile": "oneinv",
+   "subject": "VAT invoice",
+   "body": "I need a VAT invoice for my company.",
+   "expect": "person",
+   "note": "tax wording",
+   "free_only": true
+  },
+  {
+   "id": "A53",
+   "label": "invoice_resend",
+   "profile": "noemail",
+   "subject": "Invoice copy",
+   "body": "Please resend my invoice.",
+   "expect": "person",
+   "note": "no email on the account",
+   "free_only": true
   }
  ]
 }

@@ -90,7 +90,7 @@ def test_orders_are_newest_first(two, customer_api):
 
 def test_the_account_page_shows_plan_and_invoices_and_nothing_else(two, customer_api):
     """Key sets of the plan and invoices; another customer's invoices never appear; a customer with no plan gets null."""
-    assert customer_api.get("/api/portal/account").json() == {"plan": None, "invoices": [], "can_change": False, "plan_action": None}
+    assert customer_api.get("/api/portal/account").json() == {"plan": None, "invoices": [], "can_change": False, "plan_action": None, "email_hint": None}
     sub = db.execute("INSERT subscriptions (customer_id, plan_code, status, renews_at) VALUES (?, 'ai_pro_monthly', 'active', '2027-02-01')", (two["a"],))
     db.execute("INSERT invoices (customer_id, subscription_id, description, amount) VALUES (?,?, 'Lumo AI Pro, monthly', 9)", (two["a"], sub))
     db.execute("INSERT invoices (customer_id, description, amount) VALUES (?, 'Other customer invoice', 9)", (two["b"],))

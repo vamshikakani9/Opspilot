@@ -132,7 +132,7 @@ def card_for_ticket(ticket_id: int, customer_id: int) -> dict | None:
 
 def for_ops(ticket_id: int) -> list[dict]:
     """Lists a ticket's offers and what the customer did, for the ops ticket page (read only: nobody but the customer can act)."""
-    return [{"id": r["id"], "kind": r["kind"], "status": r["status"], "highlight": _params(r).get("highlight"), "order": _params(r).get("order_number"),
+    return [{"id": r["id"], "kind": r["kind"], "status": r["status"], "highlight": _params(r).get("highlight"), "order": _params(r).get("order_number") or _params(r).get("invoice_number"),
              "proposed_at": lumo._iso(r["proposed_at"]), "decided_at": lumo._iso(r["decided_at"]), "undo_until": lumo._iso(r["undo_until"])}
             for r in db.query("SELECT * FROM pending_actions WHERE ticket_id=? ORDER BY id", (ticket_id,))]
 

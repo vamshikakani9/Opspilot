@@ -66,6 +66,9 @@ export const api = {
   confirmAddress: (id, body) => call(`/api/portal/address-actions/${id}/confirm`, { method: "POST", json: body }),
   declineAddress: (id) => call(`/api/portal/address-actions/${id}/decline`, { method: "POST" }),
   undoAddress: (id) => call(`/api/portal/address-actions/${id}/undo`, { method: "POST" }),
+  sendInvoice: (number) => call(`/api/portal/invoices/${number}/send`, { method: "POST" }),
+  confirmInvoice: (id) => call(`/api/portal/invoice-actions/${id}/confirm`, { method: "POST" }),
+  declineInvoice: (id) => call(`/api/portal/invoice-actions/${id}/decline`, { method: "POST" }),
   confirm: (id) => call(`/api/portal/tickets/${id}/confirm`, { method: "POST" }),
   reopen: (id, note) => call(`/api/portal/tickets/${id}/reopen`, { method: "POST", json: { note: note || "" } }),
 };

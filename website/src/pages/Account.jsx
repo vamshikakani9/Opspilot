@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api.js";
 import Shell from "../Shell.jsx";
 import { day } from "./Orders.jsx";
+import { InvoiceSend } from "./InvoiceSend.jsx";
 import { PlanChoice, UndoNote } from "./PlanChoice.jsx";
 
 const PLAN_STATUS = { active: "Active", paused: "Paused", cancelling: "Ends at the end of the period", cancelled: "Cancelled" };
@@ -12,6 +13,7 @@ export default function Account() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState("");
   const load = () => api.account().then(setData).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
 
@@ -19,7 +21,8 @@ export default function Account() {
   async function run(call) {
     setBusy(true);
     setError("");
-    try { await call(); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    setSent("");
+    try { const r = await call(); if (r && r.message) setSent(r.message); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   const plan = data && data.plan;
   return (
@@ -27,6 +30,7 @@ export default function Account() {
       <main className="wrap narrow">
         <h1 className="h-page">Your <span className="ser">account</span></h1>
         {error && <p role="alert" className="err">{error}</p>}
+        {sent && <p role="status" className="ok">{sent}</p>}
         {!data && !error && <p role="status">Loading…</p>}
         {data && (
           <>
@@ -52,6 +56,7 @@ export default function Account() {
                       <span className="inv-d">{i.description}{i.order_number ? ` · ${i.order_number}` : ""}</span>
                       <span className="inv-a">${i.amount.toFixed(2)}</span>
                       <time dateTime={i.issued_at}>{day(i.issued_at)}</time>
+                      {data.email_hint && <InvoiceSend number={i.invoice_number} emailHint={data.email_hint} busy={busy} onConfirm={() => run(() => api.sendInvoice(i.invoice_number))} />}
                     </li>
                   ))}
                 </ul>

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from . import auth, config, db
 
-ACTIONS = {"password_reset": "AI password reset reply", "plan_change": "AI plan change proposal", "address_change": "AI address change proposal"}
+ACTIONS = {"password_reset": "AI password reset reply", "plan_change": "AI plan change proposal", "address_change": "AI address change proposal", "invoice_resend": "AI invoice resend proposal"}
 LEAD_USER = Depends(auth.require_lead)
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 

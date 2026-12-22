@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from security import redaction
 
-from . import address_actions, assignment, attachments, auth, config, db, lifecycle, lumo, plan_actions
+from . import address_actions, assignment, attachments, auth, config, db, invoice_actions, lifecycle, lumo, plan_actions
 from .config import COOKIE_SECURE
 
 DAILY_LIMIT = 10          # tickets a customer may raise per UTC day
@@ -108,6 +108,7 @@ def _detail(ticket_id: int, user_id: int) -> dict:
             "can_reopen": _can_reopen(row),
             "plan_card": plan_actions.card_for_ticket(ticket_id, user_id),
             "address_card": address_actions.card_for_ticket(ticket_id, user_id),
+            "invoice_card": invoice_actions.card_for_ticket(ticket_id, user_id),
             # the customer's own "still need help" note, shown back to them only while the team is working on it again
             "reopen_note": row["reopen_note"] if row["raw_status"] not in ("waiting_customer", "resolved") else None,
             # seconds until a waiting ticket closes by itself, and how long a closed one waited (both null otherwise)
@@ -180,7 +181,7 @@ def my_orders(user: dict = CUSTOMER):
 @router.get("/account")
 def my_account(user: dict = CUSTOMER):
     """Returns the customer's AI Pro plan (or null), their invoices, whether the plan can be changed now and the change still undoable."""
-    return {"plan": lumo.get_plan(user["id"]), "invoices": lumo.list_invoices(user["id"]), **plan_actions.account_extras(user["id"])}
+    return {"plan": lumo.get_plan(user["id"]), "invoices": lumo.list_invoices(user["id"]), **plan_actions.account_extras(user["id"]), **invoice_actions.account_extras(user["id"])}
 
 
 @router.get("/attachments/{aid}")

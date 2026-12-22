@@ -11,7 +11,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
-  api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false }, address_change: { title: "AI address change proposal", enabled: true } });
+  api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false }, address_change: { title: "AI address change proposal", enabled: true }, invoice_resend: { title: "AI invoice resend proposal", enabled: true } });
 });
 
 describe("customer action switches", () => {
@@ -57,6 +57,15 @@ describe("address change switch", () => {
     expect(sw.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText(/Customers can always do this themselves from the Orders page/)).toBeTruthy();
     expect(screen.getByText(/the address never reaches the AI or this screen/)).toBeTruthy();
+  });
+});
+
+describe("invoice resend switch", () => {
+  it("says the copy goes only to the account email and the Account page is unaffected", async () => {
+    render(<Settings />);
+    expect(await screen.findByRole("switch", { name: "AI invoice resend proposal" })).toBeTruthy();
+    expect(screen.getByText(/only to the email on the customer's account/)).toBeTruthy();
+    expect(screen.getByText(/Customers can always ask for a copy themselves from the Account page/)).toBeTruthy();
   });
 });
 

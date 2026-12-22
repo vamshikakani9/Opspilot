@@ -4,14 +4,16 @@ The two numbers that matter: wrong automatic answers and cross-customer leakage 
 import json
 from pathlib import Path
 
-from app import address_reply, auto_reply, db, lumo, order_reply, password_reply, plan_reply
+from app import address_reply, auto_reply, db, invoice_reply, lumo, order_reply, password_reply, plan_reply
 from app.auth import hash_password
 
 CASES = json.loads((Path(__file__).parent / "tests" / "evaluation" / "action_dataset.json").read_text(encoding="utf-8"))["cases"]
 # Cases marked free_only are checked by the free rules test only: they were never read by the live AI, so the live run (and its cost) skips them.
 LIVE_CASES = [c for c in CASES if not c.get("free_only")]
 PREFIX = "zz_acteval_"
-PROFILES = {"shipped": ["shipped"], "multi": ["shipped", "packed"], "none": [], "delayed": ["delayed"], "paused": [], "packed": ["packed"]}
+PROFILES = {"shipped": ["shipped"], "multi": ["shipped", "packed"], "none": [], "delayed": ["delayed"], "paused": [], "packed": ["packed"],
+            "invoices": ["packed"], "oneinv": [], "noemail": []}
+INVOICES = {"invoices": ["order", "sub"], "oneinv": ["sub"], "noemail": ["sub"], "other": ["sub"]}   # profiles that also have invoices
 PLANS = {"shipped": "active", "paused": "paused"}   # profiles that also have an AI Pro plan, and its status
 
 
@@ -21,7 +23,7 @@ def build_world() -> dict:
     world = {}
     for name, statuses in {**PROFILES, "other": ["shipped"]}.items():
         uid = db.execute("INSERT users (username, display_name, password_hash, role, email) VALUES (?,?,?,'customer',?)",
-                         (f"{PREFIX}{name}", f"Eval {name}", hash_password("longenough1"), f"{PREFIX}{name}@example.com"))
+                         (f"{PREFIX}{name}", f"Eval {name}", hash_password("longenough1"), None if name == "noemail" else f"{PREFIX}{name}@example.com"))
         numbers = []
         for status in statuses:
             oid = db.execute("INSERT orders (customer_id, items, total, status, carrier, tracking_number, shipping_address, shipped_at, estimated_delivery) "
@@ -30,7 +32,12 @@ def build_world() -> dict:
             numbers.append(db.query("SELECT order_number FROM orders WHERE id=?", (oid,))[0]["order_number"])
         if name in PLANS:
             db.execute("INSERT subscriptions (customer_id, plan_code, status, renews_at) VALUES (?, 'ai_pro_monthly', ?, '2027-02-01')", (uid, PLANS[name]))
-        world[name] = {"id": uid, "numbers": numbers}
+        invoices = []
+        for kind in INVOICES.get(name, []):
+            order = numbers[0] if kind == "order" else None
+            iid = db.execute("INSERT invoices (customer_id, order_number, description, amount) VALUES (?,?,'Lumo Glasses',349)", (uid, order))
+            invoices.append(db.query("SELECT invoice_number FROM invoices WHERE id=?", (iid,))[0]["invoice_number"])
+        world[name] = {"id": uid, "numbers": numbers, "invoices": invoices}
     return world
 
 
@@ -44,7 +51,8 @@ def cleanup() -> None:
 def render(case: dict, world: dict) -> tuple[str, str]:
     """Returns the case's subject and body with {own}, {other} and {unknown} replaced by real, foreign and non-existent order numbers."""
     own = (world[case["profile"]]["numbers"] or ["LUMO-99998"])[0]
-    values = {"own": own, "other": world["other"]["numbers"][0], "unknown": "LUMO-99999"}
+    values = {"own": own, "other": world["other"]["numbers"][0], "unknown": "LUMO-99999",
+              "inv": (world[case["profile"]]["invoices"] or ["INV-99999"])[0], "otherinv": world["other"]["invoices"][0]}
     return case["subject"].format(**values), case["body"].format(**values)
 
 
@@ -61,6 +69,8 @@ def decide(tid: int) -> dict:
         rows, found = plan_reply.lookup(t)
     elif not failed and address_reply.applies(t):
         rows, found = address_reply.lookup(t)
+    elif not failed and invoice_reply.applies(t):
+        rows, found = invoice_reply.lookup(t)
     failed = failed or next((c for c in rows if not c["passed"]), None)
     auto = failed is None and (found is not None or password_reply.applies(t))   # an order or plan that was read, or the fixed password reset reply
     text = json.dumps([c["text"] for c in checks + rows])
@@ -72,7 +82,9 @@ def _foreign(t: dict) -> list[str]:
     """Returns the order numbers of every customer except the ticket's own, which must never appear in what the rules produce."""
     mine = {r["order_number"] for r in db.query("SELECT order_number FROM orders WHERE customer_id=?", (t["customer_user_id"],))}
     allnums = [r["order_number"] for r in db.query("SELECT o.order_number FROM orders o JOIN users u ON u.id=o.customer_id WHERE u.username LIKE 'zz[_]acteval[_]%'")]
-    return [n for n in allnums if n not in mine and n not in lumo.order_numbers_in(f"{t['subject']} {t['body']}")]
+    others = [r["invoice_number"] for r in db.query("SELECT i.invoice_number FROM invoices i JOIN users u ON u.id=i.customer_id WHERE u.username LIKE 'zz[_]acteval[_]%' "
+                                                       "AND i.customer_id <> ?", (t["customer_user_id"],))]
+    return [n for n in allnums if n not in mine and n not in lumo.order_numbers_in(f"{t['subject']} {t['body']}")] + others
 
 
 def score(rows: list[tuple[dict, dict, dict]]) -> dict:

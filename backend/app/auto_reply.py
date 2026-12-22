@@ -17,6 +17,8 @@ from . import (
     config,
     cost_cap,
     db,
+    invoice_actions,
+    invoice_reply,
     lumo,
     order_reply,
     password_reply,
@@ -86,7 +88,8 @@ def run_checks(t: dict) -> list[dict]:
     reset_q = password_reply.applies(t)   # a password reset request: answered with a fixed message, never by the AI
     plan_q = plan_reply.applies(t)   # a request to pause or cancel the plan: answered with a fixed message that points to the confirm button
     address_q = address_reply.applies(t)   # a request to change an order's delivery address: a fixed message; the customer types it on Lumo
-    special = order_q or reset_q or plan_q or address_q
+    invoice_q = invoice_reply.applies(t)   # a request to resend an invoice: a fixed message; the customer confirms on Lumo
+    special = order_q or reset_q or plan_q or address_q or invoice_q
     intent_ok = (special or t["intent"] == "informational") and (t["intent_confidence"] or 0) >= config.AUTO_REPLY_THRESHOLD
     if password_reply.intent(t) and not reset_q:
         intent_fail = "Not sent automatically: the password reset reply is switched off"
@@ -94,11 +97,13 @@ def run_checks(t: dict) -> list[dict]:
         intent_fail = "Not sent automatically: the plan change proposal is switched off"
     elif address_reply.intent(t) and not address_q:
         intent_fail = "Not sent automatically: the address change proposal is switched off"
+    elif invoice_reply.intent(t) and not invoice_q:
+        intent_fail = "Not sent automatically: the invoice resend proposal is switched off"
     elif not special and t["intent"] != "informational":
         intent_fail = "Not sent automatically: the AI did not read it as a plain question"
     else:
         kind = ("an order status question" if order_q else "a password reset request" if reset_q
-                else "a plan change request" if plan_q else "an address change request" if address_q else "only a question")
+                else "a plan change request" if plan_q else "an address change request" if address_q else "an invoice request" if invoice_q else "only a question")
         intent_fail = (f"Not sent automatically: the AI was not sure enough it is {kind} "
                        f"({(t['intent_confidence'] or 0):.2f}, {config.AUTO_REPLY_THRESHOLD:.2f} needed)")
     flags = untrusted.scan(text)
@@ -110,12 +115,13 @@ def run_checks(t: dict) -> list[dict]:
                "Not sent automatically: the ticket was not raised by the customer in the portal"),
         _check("intent", intent_ok, "Read as an order status question" if order_q else "Read as a password reset request" if reset_q
                else "Read as a plan change request" if plan_q
-               else "Read as an address change request" if address_q else "Read as a plain question", intent_fail),
+               else "Read as an address change request" if address_q
+               else "Read as an invoice resend request" if invoice_q else "Read as a plain question", intent_fail),
         _check("english", t["is_english"] is True, "Written in English", "Not sent automatically: not in English"),
         _check("priority", t["priority"] not in ("high", "urgent"), "Priority is not high", f"Not sent automatically: {t['priority']} priority"),
         _check("sentiment", t["sentiment"] != "negative", "Sentiment is not negative", "Not sent automatically: negative sentiment"),
         _check("category", special or t["category"] not in ("billing", "account"),
-               "An order, password, plan or address question (its category is allowed)" if special else "Not a billing or account ticket",
+               "An order, password, plan, address or invoice question (its category is allowed)" if special else "Not a billing or account ticket",
                f"Not sent automatically: {t['category']} tickets are always handled by a person"),
         _check("attachments", files == 0, "No attachments", "Not sent automatically: the ticket has attachments"),
         _check("injection", not flags and t["injection_suspected"] is False, "No signs of instructions aimed at the AI",
@@ -252,6 +258,18 @@ def consider(tid: int) -> None:
                     auto_reply_confidence=t["intent_confidence"], auto_reply_model=None, auto_reply_prompt="fixed:address_change_reply")
             db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "fixed_reply": "address_change", "action": aid, "confidence": t["intent_confidence"]}),
                      ticket_id=tid, outcome="Eligible: a fixed address change message (not sent; only the customer can change the address)")
+            return
+        if invoice_reply.applies(t):   # no AI call and no cost: a fixed message; the offer holds only the invoice number
+            invoice_checks, invoice = invoice_reply.lookup(t)
+            checks += invoice_checks
+            if invoice is None:
+                return _blocked(tid, checks, next(c for c in invoice_checks if not c["passed"])["text"], True, t["intent_confidence"])
+            checks.append(_check("reply", True, "The reply is a fixed message pointing to the send button (the AI wrote none of it)", ""))
+            aid = invoice_actions.propose(tid, t["customer_user_id"], invoice["invoice_number"])
+            _finish(tid, "eligible", None, checks, auto_reply_text=invoice_reply.text(invoice), auto_reply_sources="[]",
+                    auto_reply_confidence=t["intent_confidence"], auto_reply_model=None, auto_reply_prompt="fixed:invoice_resend_reply")
+            db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "fixed_reply": "invoice_resend", "action": aid, "confidence": t["intent_confidence"]}),
+                     ticket_id=tid, outcome="Eligible: a fixed invoice message (not sent; only the customer can ask for the copy)")
             return
         if cost_cap.reached():
             checks.append(_check("cost_cap", False, "", "Not sent automatically: the daily automatic cost cap is reached"))

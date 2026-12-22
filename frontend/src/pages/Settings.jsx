@@ -33,6 +33,10 @@ const ACTION_TEXT = {
     facts: ["A fixed message; the customer types the address on Lumo with their password", "Only for an order that has not shipped; the address never reaches the AI or this screen", "The customer can undo for 24 hours; the Orders page works whatever this switch says"],
     about: "When on, a customer who asks to change the delivery address of an order that has not shipped gets a reply that points to a form on Lumo. Nothing changes until they type the address and confirm with their password. Customers can always do this themselves from the Orders page.",
   },
+  invoice_resend: {
+    facts: ["A fixed message; the customer confirms on Lumo and nothing is sent until then", "The copy goes only to the email on the customer's account, never to one typed in a ticket", "Amount, tax or detail questions, refunds and disputes go to a person; the Account page works whatever this switch says"],
+    about: "When on, a customer who asks for a copy of one of their invoices gets a reply that points to a Send me a copy button on Lumo. The invoice is found by code from the customer's own invoices. Customers can always ask for a copy themselves from the Account page.",
+  },
 };
 
 /** The ops lead's Settings page: the AI auto-reply and auto-draft switches. Changes are audited by the server. */
