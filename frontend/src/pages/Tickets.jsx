@@ -410,6 +410,9 @@ function describeStep(s) {
     case "reply_approved": return { title: "Approved", note: `by ${s.actor}` };
     case "reply_rejected": return { title: "Rejected", note: `by ${s.actor}` };
     case "reply_delivery_failed": return { title: "Delivery failed", note: s.detail };
+    case "auto_draft_created": return { title: "Drafted by AI", note: s.outcome };
+    case "auto_draft_skipped": return { title: "No automatic draft", note: s.outcome };
+    case "auto_draft_failed": return { title: "Automatic draft failed", note: s.outcome };
     case "auto_reply_eligible": return { title: "AI reply ready", note: s.outcome };
     case "auto_reply_held": return { title: "AI reply held before sending", note: s.outcome };
     case "auto_reply_sent": return { title: "AI reply sent", note: s.outcome };
@@ -699,6 +702,9 @@ function TicketDetail({ id, onBack, isLead }) {
             </button>
           </div>
           {error && <p className="error">{error}</p>}
+          {["skipped", "failed"].includes(t.auto_draft_state) && t.status !== "resolved" && t.auto_draft_reason && (
+            <p className="meta" role="status">{t.auto_draft_reason}{t.auto_draft_state === "failed" ? ". Press Draft reply to try again." : ""}</p>
+          )}
           <Attachments t={t} onChanged={reload} />
           <AiReplyCard t={t} canDecide={canDecide} onChanged={reload} />
           <h3>Replies</h3>
@@ -706,7 +712,7 @@ function TicketDetail({ id, onBack, isLead }) {
           {t.replies.filter((r) => !inCard(r)).map((r) => (
             <div key={r.id} className={`card draft ${r.status}`}>
               <div className="draft-head">
-                <strong>{r.status === "pending" ? "Draft reply by Claude · awaiting your approval" : "Reply"}</strong>
+                <strong>{r.status === "pending" ? (t.auto_draft_state === "drafted" && r.id === t.auto_draft_reply_id ? "Drafted by AI, waiting for your approval" : "Draft reply by Claude · awaiting your approval") : "Reply"}</strong>
                 <span><span className={`pill ${r.status}`}>{r.status}</span>{r.reviewer && <span className="meta"> by {r.reviewer}</span>}</span>
               </div>
               {r.status === "pending" ? (

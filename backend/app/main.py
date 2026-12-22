@@ -26,6 +26,7 @@ from . import (
     assignment,
     attachments,
     auth,
+    auto_draft,
     auto_reply,
     auto_send,
     batch,
@@ -100,6 +101,7 @@ app.include_router(auth.router)
 app.include_router(portal.router)      # the customer portal: customers only, its own response shapes
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(team.router)         # team load and reassigning tickets
+app.include_router(auto_draft.router)   # BR-24 2b: the lead's auto-draft switch
 app.include_router(auto_send.router)    # BR-24: cancel or edit a held AI reply, and the lead's auto-reply switch
 app.include_router(usage_router, dependencies=[Depends(auth.require_lead)])  # usage and cost: ops lead only
 app.middleware("http")(auth.origin_guard)
@@ -185,6 +187,7 @@ def _auto_triage(tid: int) -> None:
             agent.triage(tid, task="auto_triage")
             auto_reply.consider(tid)  # BR-24: decides once and never raises
             auto_send.hold(tid)       # an eligible ticket's reply is held; only auto_send can send it, after the hold
+            auto_draft.consider(tid)  # BR-24 2b: a pending draft for a ticket a person must answer; decides once, never raises
     except Exception as e:  # noqa: BLE001
         reason = translate(e).detail
         log.warning("auto-triage of ticket %s failed: %s: %s", tid, type(e).__name__, e)

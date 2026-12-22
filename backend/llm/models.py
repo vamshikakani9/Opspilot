@@ -30,6 +30,7 @@ TASKS: dict[str, TaskSettings] = {
     "analytics": TaskSettings(MODEL, max_tokens=4000),
     "auto_reply": TaskSettings(MODEL, max_tokens=2000, effort="low"),  # BR-24: a short grounded reply that may be sent unreviewed
     "ask_docs": TaskSettings(MODEL, max_tokens=3000, effort="low"),  # a short grounded answer: low effort keeps the first words fast
+    "auto_draft": TaskSettings(MODEL, max_tokens=4000),  # BR-24 2b: same as draft; its own name so the daily automatic cap counts it
 }
 
 

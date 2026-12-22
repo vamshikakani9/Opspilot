@@ -3,13 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Settings from "../pages/Settings.jsx";
 
-vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn() } }));
+vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn() } }));
 
 const VIEW = { enabled: false, threshold: 0.85, hold_minutes: 5, per_customer_limit: 3, today: { eligible: 2, held: 1, sent: 4, held_now: 0 } };
 
 beforeEach(() => {
   vi.clearAllMocks();
   api.autoReplySettings.mockResolvedValue(VIEW);
+  api.autoDraftSettings.mockResolvedValue({ enabled: true });
 });
 
 describe("Settings page", () => {
@@ -65,5 +66,26 @@ describe("Settings page", () => {
     api.autoReplySettings.mockRejectedValue(new Error("Cannot reach the backend."));
     render(<Settings />);
     expect((await screen.findByRole("alert")).textContent).toBe("Cannot reach the backend.");
+  });
+
+  it("shows the auto-draft switch on by default and turns it off through the API without a question", async () => {
+    api.setAutoDraft.mockImplementation(async () => { api.autoDraftSettings.mockResolvedValue({ enabled: false }); return {}; });
+    const ask = vi.spyOn(window, "confirm");
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "Auto-draft replies" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/Never sent: the assignee or you approve it/)).toBeTruthy();
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.setAutoDraft).toHaveBeenCalledWith(false));
+    expect(await screen.findByText("Auto-draft is off.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Auto-draft replies" }).getAttribute("aria-checked")).toBe("false"));
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's message when the auto-draft change fails", async () => {
+    api.setAutoDraft.mockRejectedValue(new Error("Only the ops lead can do this."));
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Auto-draft replies" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Only the ops lead can do this.");
   });
 });

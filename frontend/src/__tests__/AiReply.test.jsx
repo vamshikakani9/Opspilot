@@ -168,3 +168,44 @@ describe("the AI reply card", () => {
     for (const w of ["AI reply held before sending", "AI reply sent", "Customer asked for more help"]) expect(await screen.findByText(w)).toBeTruthy();
   });
 });
+
+describe("auto-draft on the ticket page", () => {
+  const PENDING = { id: 90, status: "pending", source: null, draft: "We are looking into the double charge." };
+
+  it("says Drafted by AI, waiting for your approval on the automatic draft only", async () => {
+    await open(T(30, { status: "drafted", auto_draft_state: "drafted", auto_draft_reply_id: 90, replies: [PENDING] }));
+    expect(screen.getByText("Drafted by AI, waiting for your approval")).toBeTruthy();
+    expect(screen.getByLabelText("Draft reply").value).toBe(PENDING.draft);
+  });
+
+  it("keeps the normal heading for a draft made by a click or a regenerated one", async () => {
+    await open(T(31, { status: "drafted", auto_draft_state: "drafted", auto_draft_reply_id: 5, replies: [PENDING] }));
+    expect(screen.queryByText("Drafted by AI, waiting for your approval")).toBeNull();
+    expect(screen.getByText(/awaiting your approval/)).toBeTruthy();
+  });
+
+  it("shows why there is no automatic draft, and offers a retry when it failed", async () => {
+    await open(T(32, { auto_draft_state: "skipped", auto_draft_reason: "No automatic draft: daily AI cost limit reached" }));
+    expect(screen.getByText("No automatic draft: daily AI cost limit reached")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Draft reply" })).toBeTruthy();
+  });
+
+  it("adds Press Draft reply to try again for a failed automatic draft", async () => {
+    await open(T(33, { auto_draft_state: "failed", auto_draft_reason: "No automatic draft: the AI could not write the draft (boom)" }));
+    expect(screen.getByText(/could not write the draft \(boom\)\. Press Draft reply to try again\./)).toBeTruthy();
+  });
+
+  it("says nothing about auto-draft on a resolved ticket or when it was never considered", async () => {
+    await open(T(34, { status: "resolved", auto_draft_state: "skipped", auto_draft_reason: "No automatic draft: the ticket is already resolved" }));
+    expect(screen.queryByText(/No automatic draft/)).toBeNull();
+  });
+
+  it("describes the automatic draft steps in words", async () => {
+    api.steps.mockResolvedValue([
+      { id: 1, action: "auto_draft_created", outcome: "Drafted by AI, waiting for approval", actor: "system", created_at: "2026-01-01T00:00:00Z" },
+      { id: 2, action: "auto_draft_skipped", outcome: "No automatic draft: auto-draft is switched off", actor: "system", created_at: "2026-01-01T00:00:00Z" },
+      { id: 3, action: "auto_draft_failed", outcome: "No automatic draft: boom", actor: "system", created_at: "2026-01-01T00:00:00Z" }]);
+    await open(T(35));
+    for (const w of ["Drafted by AI", "No automatic draft", "Automatic draft failed"]) expect((await screen.findAllByText(w)).length).toBeGreaterThan(0);
+  });
+});

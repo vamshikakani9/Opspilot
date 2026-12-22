@@ -186,21 +186,23 @@ def _dispatch(name: str, i: dict, ticket_id: int, sv: str, uv: str):
     raise ValueError(f"unknown tool {name}")
 
 
-def draft(ticket_id: int, max_turns: int = 6) -> int:
-    """Run the tool-using agent; returns the id of the pending reply."""
+def draft(ticket_id: int, max_turns: int = 6, task: str = "draft") -> int:
+    """Run the tool-using agent; returns the id of the pending reply.
+    `task` picks the settings and usage name ("auto_draft" for the automatic run, whose spend is capped per day)."""
     user_prompt, uv = render("draft_user", ticket=_ticket_for_claude(ticket_id))
     system, sv = render("draft_system")
     messages = [{"role": "user", "content": _user_content(ticket_id, user_prompt)}]
     token = current_ticket.set(ticket_id)  # tool hooks attach their audit rows to this ticket
     try:
-        return _draft_loop(ticket_id, system, sv, uv, messages, max_turns)
+        return _draft_loop(ticket_id, system, sv, uv, messages, max_turns, task)
     finally:
         current_ticket.reset(token)
 
 
-def _draft_loop(ticket_id: int, system: str, sv: str, uv: str, messages: list, max_turns: int) -> int:
+def _draft_loop(ticket_id: int, system: str, sv: str, uv: str, messages: list, max_turns: int, task: str = "draft") -> int:
+    """Runs the draft conversation until draft_reply stores a pending reply; raises when the AI never calls it."""
     for _ in range(max_turns):
-        resp = claude.create("draft", system=system, tools=AGENT_TOOLS, messages=messages)
+        resp = claude.create(task, system=system, tools=AGENT_TOOLS, messages=messages)
         messages.append({"role": "assistant", "content": resp.content})
         calls = [b for b in resp.content if b.type == "tool_use"]
         if not calls:

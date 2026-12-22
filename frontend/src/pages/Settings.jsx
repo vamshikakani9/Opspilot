@@ -19,27 +19,32 @@ export function SettingSwitch({ id, title, children, on, busy, onToggle, facts }
   );
 }
 
-/** The ops lead's Settings page: the AI auto-reply switch with its limits and today's counts. Changes are audited by the server. */
+/** The ops lead's Settings page: the AI auto-reply and auto-draft switches. Changes are audited by the server. */
 export default function Settings() {
   const { data: s, error, reload } = useLoad(() => api.autoReplySettings(), [], 15000);
+  const { data: d, reload: reloadDraft } = useLoad(() => api.autoDraftSettings(), [], 15000);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
 
-  // Flips the switch; turning it off cancels replies that are waiting to be sent, so the lead is asked first when there are any.
-  const toggle = async () => {
-    const turningOff = s.enabled;
-    if (turningOff && s.today.held_now > 0 && !window.confirm(`${s.today.held_now} AI repl${s.today.held_now === 1 ? "y is" : "ies are"} waiting to be sent. Turning auto-reply off cancels them. Continue?`)) return;
+  // Runs one switch change and reports the result in words; `then` reloads the setting that changed.
+  const change = async (call, message, then) => {
     setBusy(true);
     setProblem("");
     setNote("");
-    try {
-      await api.setAutoReply(!s.enabled);
-      setNote(turningOff ? "Auto-reply is off. Waiting replies were cancelled." : "Auto-reply is on.");
-      await reload();
-    } catch (e) { setProblem(e.message); }
+    try { await call(); setNote(message); await then(); } catch (e) { setProblem(e.message); }
     setBusy(false);
   };
+
+  // Flips auto-reply; turning it off cancels replies that are waiting to be sent, so the lead is asked first when there are any.
+  const toggle = async () => {
+    const turningOff = s.enabled;
+    if (turningOff && s.today.held_now > 0 && !window.confirm(`${s.today.held_now} AI repl${s.today.held_now === 1 ? "y is" : "ies are"} waiting to be sent. Turning auto-reply off cancels them. Continue?`)) return;
+    await change(() => api.setAutoReply(!s.enabled), turningOff ? "Auto-reply is off. Waiting replies were cancelled." : "Auto-reply is on.", reload);
+  };
+
+  // Flips auto-draft; drafts that already exist stay.
+  const toggleDraft = () => change(() => api.setAutoDraft(!d.enabled), d.enabled ? "Auto-draft is off." : "Auto-draft is on.", reloadDraft);
 
   return (
     <main>
@@ -52,6 +57,13 @@ export default function Settings() {
             `At most ${s.per_customer_limit} per customer per day`, `Today: ${s.today.eligible} ready, ${s.today.held} held, ${s.today.sent} sent`]}>
           When on, a simple question from a customer (nothing about money, accounts or complaints) is answered by the AI from the help documents.
           The reply waits a few minutes so the assignee or you can cancel or edit it, then it is sent automatically. When off, a person writes every reply.
+        </SettingSwitch>
+      )}
+      {d && (
+        <SettingSwitch id="auto-draft" title="Auto-draft replies" on={d.enabled} busy={busy} onToggle={toggleDraft}
+          facts={["Only for tickets a person must answer", "Never sent: the assignee or you approve it", "Skipped when the daily AI cost limit is reached"]}>
+          When on, the AI writes a draft reply for every new ticket that needs a person, so it is ready when the assignee opens it.
+          Nothing is sent until the assignee or you press Approve. When off, drafts are made only with the Draft reply button.
         </SettingSwitch>
       )}
       {problem && <p className="error" role="alert">{problem}</p>}

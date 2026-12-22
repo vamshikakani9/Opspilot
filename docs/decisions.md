@@ -169,3 +169,12 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 
 - Ops UI only, no backend change: the "Answered by AI" chip (ticket resolved with auto-reply state `sent`; own soft pink token pair `--chip-ai-*`, contrast-tested), an "AI replied" filter, the AI reply card on the ticket page (reply, sources, checks in words, countdown, Cancel and Edit for the assignee or lead, "Not sent automatically: <reason>" when blocked) and a lead-only Settings page with the auto-reply switch.
 - Still to do from step 4: the customer-site label wording review, "over" on the team load strip when a reopen pushes someone past capacity, a new `analytics_system` prompt version that explains `tickets.auto_reply_state` and `replies.source`, and a decision on counting AI-answered-then-reopened tickets.
+
+## BR-24 part 2b: auto-draft for tickets that need a person
+
+- After the automatic analysis (and the auto-reply decision), `auto_draft.consider` has the reply agent write an ordinary pending draft, so it is ready when the assignee opens the ticket. Only the background analysis triggers it; a click on Analyse ticket does not, and ticket creation is never delayed. The agent still has no send tool; only the assignee or the lead can approve, edit, regenerate or reject the draft, as before.
+- Once per ticket: `tickets.auto_draft_state` (migration 015) is an atomic claim (`UPDATE ... WHERE auto_draft_state IS NULL`). States: drafting, drafted, skipped, failed.
+- Skipped, with the reason shown on the ticket ("No automatic draft: ..."): ticket resolved, analysis not finished, an AI reply is held or sent, a draft already exists, switch off, text looks like instructions to the AI, daily AI cost limit reached. Tickets that Need a lead are still drafted (only the lead can approve until someone is assigned).
+- Cost: feature name `auto_draft`, counted by the daily automatic cap with `auto_triage` and `auto_reply`. Estimated 0.02 to 0.05 USD per draft, not yet measured live.
+- Audit (actor `system`): `auto_draft_created` (reply id, model, prompt versions), `auto_draft_skipped`, `auto_draft_failed`. A failure leaves the manual Draft reply button.
+- Lead-only switch `GET/PUT /api/settings/auto-draft` (`app_settings.auto_draft_enabled`, default ON, changes audited as `settings_changed`), on the Settings page next to auto-reply.

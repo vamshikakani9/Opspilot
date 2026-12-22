@@ -70,6 +70,7 @@ FILE_FEATURE = {
     "test_intent.py": "triage",
     "test_auto_reply.py": "auto_reply",
     "test_auto_send.py": "auto_reply",
+    "test_auto_draft.py": "auto_reply",
     "test_auto_reply_logic.py": "auto_reply",
     "test_intent_logic.py": "triage",
     "test_portal.py": "portal",

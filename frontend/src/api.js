@@ -110,6 +110,8 @@ export const api = {
     if (buffer.trim()) emit(buffer);
   },
   autoReplySettings: () => req("/settings/auto-reply"),
+  autoDraftSettings: () => req("/settings/auto-draft"),
+  setAutoDraft: (enabled) => req("/settings/auto-draft", { method: "PUT", body: { enabled } }),
   setAutoReply: (enabled) => req("/settings/auto-reply", { method: "PUT", body: { enabled } }),
   cancelAutoReply: (rid) => req(`/auto-replies/${rid}/cancel`, { method: "POST", body: {} }),
   editAutoReply: (rid, text) => req(`/auto-replies/${rid}/edit`, { method: "POST", body: { text } }),

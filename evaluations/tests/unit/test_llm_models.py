@@ -14,7 +14,7 @@ def test_every_task_has_a_model_with_known_pricing():
 
 
 def test_every_task_uses_the_configured_model():
-    assert set(models.TASKS) == {"triage", "auto_triage", "auto_reply", "draft", "analytics", "ask_docs"}
+    assert set(models.TASKS) == {"triage", "auto_triage", "auto_reply", "auto_draft", "draft", "analytics", "ask_docs"}
     assert {s.model for s in models.TASKS.values()} == {MODEL}
 
 

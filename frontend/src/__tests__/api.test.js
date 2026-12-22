@@ -243,4 +243,12 @@ describe("api client", () => {
       ["/api/auto-replies/70/edit", "POST", { text: "New text" }],
     ]);
   });
+
+  it("calls the auto-draft settings routes", async () => {
+    fetch.mockResolvedValue(ok({}));
+    await api.autoDraftSettings();
+    await api.setAutoDraft(false);
+    const calls = fetch.mock.calls.map(([url, o]) => [url, o.method || "GET", o.body && JSON.parse(o.body)]);
+    expect(calls).toEqual([["/api/settings/auto-draft", "GET", undefined], ["/api/settings/auto-draft", "PUT", { enabled: false }]]);
+  });
 });

@@ -14,7 +14,8 @@ BAD = "Username or password is incorrect"
 # Routes only the ops lead may use; every other /api route (bar the public ones) is for any ops user.
 LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DELETE", "/api/documents/{did}"),
              ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
-             ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply")}
+             ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply"),
+             ("GET", "/api/settings/auto-draft"), ("PUT", "/api/settings/auto-draft")}
 PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("POST", "/api/portal/signup")}
 ANY_SIGNED_IN = {("GET", "/api/auth/me")}
 # The customer portal: customers only. Ops users (specialist and lead) get 403 here.

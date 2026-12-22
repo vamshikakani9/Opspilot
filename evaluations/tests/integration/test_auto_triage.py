@@ -56,7 +56,7 @@ def test_a_new_ticket_is_triaged_after_creation(api, created, auto_on, monkeypat
 def test_the_ticket_page_steps_show_the_automatic_triage(api, created, auto_on, monkeypatch):
     monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("record_triage", TRIAGE))))
     tid = _create(api, created)["id"]
-    assert [s["action"] for s in api.get(f"/api/tickets/{tid}/steps").json()] == ["ticket_created", "triage", "ticket_assigned"]
+    assert [s["action"] for s in api.get(f"/api/tickets/{tid}/steps").json()] == ["ticket_created", "triage", "ticket_assigned", "auto_draft_skipped"]
 
 
 def test_it_can_be_turned_off_and_then_no_claude_call_is_made(api, created, monkeypatch):
