@@ -16,7 +16,7 @@ from llm import client as llm_client
 
 A_EMAIL, B_EMAIL = "zz_portal_a@example.com", "zz_portal_b@example.com"
 LIST_KEYS = {"id", "subject", "stage", "status", "team", "has_reply", "created_at", "updated_at"}
-DETAIL_KEYS = LIST_KEYS | {"body", "timeline", "replies", "attachments"}
+DETAIL_KEYS = LIST_KEYS | {"body", "timeline", "replies", "attachments", "can_reopen"}
 HIDDEN_MARKERS = ["ZZAUTOREPLYTEXT", "ZZAUTOCHECKS", "ZZAUTOSOURCE", "ZZAUTOREASON", "ZZSUMMARYMARK", "ZZREASONMARK", "ZZPENDINGMARK", "ZZREJECTEDMARK", "anita.ops", "Anita Rao", "urgent", "negative"]
 HIDDEN_KEYS = ["priority", "category", "sentiment", "summary", "assigned_to", "assignment_reason", "assignment_source", "similar_ticket_id",
                "draft", "reviewer", "customer_email", "security_flags", "created_via", "customer_user_id", "steps",
@@ -104,7 +104,7 @@ def test_list_and_detail_have_exactly_the_allowed_fields(people, a_api):
     (item,) = a_api.get("/api/portal/tickets").json()
     detail = a_api.get(f"/api/portal/tickets/{tid}").json()
     assert set(item) == LIST_KEYS and set(detail) == DETAIL_KEYS
-    assert all(set(r) == {"text", "sent_at"} for r in detail["replies"])
+    assert all(set(r) == {"text", "sent_at", "by_ai"} for r in detail["replies"])
     assert all(set(s) == {"label", "at"} for s in detail["timeline"])
 
 

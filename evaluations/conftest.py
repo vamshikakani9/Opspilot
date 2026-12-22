@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 import features
 from helpers import TEST_PASSWORD, signed_in_client
 
+os.environ.setdefault("AUTO_REPLY_POLLER", "0")  # tests call auto_send.send_due() themselves
 os.environ.setdefault("AUTO_TRIAGE", "0")  # tests that want it monkeypatch app.main.AUTO_TRIAGE; set before app.config is imported
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 
 from security import redaction
 
-from . import attachments, auth, db
+from . import assignment, attachments, auth, db
 
 DAILY_LIMIT = 10          # tickets a customer may raise per UTC day
 MAX_SUBJECT = 120
@@ -55,16 +55,18 @@ def _summary(row: dict) -> dict:
 
 def _detail(ticket_id: int, user_id: int) -> dict:
     """The ticket page shape for its owner: the list fields plus message, timeline, sent replies and file names. 404 for anyone else."""
-    rows = db.query(_TICKET.replace("t.subject,", "t.subject, t.body,") + "WHERE t.id = ? AND t.customer_user_id = ?", (ticket_id, user_id))
+    rows = db.query(_TICKET.replace("t.subject,", "t.subject, t.body, t.auto_reply_state, t.status AS raw_status,") + "WHERE t.id = ? AND t.customer_user_id = ?", (ticket_id, user_id))
     if not rows:
         raise HTTPException(404, "ticket not found")
     row = rows[0]
-    replies = db.query("SELECT draft, decided_at FROM replies WHERE ticket_id = ? AND status = 'sent' ORDER BY id", (ticket_id,))
+    replies = db.query("SELECT draft, decided_at, source FROM replies WHERE ticket_id = ? AND status = 'sent' ORDER BY id", (ticket_id,))
     files = db.query("SELECT id, filename, kind, size_bytes FROM ticket_attachments WHERE ticket_id = ? ORDER BY id", (ticket_id,))
     at = [row["created_at"], row["assigned_at"], row["replied_at"], row["resolved_at"]]
     return {**_summary(row), "body": row["body"],
             "timeline": [{"label": label, "at": _iso(when)} for label, when in zip(STAGES, at, strict=True)],
-            "replies": [{"text": r["draft"], "sent_at": _iso(r["decided_at"])} for r in replies],
+            # only replies with status 'sent' are ever shown; by_ai marks one the AI sent by itself (never an edited, person-approved one)
+            "replies": [{"text": r["draft"], "sent_at": _iso(r["decided_at"]), "by_ai": r["source"] == "ai"} for r in replies],
+            "can_reopen": row["raw_status"] == "resolved" and row["auto_reply_state"] == "sent",
             "attachments": files}
 
 
@@ -95,6 +97,23 @@ def _resets_at() -> str:
     """Returns the next 00:00 UTC as an ISO string, when the daily ticket count starts again."""
     now = datetime.now(UTC)
     return (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
+
+
+@router.post("/tickets/{tid}/reopen")
+def reopen(tid: int, user: dict = CUSTOMER):
+    """Reopens the customer's own ticket after an AI reply ("Still need help?"): back to the team, same assignee or Needs a lead.
+    Only a ticket the AI answered can be reopened this way, once; it is never auto-replied again. Audited with the customer's name."""
+    if not db.query("SELECT 1 AS x FROM tickets WHERE id = ? AND customer_user_id = ?", (tid, user["id"])):
+        raise HTTPException(404, "ticket not found")
+    moved = db.query("UPDATE tickets SET status='triaged', resolved_at=NULL, auto_reply_state='reopened', auto_reply_at=SYSUTCDATETIME() "
+                     "OUTPUT inserted.assigned_to AS assigned_to WHERE id = ? AND customer_user_id = ? AND status='resolved' AND auto_reply_state='sent'",
+                     (tid, user["id"]))
+    if not moved:
+        raise HTTPException(409, "This ticket can't be reopened.")
+    if moved[0]["assigned_to"] is None:
+        assignment.mark_needs_lead(tid, "customer asked for more help after an AI reply", "portal")
+    db.audit(user["username"], "ticket_reopened", f"ticket={tid}", ticket_id=tid, outcome="The customer asked for more help after the AI reply")
+    return _detail(tid, user["id"])
 
 
 @router.get("/limit")

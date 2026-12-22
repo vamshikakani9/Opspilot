@@ -27,6 +27,7 @@ from . import (
     attachments,
     auth,
     auto_reply,
+    auto_send,
     batch,
     cost_cap,
     db,
@@ -43,11 +44,14 @@ log = logging.getLogger("opspilot")
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
     """Refuses to start if automatic analysis could run on an unpriced model, restarts any unfinished batch triage and
-    closes any auto-reply decision the last run left half-made."""
+    closes any auto-reply decision the last run left half-made, then starts the sender of held AI replies."""
     cost_cap.check_startup(MODEL, AUTO_TRIAGE, HAS_API_KEY)
     batch.resume()
     auto_reply.recover_interrupted()
+    auto_send.recover_sending()
+    auto_send.start_poller()
     yield
+    auto_send.stop_poller()
 
 
 app = FastAPI(title="OpsPilot", lifespan=_lifespan)
@@ -95,6 +99,7 @@ app.include_router(auth.router)
 app.include_router(portal.router)      # the customer portal: customers only, its own response shapes
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(team.router)         # team load and reassigning tickets
+app.include_router(auto_send.router)    # BR-24: cancel or edit a held AI reply, and the lead's auto-reply switch
 app.include_router(usage_router, dependencies=[Depends(auth.require_lead)])  # usage and cost: ops lead only
 app.middleware("http")(auth.origin_guard)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
@@ -151,7 +156,7 @@ class DocQuestion(BaseModel):
 def list_tickets(status: str | None = None, q: str | None = None):
     if status and status not in STATUSES:
         raise HTTPException(422, f"status must be one of {sorted(STATUSES)}")
-    sql, params = ("SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username FROM tickets t "
+    sql, params = (f"SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username, {auto_send.SECONDS_LEFT_SQL} FROM tickets t "
                    "LEFT JOIN users u ON u.id = t.assigned_to WHERE 1=1"), []
     if status:
         sql += " AND t.status=?"
@@ -177,7 +182,8 @@ def _auto_triage(tid: int) -> None:
             assignment.mark_needs_lead(tid, "daily automatic analysis cost cap reached", "agent")
         else:
             agent.triage(tid, task="auto_triage")
-            auto_reply.consider(tid)  # BR-24: decides once, never raises, never sends anything at this step
+            auto_reply.consider(tid)  # BR-24: decides once and never raises
+            auto_send.hold(tid)       # an eligible ticket's reply is held; only auto_send can send it, after the hold
     except Exception as e:  # noqa: BLE001
         reason = translate(e).detail
         log.warning("auto-triage of ticket %s failed: %s: %s", tid, type(e).__name__, e)
@@ -245,7 +251,7 @@ def delete_attachment(aid: int, user: dict = OPS_USER):
 @app.get("/api/tickets/{tid}")
 def get_ticket(tid: int, user: dict = OPS_USER):
     """Returns one ticket with its replies and files, its assignee's name, and whether this user may decide a draft or reassign it."""
-    rows = db.query("SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username FROM tickets t "
+    rows = db.query(f"SELECT t.*, u.display_name AS assignee_name, u.username AS assignee_username, {auto_send.SECONDS_LEFT_SQL} FROM tickets t "
                     "LEFT JOIN users u ON u.id = t.assigned_to WHERE t.id=?", (tid,))
     if not rows:
         raise HTTPException(404, "ticket not found")
@@ -279,6 +285,8 @@ def update_ticket(tid: int, u: TicketUpdate, user: dict = OPS_USER):
             raise HTTPException(422, f"status must be one of {sorted(MANUAL_STATUSES)} (drafted is set by drafting a reply)")
         if db.query("SELECT 1 AS x FROM replies WHERE ticket_id=? AND status='pending'", (tid,)):
             raise HTTPException(409, "Approve or reject the pending draft before changing the status.")
+        if db.query("SELECT 1 AS x FROM replies WHERE ticket_id=? AND status IN ('held','sending')", (tid,)):
+            raise HTTPException(409, "An AI reply is waiting to be sent: cancel or edit it before changing the status.")
     if changes:
         sets = [f"{k}=?" for k in changes]
         if "status" in changes:
@@ -343,6 +351,8 @@ def add_reply(tid: int, r: ReplyIn, user: dict = OPS_USER):
         raise HTTPException(409, "This ticket is already resolved. Reopen it before adding a reply.")
     if db.query("SELECT 1 AS x FROM replies WHERE ticket_id=? AND status='pending'", (tid,)):
         raise HTTPException(409, "This ticket already has a draft waiting for approval. Edit or reject it first.")
+    if db.query("SELECT 1 AS x FROM replies WHERE ticket_id=? AND status IN ('held','sending')", (tid,)):
+        raise HTTPException(409, "An AI reply is waiting to be sent: cancel or edit it first.")
     ids = list(dict.fromkeys(r.source_doc_ids))
     found = {d["id"] for d in db.query(f"SELECT id FROM documents WHERE id IN ({','.join('?' * len(ids))})", tuple(ids))} if ids else set()
     known = [i for i in ids if i in found]  # keeps the order given and drops documents that no longer exist

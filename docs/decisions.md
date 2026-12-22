@@ -137,3 +137,17 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - Portal responses are named-column shapes; a test fills every new column with markers and proves none reaches the customer. Prompts `auto_reply_system` / `auto_reply_user` v1; task `auto_reply` in `llm/models.py`. Unverified until run live (step 5).
 
 **Affects.** `auto_reply.py`, `main.py` (`_auto_triage`, lifespan), `cost_cap.py`, `config.py`, `llm/models.py`, migration 013, prompts `auto_reply_*` v1, `security.md`, `untrusted.py` (docstring only).
+
+## BR-24 step 3: hold, send, cancel, edit, reopen and the lead's switch
+
+- **The approval rule has one documented exception.** The AI still has no send tool and `auto_reply.py` (which calls the AI) never mentions the outbox. A fixed non-AI job, `auto_send.send_due()`, sends an eligible AI reply after the hold, only while the lead's switch is on, and the sender re-checks the switch before each send. A test pins that only `main.py` (approve) and `auto_send.py` call `outbox.deliver(`. CLAUDE.md and the agent, tickets and security rule files were amended to say so; everything else in the rule stands.
+- Eligible becomes a `replies` row (`status='held'`, `source='ai'`, stored `send_after` on the database clock). The hold is `AUTO_REPLY_HOLD_MINUTES` (1 to 60, default 5; bad values fall back to 5; demos use 1). A background thread polls every 15 s; because the time is stored, a restart loses nothing. Each move out of `held` is one atomic UPDATE, so a reply is sent, cancelled or edited once; the outbox's unique reply id stops a double delivery; a reply left `sending` by a crash is completed from the outbox or failed, never delivered twice.
+- A failed delivery is recorded (failed outbox row, ticket blocked in words, audited) and never retried; the ticket follows the normal flow.
+- Cancel and Edit (`/api/auto-replies/{id}/cancel`, `/edit`): the assignee or the lead (refusals audited as `action_denied`). Edit turns the reply into an ordinary pending draft (`ai_edited`) that only the approve route can send. A held reply blocks a manual draft and a status change with 409.
+- Lead-only switch (`/api/settings/auto-reply`, audited with old and new value); switching off cancels all held replies at once.
+- Reopen ("Still need help?", `/api/portal/tickets/{id}/reopen`): owner only, only for a ticket the AI answered, once; back to the same assignee or Needs a lead; state `reopened` so it can never be auto-replied again; no capacity check, so the assignee can be over capacity (shown in step 4).
+- The portal still shows only `status='sent'` replies; its shapes gain `by_ai` per reply and `can_reopen`, nothing else.
+- **Analytics:** `tickets.auto_reply_state = 'sent'` marks a ticket the AI answered (human-resolved = resolved and not `sent`); the read-only analytics user can already read it and `replies.source` (a test pins this). Step 4 list: teach the analytics prompt these columns (new `analytics_system` version) and decide how to count AI-answered tickets that were later reopened.
+- Migration 014 adds `replies.source`, `replies.send_after`, an index for due rows and a unique index allowing one AI reply in flight per ticket.
+
+**Affects.** `auto_send.py`, `auto_reply.py` (unchanged module boundary), `main.py` (routes, lifespan, 409 guards, seconds-left field), `portal.py` (reopen, `by_ai`, `can_reopen`), `config.py`, migration 014, CLAUDE.md and rule files, `LIVE_RUN.md`.

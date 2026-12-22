@@ -362,16 +362,17 @@ def auto_on(monkeypatch):
     monkeypatch.setattr(main, "HAS_API_KEY", True)
 
 
-def test_automatic_analysis_runs_the_decision_after_triage(make_ticket, doc, on, auto_on, monkeypatch):
-    """_auto_triage analyses the ticket, then decides: eligible, with the reply stored and nothing sent."""
+def test_automatic_analysis_decides_and_then_holds_the_reply(make_ticket, doc, on, auto_on, monkeypatch):
+    """_auto_triage analyses the ticket, decides, and holds the reply (state held, one held reply row); nothing is delivered yet."""
     tid = make_ticket(*QUESTION, EMAIL)
     db.execute("UPDATE tickets SET created_via='portal' WHERE id=?", (tid,))
     client = FakeClient(message(tool_use("record_triage", _triage_answer())), message(text(GOOD), stop_reason="end_turn"))
     monkeypatch.setattr(llm_client, "client", client)
     main._auto_triage(tid)
     row = _row(tid)
-    assert row["status"] == "triaged" and row["auto_reply_state"] == "eligible" and len(client.calls) == 2
-    _nothing_sent(tid)
+    assert row["status"] == "triaged" and row["auto_reply_state"] == "held" and len(client.calls) == 2
+    assert [r["status"] for r in db.query("SELECT status FROM replies WHERE ticket_id=?", (tid,))] == ["held"]
+    assert db.query("SELECT COUNT(*) AS n FROM outbox WHERE ticket_id=?", (tid,))[0]["n"] == 0
 
 
 def test_the_analyse_button_the_agent_and_batch_results_never_decide(make_ticket, doc, on, monkeypatch):

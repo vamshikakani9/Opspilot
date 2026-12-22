@@ -65,3 +65,19 @@ AUTO_REPLY_MAX_CHARS = 1200
 AUTO_REPLY_CHECKING_STALE_MINUTES = 10
 # The sentence code adds to every automatic reply (never the AI). BR-25 (email channel) will change it.
 AUTO_REPLY_FOOTER = "Still need help? Choose it on your ticket in the portal."
+
+
+def parse_hold_minutes(raw: str | None) -> int:
+    """Reads the auto-reply hold in minutes: 1 to 60, else the default 5 (a blank, non-numeric or out-of-range value never means 0)."""
+    try:
+        value = int((raw or "").strip())
+    except ValueError:
+        return 5
+    return value if 1 <= value <= 60 else 5
+
+
+# How long an AI reply waits before it is sent, during which the assignee or the lead can Cancel or Edit it. Demos use 1.
+AUTO_REPLY_HOLD_MINUTES = parse_hold_minutes(os.getenv("AUTO_REPLY_HOLD_MINUTES"))
+AUTO_REPLY_POLL_SECONDS = 15
+# The background sender; the tests switch it off and call send_due() themselves.
+AUTO_REPLY_POLLER = os.getenv("AUTO_REPLY_POLLER", "1").strip().lower() not in ("0", "false", "no", "off", "")

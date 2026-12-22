@@ -13,12 +13,13 @@ from helpers import signed_in_client as _client
 BAD = "Username or password is incorrect"
 # Routes only the ops lead may use; every other /api route (bar the public ones) is for any ops user.
 LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DELETE", "/api/documents/{did}"),
-             ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog")}
+             ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
+             ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply")}
 PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout")}
 ANY_SIGNED_IN = {("GET", "/api/auth/me")}
 # The customer portal: customers only. Ops users (specialist and lead) get 403 here.
 CUSTOMER_ONLY = {("GET", "/api/portal/tickets"), ("GET", "/api/portal/tickets/{tid}"), ("POST", "/api/portal/tickets"),
-                 ("GET", "/api/portal/attachments/{aid}"), ("GET", "/api/portal/limit")}
+                 ("GET", "/api/portal/attachments/{aid}"), ("GET", "/api/portal/limit"), ("POST", "/api/portal/tickets/{tid}/reopen")}
 
 
 @pytest.fixture(autouse=True)

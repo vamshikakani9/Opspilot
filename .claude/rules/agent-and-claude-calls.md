@@ -10,7 +10,7 @@ paths:
 
 # Agent, hooks and Claude calls
 
-- **Approval invariant:** the agent has no tool that sends, approves, publishes or resolves. `draft_reply` only inserts a `replies` row with `status='pending'`; only `/api/replies/{id}/approve` in `main.py` marks `sent`, through `outbox.deliver()`. Keep `block_send_tools` in place.
+- **Approval invariant:** the agent has no tool that sends, approves, publishes or resolves. `draft_reply` only inserts a `replies` row with `status='pending'`; only `/api/replies/{id}/approve` in `main.py` marks `sent`, through `outbox.deliver()`. **One exception (BR-24):** `auto_send.send_due()` (a fixed, non-AI job, never a tool) sends an AI auto-reply held for the lead-enabled auto-reply path after the hold; `auto_reply.py` (the module that calls the AI) must never reference the outbox, and a test pins that only `main.py` and `auto_send.py` call `outbox.deliver(`. Keep `block_send_tools` in place.
 - **Claude calls:** all go through `llm/client.py` (`claude.create` / `acreate` / `stream`, `submit_batch` / `batch_status` / `batch_results`). It applies the task's settings from `llm/models.py` (`TASKS`: triage, draft, analytics, ask_docs), records usage and checks the stop reason; a streaming caller runs `check_response` on the final message.
   - Never call `client.messages.create`, build an SDK client, or set `model` / `max_tokens` / `effort` in `agent.py` or `analytics.py` (unit tests fail). Change task settings only in `llm/models.py`.
   - Usage tracking (`tracked_create`, `atracked_create`, `tracked_stream`, `atracked_stream`; table `api_usage`) must never raise into the caller.

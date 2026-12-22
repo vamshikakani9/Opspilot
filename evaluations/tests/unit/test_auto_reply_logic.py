@@ -112,3 +112,17 @@ def test_the_footer_and_limits_live_in_config():
     """The per-customer limit, the length cap and the stale-claim window are configuration, not magic numbers."""
     assert config.AUTO_REPLY_PER_CUSTOMER_PER_DAY == 3 and config.AUTO_REPLY_MAX_CHARS == 1200
     assert config.AUTO_REPLY_CHECKING_STALE_MINUTES == 10
+
+
+@pytest.mark.parametrize("raw,expected", [(None, 5), ("", 5), ("  ", 5), ("abc", 5), ("1.5", 5), ("0", 5), ("-3", 5), ("61", 5), ("1000", 5),
+                                          ("1", 1), ("60", 60), (" 7 ", 7), ("5", 5)])
+def test_the_hold_minutes_setting_accepts_1_to_60_and_otherwise_falls_back_to_5(raw, expected):
+    """AUTO_REPLY_HOLD_MINUTES is read from the environment; bad or out-of-range values give the default, never 0."""
+    assert config.parse_hold_minutes(raw) == expected
+
+
+def test_the_hold_in_use_is_within_range_and_demos_are_told_to_use_one_minute():
+    """The loaded value is 1 to 60 and LIVE_RUN.md notes that demos set AUTO_REPLY_HOLD_MINUTES=1."""
+    from pathlib import Path
+    assert 1 <= config.AUTO_REPLY_HOLD_MINUTES <= 60
+    assert "AUTO_REPLY_HOLD_MINUTES=1" in (Path(__file__).parents[2] / "LIVE_RUN.md").read_text(encoding="utf-8")
