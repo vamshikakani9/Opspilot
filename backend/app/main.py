@@ -21,6 +21,7 @@ from usage_tracking.usage_dashboard import router as usage_router
 
 from . import (
     action_settings,
+    address_actions,
     agent,
     analytics,
     ask_docs,
@@ -103,6 +104,7 @@ def health():
 
 app.include_router(auth.router)
 app.include_router(portal.router)
+app.include_router(address_actions.router)  # BR-27 A4: change the delivery address (customers only)
 app.include_router(plan_actions.router)  # BR-27 A3: pause or cancel AI Pro (customers only)      # the customer portal: customers only, its own response shapes
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(team.router)         # team load and reassigning tickets

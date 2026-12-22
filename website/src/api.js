@@ -62,6 +62,10 @@ export const api = {
   confirmAction: (id, choice) => call(`/api/portal/actions/${id}/confirm`, { method: "POST", json: { choice } }),
   declineAction: (id) => call(`/api/portal/actions/${id}/decline`, { method: "POST" }),
   undoAction: (id) => call(`/api/portal/actions/${id}/undo`, { method: "POST" }),
+  changeAddress: (order, body) => call(`/api/portal/orders/${order}/address`, { method: "POST", json: body }),
+  confirmAddress: (id, body) => call(`/api/portal/address-actions/${id}/confirm`, { method: "POST", json: body }),
+  declineAddress: (id) => call(`/api/portal/address-actions/${id}/decline`, { method: "POST" }),
+  undoAddress: (id) => call(`/api/portal/address-actions/${id}/undo`, { method: "POST" }),
   confirm: (id) => call(`/api/portal/tickets/${id}/confirm`, { method: "POST" }),
   reopen: (id, note) => call(`/api/portal/tickets/${id}/reopen`, { method: "POST", json: { note: note || "" } }),
 };

@@ -134,7 +134,7 @@ export default function AiReplyCard({ t, canDecide, onChanged }) {
   );
 }
 
-const ACTION_WORDS = { pause_plan: "Pause AI Pro", cancel_plan: "Cancel AI Pro" };
+const ACTION_WORDS = { pause_plan: "Pause AI Pro", cancel_plan: "Cancel AI Pro", change_address: "Change delivery address" };
 const STATUS_WORDS = { proposed: "offered, waiting for the customer", confirmed: "confirmed by the customer", declined: "declined by the customer", expired: "offer expired", undone: "undone by the customer" };
 
 /** The ticket page's read-only list of plan offers and what the customer did with them. Only the customer can confirm, so there are no buttons. */
@@ -146,10 +146,10 @@ export function CustomerActions({ t }) {
       <h3>Customer action</h3>
       <ul className="ai-checks">
         {rows.map((a) => (
-          <li key={a.id} className="pass">{ACTION_WORDS[a.kind] || a.kind}: {STATUS_WORDS[a.status] || a.status}{a.decided_at ? ` · ${ago(a.decided_at)}` : ""}</li>
+          <li key={a.id} className="pass">{ACTION_WORDS[a.kind] || a.kind}{a.order ? ` ${a.order}` : ""}: {STATUS_WORDS[a.status] || a.status}{a.decided_at ? ` · ${ago(a.decided_at)}` : ""}</li>
         ))}
       </ul>
-      <p className="meta">The customer decides on Lumo; nobody on the team can confirm it for them.</p>
+      <p className="meta">The customer decides on Lumo; nobody on the team can confirm it for them. A new delivery address is typed by the customer on Lumo and is never shown here.</p>
     </section>
   );
 }

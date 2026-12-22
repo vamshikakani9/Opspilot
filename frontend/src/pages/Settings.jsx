@@ -29,6 +29,10 @@ const ACTION_TEXT = {
     facts: ["A fixed message; the customer confirms on Lumo, never the AI", "Only for one active AI Pro plan; refunds and complaints go to a person", "The customer can undo for 24 hours; the Account page works whatever this switch says"],
     about: "When on, a customer who asks to pause or cancel Lumo AI Pro gets a reply with a card on their ticket where they choose Pause for one month or Cancel at end of period and confirm. Nothing changes until they confirm. Customers can always do this themselves from the Account page.",
   },
+  address_change: {
+    facts: ["A fixed message; the customer types the address on Lumo with their password", "Only for an order that has not shipped; the address never reaches the AI or this screen", "The customer can undo for 24 hours; the Orders page works whatever this switch says"],
+    about: "When on, a customer who asks to change the delivery address of an order that has not shipped gets a reply that points to a form on Lumo. Nothing changes until they type the address and confirm with their password. Customers can always do this themselves from the Orders page.",
+  },
 };
 
 /** The ops lead's Settings page: the AI auto-reply and auto-draft switches. Changes are audited by the server. */

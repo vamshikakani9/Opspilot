@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from security import redaction
 
-from . import assignment, attachments, auth, config, db, lifecycle, lumo, plan_actions
+from . import address_actions, assignment, attachments, auth, config, db, lifecycle, lumo, plan_actions
 from .config import COOKIE_SECURE
 
 DAILY_LIMIT = 10          # tickets a customer may raise per UTC day
@@ -107,6 +107,7 @@ def _detail(ticket_id: int, user_id: int) -> dict:
             "replies": [{"text": r["draft"], "sent_at": _iso(r["decided_at"]), "by_ai": r["source"] == "ai"} for r in replies],
             "can_reopen": _can_reopen(row),
             "plan_card": plan_actions.card_for_ticket(ticket_id, user_id),
+            "address_card": address_actions.card_for_ticket(ticket_id, user_id),
             # the customer's own "still need help" note, shown back to them only while the team is working on it again
             "reopen_note": row["reopen_note"] if row["raw_status"] not in ("waiting_customer", "resolved") else None,
             # seconds until a waiting ticket closes by itself, and how long a closed one waited (both null otherwise)
@@ -172,8 +173,8 @@ def my_ticket(tid: int, user: dict = CUSTOMER):
 
 @router.get("/orders")
 def my_orders(user: dict = CUSTOMER):
-    """Lists the signed-in customer's own orders (safe fields only: no address, price or customer id), newest first."""
-    return lumo.list_orders(user["id"])
+    """Lists the signed-in customer's own orders (safe fields only: no address, price or customer id), newest first, each with whether its address can be changed."""
+    return address_actions.order_extras(user["id"], lumo.list_orders(user["id"]))
 
 
 @router.get("/account")

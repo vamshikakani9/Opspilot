@@ -87,6 +87,14 @@ describe("the Customer action card", () => {
     expect(within(card).getByText(/nobody on the team can confirm it for them/)).toBeTruthy();
   });
 
+  it("names the order for an address change and never shows an address", async () => {
+    await open(T(43, { auto_reply_state: "sent", status: "waiting_customer",
+      customer_actions: [{ id: 3, kind: "change_address", status: "confirmed", highlight: null, order: "LUMO-20001", proposed_at: "2026-01-01T00:00:00", decided_at: "2026-01-01T00:05:00", undo_until: null }] }));
+    const card = screen.getByRole("region", { name: "Customer action" });
+    expect(within(card).getByText(/Change delivery address LUMO-20001: confirmed by the customer/)).toBeTruthy();
+    expect(within(card).getByText(/never shown here/)).toBeTruthy();
+  });
+
   it("is not shown when the ticket has no offers", async () => {
     await open(T(42, { customer_actions: [] }));
     expect(screen.queryByRole("region", { name: "Customer action" })).toBeNull();

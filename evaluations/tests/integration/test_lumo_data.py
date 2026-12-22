@@ -78,7 +78,7 @@ def test_the_orders_page_lists_only_the_customers_own_orders(two, customer_api):
     r = customer_api.get("/api/portal/orders")
     assert r.status_code == 200
     (o,) = r.json()
-    assert o["order_number"] == two["order_a"] and set(o) == SAFE_ORDER_KEYS
+    assert o["order_number"] == two["order_a"] and set(o) == SAFE_ORDER_KEYS | {"can_change_address", "address_undo"}
     assert two["order_b"] not in r.text and SECRET not in r.text and "shipping_address" not in r.text and '"total"' not in r.text
 
 

@@ -457,7 +457,7 @@ def test_only_the_approve_route_and_the_auto_sender_call_the_outbox():
     callers = {p.name for p in app_dir.glob("*.py") if "outbox.deliver(" in p.read_text(encoding="utf-8")}
     assert callers == {"main.py", "auto_send.py"}
     notices = {p.name for p in app_dir.glob("*.py") if "outbox.deliver_notice(" in p.read_text(encoding="utf-8")}
-    assert notices == {"password_reset.py", "plan_actions.py"}   # notices leave only from the routes a customer clicks
+    assert notices == {"password_reset.py", "plan_actions.py", "address_actions.py"}   # notices leave only from the routes a customer clicks
     assert "outbox" not in pathlib.Path(auto_reply.__file__).read_text(encoding="utf-8")
 
 

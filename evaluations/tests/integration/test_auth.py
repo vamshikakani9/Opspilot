@@ -26,7 +26,9 @@ CUSTOMER_ONLY = {("GET", "/api/portal/tickets"), ("GET", "/api/portal/tickets/{t
                  ("POST", "/api/portal/tickets/{tid}/confirm"),
                  ("GET", "/api/portal/orders"), ("GET", "/api/portal/account"),
                  ("POST", "/api/portal/actions/{aid}/confirm"), ("POST", "/api/portal/actions/{aid}/decline"), ("POST", "/api/portal/actions/{aid}/undo"),
-                 ("POST", "/api/portal/plan/change")}
+                 ("POST", "/api/portal/plan/change"),
+                 ("POST", "/api/portal/address-actions/{aid}/confirm"), ("POST", "/api/portal/address-actions/{aid}/decline"),
+                 ("POST", "/api/portal/address-actions/{aid}/undo"), ("POST", "/api/portal/orders/{order_number}/address")}
 
 
 @pytest.fixture(autouse=True)

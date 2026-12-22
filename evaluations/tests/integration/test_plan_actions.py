@@ -234,7 +234,7 @@ def test_ops_see_the_offer_and_what_the_customer_did_but_cannot_act(world, make_
     """The ops ticket page lists the action rows read-only; there is no ops route that confirms one."""
     tid, aid = _offer(world, make_ticket)
     actions = api.get(f"/api/tickets/{tid}").json()["customer_actions"]
-    assert [a["id"] for a in actions] == [aid] and actions[0]["status"] == "proposed" and set(actions[0]) == {"id", "kind", "status", "highlight", "proposed_at", "decided_at", "undo_until"}
+    assert [a["id"] for a in actions] == [aid] and actions[0]["status"] == "proposed" and set(actions[0]) == {"id", "kind", "status", "highlight", "order", "proposed_at", "decided_at", "undo_until"}
     for client in (api, lead_api):
         assert client.post(f"/api/portal/actions/{aid}/confirm", json={"choice": "pause"}).status_code == 403
     assert _sub(world["sub_a"])["status"] == "active"

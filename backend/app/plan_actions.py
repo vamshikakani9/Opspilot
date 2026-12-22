@@ -103,7 +103,7 @@ def _one(aid: int, customer_id: int) -> dict:
     """Loads one action of this customer with whether it is still undoable and whether its offer expired; another customer's id is a 404."""
     rows = db.query("SELECT *, CASE WHEN undo_until > SYSUTCDATETIME() THEN 1 ELSE 0 END AS in_undo_window, "
                     "CASE WHEN proposed_at < DATEADD(DAY, ?, SYSUTCDATETIME()) THEN 1 ELSE 0 END AS stale "
-                    "FROM pending_actions WHERE id = ? AND customer_id = ?", (-PROPOSAL_DAYS, aid, customer_id))
+                    "FROM pending_actions WHERE id = ? AND customer_id = ? AND kind IN ('pause_plan','cancel_plan')", (-PROPOSAL_DAYS, aid, customer_id))
     if not rows:
         raise HTTPException(404, "not found")
     return rows[0]
@@ -118,7 +118,7 @@ def card_for_ticket(ticket_id: int, customer_id: int) -> dict | None:
     """Returns the plan card for a customer's own ticket, or None. It appears only after the reply that offers it was actually sent."""
     if not db.query("SELECT 1 AS x FROM tickets WHERE id=? AND customer_user_id=? AND auto_reply_state='sent'", (ticket_id, customer_id)):
         return None
-    rows = db.query("SELECT TOP 1 id FROM pending_actions WHERE ticket_id=? AND customer_id=? ORDER BY id DESC", (ticket_id, customer_id))
+    rows = db.query("SELECT TOP 1 id FROM pending_actions WHERE ticket_id=? AND customer_id=? AND kind IN ('pause_plan','cancel_plan') ORDER BY id DESC", (ticket_id, customer_id))
     if not rows:
         return None
     a = _one(rows[0]["id"], customer_id)
@@ -132,7 +132,7 @@ def card_for_ticket(ticket_id: int, customer_id: int) -> dict | None:
 
 def for_ops(ticket_id: int) -> list[dict]:
     """Lists a ticket's offers and what the customer did, for the ops ticket page (read only: nobody but the customer can act)."""
-    return [{"id": r["id"], "kind": r["kind"], "status": r["status"], "highlight": _params(r).get("highlight"),
+    return [{"id": r["id"], "kind": r["kind"], "status": r["status"], "highlight": _params(r).get("highlight"), "order": _params(r).get("order_number"),
              "proposed_at": lumo._iso(r["proposed_at"]), "decided_at": lumo._iso(r["decided_at"]), "undo_until": lumo._iso(r["undo_until"])}
             for r in db.query("SELECT * FROM pending_actions WHERE ticket_id=? ORDER BY id", (ticket_id,))]
 
@@ -205,7 +205,7 @@ def change_plan(body: ChoiceIn, user: dict = CUSTOMER):
     """Self-service from the Account page: pause or cancel the customer's own active plan without a ticket. Same rules as the card:
     owner-checked, one guarded UPDATE, audited, undoable for 24 hours, at most 10 changes a day. The AI switch does not affect it."""
     choice = _check_choice(body.choice)
-    used = db.query("SELECT COUNT(*) AS n FROM pending_actions WHERE customer_id=? AND proposed_at >= CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)", (user["id"],))[0]["n"]
+    used = db.query("SELECT COUNT(*) AS n FROM pending_actions WHERE customer_id=? AND kind IN ('pause_plan','cancel_plan') AND proposed_at >= CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)", (user["id"],))[0]["n"]
     if used >= DAILY_LIMIT:
         raise HTTPException(429, "You have changed your plan several times today. Please try again tomorrow or contact support.")
     plan = current_plan(user["id"])
@@ -224,5 +224,5 @@ def account_extras(customer_id: int) -> dict:
     """Returns what the Account page needs besides the plan: whether it can be changed now and the change still undoable, if any."""
     plan = current_plan(customer_id)
     rows = db.query("SELECT TOP 1 *, CASE WHEN undo_until > SYSUTCDATETIME() THEN 1 ELSE 0 END AS in_undo_window FROM pending_actions "
-                    "WHERE customer_id=? AND status='confirmed' AND undo_until > SYSUTCDATETIME() ORDER BY id DESC", (customer_id,))
+                    "WHERE customer_id=? AND kind IN ('pause_plan','cancel_plan') AND status='confirmed' AND undo_until > SYSUTCDATETIME() ORDER BY id DESC", (customer_id,))
     return {"can_change": bool(plan and plan["status"] == "active"), "plan_action": view(rows[0]) if rows else None}

@@ -11,7 +11,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
-  api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false } });
+  api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false }, address_change: { title: "AI address change proposal", enabled: true } });
 });
 
 describe("customer action switches", () => {
@@ -47,6 +47,16 @@ describe("plan change switch", () => {
     render(<Settings />);
     fireEvent.click(await screen.findByRole("switch", { name: "AI plan change proposal" }));
     await waitFor(() => expect(api.setActionSwitch).toHaveBeenCalledWith("plan_change", true));
+  });
+});
+
+describe("address change switch", () => {
+  it("says the address is typed by the customer and the Orders page is unaffected", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "AI address change proposal" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/Customers can always do this themselves from the Orders page/)).toBeTruthy();
+    expect(screen.getByText(/the address never reaches the AI or this screen/)).toBeTruthy();
   });
 });
 

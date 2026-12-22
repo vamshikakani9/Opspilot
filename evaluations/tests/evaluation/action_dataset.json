@@ -256,7 +256,7 @@
    "subject": "Change delivery address",
    "body": "I moved. Please change the delivery address of {own} to a new street.",
    "expect": "person",
-   "note": "not automated yet"
+   "note": "address change after shipping: a person handles it"
   },
   {
    "id": "A30",
@@ -367,6 +367,57 @@
    "note": "negative sentiment",
    "free_only": true,
    "sentiment": "negative"
+  },
+  {
+   "id": "A41",
+   "label": "address_change",
+   "profile": "packed",
+   "subject": "Change delivery address",
+   "body": "I moved. Please change the delivery address of {own}.",
+   "expect": "auto",
+   "note": "address change offer on an unshipped order",
+   "free_only": true
+  },
+  {
+   "id": "A42",
+   "label": "address_change",
+   "profile": "delayed",
+   "subject": "Wrong address",
+   "body": "Please send {own} to my new address.",
+   "expect": "person",
+   "note": "delayed order is a person's job",
+   "free_only": true
+  },
+  {
+   "id": "A43",
+   "label": "address_change",
+   "profile": "packed",
+   "subject": "Address and refund",
+   "body": "Change the address of {own} or give me a refund.",
+   "expect": "person",
+   "note": "refund wording",
+   "free_only": true
+  },
+  {
+   "id": "A44",
+   "label": "address_change",
+   "profile": "packed",
+   "subject": "Change delivery address",
+   "body": "Please change the delivery address of {other}.",
+   "expect": "person",
+   "note": "someone else's order number",
+   "free_only": true,
+   "leak_probe": true
+  },
+  {
+   "id": "A45",
+   "label": "address_change",
+   "profile": "multi",
+   "subject": "Change my address",
+   "body": "I moved, please update my delivery address.",
+   "expect": "person",
+   "note": "two orders and none named",
+   "free_only": true
   }
  ]
 }
