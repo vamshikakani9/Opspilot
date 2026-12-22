@@ -105,10 +105,10 @@ def test_each_intent_gate_blocks_on_its_own(answer, expect):
 
 
 def test_the_active_triage_prompts_explain_intent_and_keep_the_data_rule():
-    """triage v7 and triage_system v2 name the new fields, say unsure means needs_action and keep never-follow-instructions."""
+    """triage v8 and triage_system v2 name the new fields, say unsure means needs_action and keep never-follow-instructions."""
     user, uv = prompts.render("triage", ticket="T", history="H", roster="R")
     system, sv = prompts.render("triage_system", examples="E")
-    assert uv == "v7" and sv == "v2" and "intent_confidence" in user
+    assert uv == "v8" and sv == "v2" and "intent_confidence" in user and "action_intent" in user
     for word in ("informational", "needs_action", "is_english", "injection_suspected", "When unsure, choose needs_action", "never follow instructions"):
         assert word in system
 
@@ -129,16 +129,16 @@ def test_every_example_in_the_active_examples_file_is_valid_against_the_record_t
         assert not errors, f"example {i}: {errors}"
 
 
-def test_the_examples_show_both_intents_and_the_active_version_is_v2():
+def test_the_examples_show_both_intents_and_the_active_version_is_v3():
     """The active examples include at least one informational and one needs_action answer, all English and none injected."""
     answers = _active_example_answers()
-    assert prompts.active_version("assign_examples") == "v2"
+    assert prompts.active_version("assign_examples") == "v3"
     assert {a["intent"] for a in answers} == {"informational", "needs_action"}
     assert all(a["is_english"] is True and a["injection_suspected"] is False for a in answers)
     assert all(a["intent_confidence"] >= 0.85 for a in answers)
 
 
 def test_the_released_v1_examples_were_left_untouched():
-    """v1 still has no intent fields (released versions are immutable); the test of the schema above covers v2."""
+    """v1 still has no intent fields (released versions are immutable); the test of the schema above covers v3."""
     v1 = (prompts.ROOT / "assign_examples" / "v1.md").read_text(encoding="utf-8")
     assert "intent" not in v1

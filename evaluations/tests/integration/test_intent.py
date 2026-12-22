@@ -65,9 +65,9 @@ def test_batch_results_go_through_the_same_safe_path(make_ticket):
     assert _row(tid)["intent"] == "needs_action"
 
 
-def test_the_request_carries_the_static_tool_and_the_v7_prompts(make_ticket):
+def test_the_request_carries_the_static_tool_and_the_v8_prompts(make_ticket):
     """The tool in the request is the module's static schema (cache-safe) and the active prompts are the new versions."""
     tid = make_ticket("Hours", "What are your hours?", EMAIL)
     request, pv = agent.triage_request(tid)
-    assert request["tools"] == [agent.TRIAGE_TOOL] and pv == "v7" and "tool_choice" not in request
+    assert request["tools"] == [agent.TRIAGE_TOOL] and pv == "v8" and "tool_choice" not in request
     assert "informational" in request["system"][0]["text"] and request["system"][0]["cache_control"] == {"type": "ephemeral"}

@@ -10,7 +10,7 @@ from llm import client as claude
 from llm.errors import translate
 from security import redaction, untrusted
 
-from . import ask_docs, config, cost_cap, db, search, topics
+from . import ask_docs, config, cost_cap, db, lumo, order_reply, search, topics
 from .prompts import render
 
 ACTOR = "auto_reply"
@@ -68,11 +68,13 @@ def run_checks(t: dict) -> list[dict]:
     """Runs every check that needs no AI and no cost, in order, and returns all of them (a failure does not hide the rest).
     The injection hint can only block: no hint proves nothing, and nothing here ever allows a send by itself."""
     text = f"{t['subject']}\n{t['body']}"
-    intent_ok = t["intent"] == "informational" and (t["intent_confidence"] or 0) >= config.AUTO_REPLY_THRESHOLD
-    if t["intent"] != "informational":
+    order_q = order_reply.applies(t)   # an order status question: read-only, answered from the customer's own order
+    intent_ok = (order_q or t["intent"] == "informational") and (t["intent_confidence"] or 0) >= config.AUTO_REPLY_THRESHOLD
+    if not order_q and t["intent"] != "informational":
         intent_fail = "Not sent automatically: the AI did not read it as a plain question"
     else:
-        intent_fail = (f"Not sent automatically: the AI was not sure enough it is only a question "
+        kind = "an order status question" if order_q else "only a question"
+        intent_fail = (f"Not sent automatically: the AI was not sure enough it is {kind} "
                        f"({(t['intent_confidence'] or 0):.2f}, {config.AUTO_REPLY_THRESHOLD:.2f} needed)")
     flags = untrusted.scan(text)
     phrase = topics.blocked_phrase(text)
@@ -81,11 +83,12 @@ def run_checks(t: dict) -> list[dict]:
     return [
         _check("portal", t["created_via"] == "portal", "Raised by the customer in the portal",
                "Not sent automatically: the ticket was not raised by the customer in the portal"),
-        _check("intent", intent_ok, "Read as a plain question", intent_fail),
+        _check("intent", intent_ok, "Read as an order status question" if order_q else "Read as a plain question", intent_fail),
         _check("english", t["is_english"] is True, "Written in English", "Not sent automatically: not in English"),
         _check("priority", t["priority"] not in ("high", "urgent"), "Priority is not high", f"Not sent automatically: {t['priority']} priority"),
         _check("sentiment", t["sentiment"] != "negative", "Sentiment is not negative", "Not sent automatically: negative sentiment"),
-        _check("category", t["category"] not in ("billing", "account"), "Not a billing or account ticket",
+        _check("category", order_q or t["category"] not in ("billing", "account"),
+               "An order status question (its category is allowed)" if order_q else "Not a billing or account ticket",
                f"Not sent automatically: {t['category']} tickets are always handled by a person"),
         _check("attachments", files == 0, "No attachments", "Not sent automatically: the ticket has attachments"),
         _check("injection", not flags and t["injection_suspected"] is False, "No signs of instructions aimed at the AI",
@@ -104,36 +107,46 @@ def _customer_count_today(t: dict) -> int:
 
 
 # ------------------------------------------------------------------ the reply
-def write_reply(t: dict, docs: list[dict]) -> tuple[str, str]:
+def write_reply(t: dict, docs: list[dict], system_name: str = "auto_reply_system") -> tuple[str, str]:
     """Asks the AI for a reply from the numbered documents only and returns (raw text, prompt versions).
-    Ticket text is masked and wrapped as data; the customer's email is never sent."""
+    Ticket text is masked and wrapped as data; the customer's email is never sent. Order replies use their own system prompt."""
     shown = [{"title": d["title"], "content": ask_docs.excerpt(d["content"], f"{t['subject']} {t['body']}")} for d in docs]
     ticket = untrusted.wrap("ticket", redaction.redact_pii(f"{t['subject']}\n{t['body']}"))
-    system, sv = render("auto_reply_system")
+    system, sv = render(system_name)
     user, uv = render("auto_reply_user", ticket=ticket, documents=untrusted.wrap_sources(shown))
     resp = claude.create("auto_reply", system=system, messages=[{"role": "user", "content": user}])
     raw = "".join(b.text for b in resp.content if b.type == "text")
-    return raw, f"auto_reply_system:{sv},auto_reply_user:{uv}"
+    return raw, f"{system_name}:{sv},auto_reply_user:{uv}"
 
 
-def check_reply(raw: str, docs: list[dict], customer_email: str) -> tuple[str | None, list[int], str | None]:
+def check_reply(raw: str, docs: list[dict], customer_email: str, order: dict | None = None) -> tuple[str | None, list[int], str | None]:
     """Checks the AI's reply and returns (customer text, cited document numbers, blocked reason).
-    On success the text has no citation markers and ends with the footer; on failure the text is None."""
+    On success the text has no citation markers and ends with the footer; on failure the text is None.
+    For an order reply the dates written in the order facts are allowed, and any other order number is refused."""
     answer, cited, found = ask_docs.check_answer(raw, len(docs))
     if not found:
         return None, [], "the documents did not fully answer the question"
     if not cited:
         return None, [], "the reply cites no document"
-    reason = _reply_problem(answer, [docs[n - 1]["content"] for n in cited], customer_email)
+    reason = _reply_problem(answer, [docs[n - 1]["content"] for n in cited], customer_email, order)
     if reason:
         return None, cited, reason
     plain = _CITATION.sub("", answer).strip()
     return f"{plain}\n\n{config.AUTO_REPLY_FOOTER}", cited, None
 
 
-def _reply_problem(answer: str, cited_texts: list[str], customer_email: str) -> str | None:
-    """Returns why a reply may not go out, or None: blocked topic, promise, time frame no cited document gives, own email, masked data, length."""
+def _reply_problem(answer: str, cited_texts: list[str], customer_email: str, order: dict | None = None) -> str | None:
+    """Returns why a reply may not go out, or None: blocked topic, promise, time frame no cited document gives, own email, masked data, length.
+    With an order, its own dates are removed before the promise patterns run (any other date still blocks) and another order's number blocks."""
     answer = answer.replace("\u2019", "'")  # curly apostrophes must not hide "we'll" from the patterns
+    if order:
+        other = [n for n in lumo.order_numbers_in(answer) if n != order["order_number"]]
+        if other:
+            return f"the reply mentions a different order ({other[0]})"
+        for d in order_reply.allowed_dates(order):
+            answer = answer.replace(d, "")
+        if re.search(r"\b(?:will|should|shall)\b", answer, re.I):   # a prediction about the parcel is a promise: only the stored dates may be stated
+            return "the reply makes a promise (\"will\" or \"should\")"
     phrase = topics.blocked_phrase(answer)
     if phrase:
         return f"the reply mentions a blocked topic (\"{phrase.strip()}\")"
@@ -186,18 +199,26 @@ def consider(tid: int) -> None:
             checks.append(_check("cost_cap", False, "", "Not sent automatically: the daily automatic cost cap is reached"))
             return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
         checks.append(_check("cost_cap", True, "Under the daily cost cap", ""))
-        docs = search.search(f"{t['subject']} {t['body']}", limit=ask_docs.MAX_DOCS)
+        order = None
+        if order_reply.applies(t):
+            order_checks, order = order_reply.lookup(t)
+            checks += order_checks
+            if order is None:
+                return _blocked(tid, checks, next(c for c in order_checks if not c["passed"])["text"], True, t["intent_confidence"])
+        docs = search.search(f"{t['subject']} {t['body']}", limit=ask_docs.MAX_DOCS - (1 if order else 0))
+        if order:
+            docs = [order_reply.facts_document(order), *docs]   # source 1 is always the customer's own order
         if not docs:
             checks.append(_check("documents", False, "", "Not sent automatically: no document matches the question"))
             return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
-        checks.append(_check("documents", True, f"{len(docs)} matching documents found", ""))
-        raw, prompts = write_reply(t, docs)
-        text, cited, problem = check_reply(raw, docs, t["customer_email"])
+        checks.append(_check("documents", True, f"{len(docs)} matching {'sources' if order else 'documents'} found", ""))
+        raw, prompts = write_reply(t, docs, "auto_reply_order_system" if order else "auto_reply_system")
+        text, cited, problem = check_reply(raw, docs, t["customer_email"], order)
         if problem:
             checks.append(_check("reply", False, "", f"Not sent automatically: {problem}"))
             return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
-        checks.append(_check("reply", True, "The reply is built from the documents and passed its checks", ""))
-        sources = [{"id": docs[n - 1]["id"], "title": docs[n - 1]["title"]} for n in cited]
+        checks.append(_check("reply", True, "The reply is built from the order details and the documents and passed its checks" if order else "The reply is built from the documents and passed its checks", ""))
+        sources = [{"id": docs[n - 1]["id"], "title": docs[n - 1]["title"]} for n in cited if docs[n - 1]["id"] is not None]
         _finish(tid, "eligible", None, checks, auto_reply_text=text, auto_reply_sources=json.dumps(sources),
                 auto_reply_confidence=t["intent_confidence"], auto_reply_model=config.MODEL, auto_reply_prompt=prompts)
         db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "documents": [s["id"] for s in sources],

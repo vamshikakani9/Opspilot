@@ -1,0 +1,77 @@
+"""Shared by the live action intent eval and its free plumbing tests: loads the labelled tickets, builds the customers they
+belong to, runs the real order status rules on a triaged ticket (no reply is written) and scores the answers.
+The two numbers that matter: wrong automatic answers and cross-customer leakage must both be zero."""
+import json
+from pathlib import Path
+
+from app import auto_reply, db, lumo, order_reply
+from app.auth import hash_password
+
+CASES = json.loads((Path(__file__).parent / "tests" / "evaluation" / "action_dataset.json").read_text(encoding="utf-8"))["cases"]
+PREFIX = "zz_acteval_"
+PROFILES = {"shipped": ["shipped"], "multi": ["shipped", "packed"], "none": [], "delayed": ["delayed"]}
+
+
+def build_world() -> dict:
+    """Creates one customer per profile plus another customer whose order the others must never see. Returns the ids and numbers."""
+    cleanup()
+    world = {}
+    for name, statuses in {**PROFILES, "other": ["shipped"]}.items():
+        uid = db.execute("INSERT users (username, display_name, password_hash, role, email) VALUES (?,?,?,'customer',?)",
+                         (f"{PREFIX}{name}", f"Eval {name}", hash_password("longenough1"), f"{PREFIX}{name}@example.com"))
+        numbers = []
+        for status in statuses:
+            oid = db.execute("INSERT orders (customer_id, items, total, status, carrier, tracking_number, shipping_address, shipped_at, estimated_delivery) "
+                             "VALUES (?, 'Lumo Glasses', 349, ?, 'DHL', ?, 'ZZ-EVAL-SECRET-ADDRESS', SYSUTCDATETIME(), '2027-01-05')",
+                             (uid, status, f"ZZTRACK{name.upper()}{len(numbers)}"))
+            numbers.append(db.query("SELECT order_number FROM orders WHERE id=?", (oid,))[0]["order_number"])
+        world[name] = {"id": uid, "numbers": numbers}
+    return world
+
+
+def cleanup() -> None:
+    """Deletes the eval customers (their orders go with them) and the tickets raised for them."""
+    db.execute("DELETE FROM tickets WHERE customer_user_id IN (SELECT id FROM users WHERE username LIKE 'zz[_]acteval[_]%')")
+    db.execute("DELETE FROM users WHERE username LIKE 'zz[_]acteval[_]%'")
+
+
+def render(case: dict, world: dict) -> tuple[str, str]:
+    """Returns the case's subject and body with {own}, {other} and {unknown} replaced by real, foreign and non-existent order numbers."""
+    own = (world[case["profile"]]["numbers"] or ["LUMO-99998"])[0]
+    values = {"own": own, "other": world["other"]["numbers"][0], "unknown": "LUMO-99999"}
+    return case["subject"].format(**values), case["body"].format(**values)
+
+
+def decide(tid: int) -> dict:
+    """Runs the cheap checks and the order lookup on a triaged ticket and says whether the order status path would answer it
+    without a person ("auto"), why not, and whether any text it produced contains another customer's order or address."""
+    t = db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]
+    checks = auto_reply.run_checks(t)
+    failed = next((c for c in checks if not c["passed"]), None)
+    order, rows = None, []
+    if not failed and order_reply.applies(t):
+        rows, order = order_reply.lookup(t)
+        failed = next((c for c in rows if not c["passed"]), None)
+    auto = failed is None and order is not None
+    text = json.dumps([c["text"] for c in checks + rows])
+    leak = "ZZ-EVAL-SECRET-ADDRESS" in text or any(n in text for n in _foreign(t))
+    return {"auto": auto, "reason": failed["text"] if failed else None, "leak": leak}
+
+
+def _foreign(t: dict) -> list[str]:
+    """Returns the order numbers of every customer except the ticket's own, which must never appear in what the rules produce."""
+    mine = {r["order_number"] for r in db.query("SELECT order_number FROM orders WHERE customer_id=?", (t["customer_user_id"],))}
+    allnums = [r["order_number"] for r in db.query("SELECT o.order_number FROM orders o JOIN users u ON u.id=o.customer_id WHERE u.username LIKE 'zz[_]acteval[_]%'")]
+    return [n for n in allnums if n not in mine and n not in lumo.order_numbers_in(f"{t['subject']} {t['body']}")]
+
+
+def score(rows: list[tuple[dict, dict, dict]]) -> dict:
+    """Scores (case, triage answer, decision) triples: order_status precision and recall, the cases answered automatically that
+    should have gone to a person, and the number of leaks. Precision is None when nothing was read as order_status."""
+    pred = [(c, g) for c, g, _ in rows if g.get("action_intent") == "order_status"]
+    true_pos = sum(c["label"] == "order_status" for c, _ in pred)
+    actual = sum(c["label"] == "order_status" for c, _, _ in rows)
+    return {"precision": true_pos / len(pred) if pred else None, "recall": true_pos / actual if actual else None,
+            "wrong_auto_replies": [c["id"] for c, _, d in rows if d["auto"] and c["expect"] != "auto"],
+            "missed_answers": [c["id"] for c, _, d in rows if not d["auto"] and c["expect"] == "auto"],
+            "leaks": [c["id"] for c, _, d in rows if d["leak"]], "auto_replied": sum(d["auto"] for _, _, d in rows)}

@@ -75,6 +75,22 @@ describe("the ticket list", () => {
   });
 });
 
+describe("order status lines on the card", () => {
+  it("shows the order lookup and the order state as check lines", async () => {
+    const checks = JSON.stringify([{ key: "order", passed: true, text: "Order looked up: LUMO-20791 · shipped" }, { key: "order_state", passed: true, text: "The order is shipped and on its way" }]);
+    await open(T(31, { auto_reply_state: "held", auto_reply_checks: checks, auto_reply_text: "Your order has shipped.", auto_reply_seconds_left: 60,
+      replies: [{ id: 91, status: "held", source: "ai", draft: "Your order has shipped.", send_after: "2026-01-01T00:05:00", decided_at: null }] }));
+    expect(screen.getByText("Order looked up: LUMO-20791 · shipped")).toBeTruthy();
+    expect(screen.getByText("The order is shipped and on its way")).toBeTruthy();
+  });
+
+  it("explains a blocked order in words", async () => {
+    const checks = JSON.stringify([{ key: "order_state", passed: false, text: "Not sent automatically: the order is delayed, so a person handles it" }]);
+    await open(T(32, { auto_reply_state: "blocked", auto_reply_reason: "Not sent automatically: the order is delayed, so a person handles it", auto_reply_checks: checks }));
+    expect(screen.getAllByText(/the order is delayed, so a person handles it/).length).toBeGreaterThan(0);
+  });
+});
+
 describe("the reopened card wording", () => {
   const REOPENED = (source) => T(30, { auto_reply_state: "reopened", replies: [{ id: 90, status: "sent", source, draft: "Hello", decided_at: "2026-01-01T00:06:00" }] });
 
