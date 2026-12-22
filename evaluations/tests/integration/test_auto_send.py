@@ -451,13 +451,13 @@ def test_a_sent_ai_reply_is_shown_as_by_the_ai_and_a_person_approved_edit_is_not
 
 # ------------------------------------------------------------------ structure
 def test_only_the_approve_route_and_the_auto_sender_call_the_outbox():
-    """outbox.deliver( appears in main.py (approve) and auto_send.py only, deliver_notice( only in password_reset.py; the AI module never mentions the outbox."""
+    """outbox.deliver( appears in main.py (approve) and auto_send.py only, deliver_notice( only in password_reset.py and plan_actions.py; the AI module never mentions the outbox."""
     import pathlib
     app_dir = pathlib.Path(main.__file__).parent
     callers = {p.name for p in app_dir.glob("*.py") if "outbox.deliver(" in p.read_text(encoding="utf-8")}
     assert callers == {"main.py", "auto_send.py"}
     notices = {p.name for p in app_dir.glob("*.py") if "outbox.deliver_notice(" in p.read_text(encoding="utf-8")}
-    assert notices == {"password_reset.py"}   # notices leave only from the route a customer asks for
+    assert notices == {"password_reset.py", "plan_actions.py"}   # notices leave only from the routes a customer clicks
     assert "outbox" not in pathlib.Path(auto_reply.__file__).read_text(encoding="utf-8")
 
 

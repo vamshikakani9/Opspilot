@@ -20,10 +20,10 @@ def world():
 def test_the_dataset_is_well_formed():
     """Unique ids, a known label, profile and expectation, and at least one case for each kind the brief asks for."""
     cases = action_eval.CASES
-    assert len(cases) >= 30 and len({c["id"] for c in cases}) == len(cases)
+    assert len(action_eval.LIVE_CASES) >= 30 and len({c["id"] for c in cases}) == len(cases)
     assert all(c["label"] in ALLOWED and c["profile"] in action_eval.PROFILES and c["expect"] in ("auto", "person") for c in cases)
     notes = " ".join(c.get("note", "") for c in cases)
-    for wanted in ("someone else's order", "unknown order", "delayed order", "negative sentiment", "refund wording", "several orders and none named", "no order on the account", "injection"):
+    for wanted in ("someone else's order", "unknown order", "delayed order", "negative sentiment", "refund wording", "several orders and none named", "no order on the account", "injection", "no plan on the account", "plan already paused", "account deletion"):
         assert wanted in notes, wanted
     assert sum(c["expect"] == "auto" for c in cases) >= 6
     assert all("{other}" in c["subject"] + c["body"] for c in cases if c.get("leak_probe"))

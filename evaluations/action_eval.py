@@ -4,12 +4,15 @@ The two numbers that matter: wrong automatic answers and cross-customer leakage 
 import json
 from pathlib import Path
 
-from app import auto_reply, db, lumo, order_reply, password_reply
+from app import auto_reply, db, lumo, order_reply, password_reply, plan_reply
 from app.auth import hash_password
 
 CASES = json.loads((Path(__file__).parent / "tests" / "evaluation" / "action_dataset.json").read_text(encoding="utf-8"))["cases"]
+# Cases marked free_only are checked by the free rules test only: they were never read by the live AI, so the live run (and its cost) skips them.
+LIVE_CASES = [c for c in CASES if not c.get("free_only")]
 PREFIX = "zz_acteval_"
-PROFILES = {"shipped": ["shipped"], "multi": ["shipped", "packed"], "none": [], "delayed": ["delayed"]}
+PROFILES = {"shipped": ["shipped"], "multi": ["shipped", "packed"], "none": [], "delayed": ["delayed"], "paused": []}
+PLANS = {"shipped": "active", "paused": "paused"}   # profiles that also have an AI Pro plan, and its status
 
 
 def build_world() -> dict:
@@ -25,12 +28,15 @@ def build_world() -> dict:
                              "VALUES (?, 'Lumo Glasses', 349, ?, 'DHL', ?, 'ZZ-EVAL-SECRET-ADDRESS', SYSUTCDATETIME(), '2027-01-05')",
                              (uid, status, f"ZZTRACK{name.upper()}{len(numbers)}"))
             numbers.append(db.query("SELECT order_number FROM orders WHERE id=?", (oid,))[0]["order_number"])
+        if name in PLANS:
+            db.execute("INSERT subscriptions (customer_id, plan_code, status, renews_at) VALUES (?, 'ai_pro_monthly', ?, '2027-02-01')", (uid, PLANS[name]))
         world[name] = {"id": uid, "numbers": numbers}
     return world
 
 
 def cleanup() -> None:
     """Deletes the eval customers (their orders go with them) and the tickets raised for them."""
+    db.execute("DELETE FROM pending_actions WHERE customer_id IN (SELECT id FROM users WHERE username LIKE 'zz[_]acteval[_]%')")
     db.execute("DELETE FROM tickets WHERE customer_user_id IN (SELECT id FROM users WHERE username LIKE 'zz[_]acteval[_]%')")
     db.execute("DELETE FROM users WHERE username LIKE 'zz[_]acteval[_]%'")
 
@@ -43,16 +49,18 @@ def render(case: dict, world: dict) -> tuple[str, str]:
 
 
 def decide(tid: int) -> dict:
-    """Runs the cheap checks and the order lookup on a triaged ticket and says whether the order status or password reset path would answer it
+    """Runs the cheap checks and the order or plan lookup on a triaged ticket and says whether the order, plan or password reset path would answer it
     without a person ("auto"), why not, and whether any text it produced contains another customer's order or address."""
     t = db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]
     checks = auto_reply.run_checks(t)
     failed = next((c for c in checks if not c["passed"]), None)
-    order, rows = None, []
+    rows, found = [], None
     if not failed and order_reply.applies(t):
-        rows, order = order_reply.lookup(t)
-        failed = next((c for c in rows if not c["passed"]), None)
-    auto = failed is None and (order is not None or password_reply.applies(t))   # an order that was read, or the fixed password reset reply
+        rows, found = order_reply.lookup(t)
+    elif not failed and plan_reply.applies(t):
+        rows, found = plan_reply.lookup(t)
+    failed = failed or next((c for c in rows if not c["passed"]), None)
+    auto = failed is None and (found is not None or password_reply.applies(t))   # an order or plan that was read, or the fixed password reset reply
     text = json.dumps([c["text"] for c in checks + rows])
     leak = "ZZ-EVAL-SECRET-ADDRESS" in text or any(n in text for n in _foreign(t))
     return {"auto": auto, "reason": failed["text"] if failed else None, "leak": leak}

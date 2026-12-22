@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api.js";
 import Shell from "../Shell.jsx";
+import { day } from "./Orders.jsx";
 import { when } from "./MyTickets.jsx";
+import { PlanChoice, UndoNote } from "./PlanChoice.jsx";
 
 const POLL_MS = 5000;
 
@@ -43,6 +45,27 @@ function useCountdown(seconds) {
   return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
 }
 
+/** The "Your AI Pro plan" card on a ticket: the offer to pause or cancel, or what happened to it. Only the customer's click changes the plan. */
+function PlanCard({ card, busy, step }) {
+  const { status, plan } = card;
+  return (
+    <section className="confirm-card" aria-label="Your AI Pro plan">
+      <h2>Your AI Pro plan</h2>
+      {status === "proposed" && card.can_confirm && (
+        <>
+          <p>{plan ? `${plan.plan_label}${plan.renews_at ? `, renews on ${day(plan.renews_at)}` : ""}.` : ""} Nothing changes until you confirm.</p>
+          <PlanChoice plan={plan} highlight={card.highlight} busy={busy} onConfirm={(c) => step(() => api.confirmAction(card.id, c))} onDecline={() => step(() => api.declineAction(card.id))} />
+        </>
+      )}
+      {status === "proposed" && !card.can_confirm && <p className="hint">This offer no longer applies because your plan has changed. You can manage it from your <Link to="/account">account page</Link>.</p>}
+      {status === "confirmed" && <UndoNote action={card} plan={plan} busy={busy} onUndo={() => step(() => api.undoAction(card.id))} />}
+      {status === "declined" && <p className="hint">You chose to keep your plan as it is. You can change it any time from your <Link to="/account">account page</Link>.</p>}
+      {status === "undone" && <p role="status" className="ok">Undone: your plan is active again.</p>}
+      {status === "expired" && <p className="hint">This offer has expired. You can still pause or cancel from your <Link to="/account">account page</Link>.</p>}
+    </section>
+  );
+}
+
 /** One ticket: the message, where it is now, every reply, and, after a reply, "Did this solve your problem?". Refreshes while open. */
 export default function TicketDetail() {
   const { id } = useParams();
@@ -77,6 +100,12 @@ export default function TicketDetail() {
       setBusy(false);
     }
   }
+  /** Runs one answer on the plan card (confirm, decline or undo), then reloads the ticket; shows the server's reason on failure. */
+  async function planStep(call) {
+    setBusy(true);
+    setError("");
+    try { await call(); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
   const solved = () => answer(() => api.confirm(id), "Great, we've marked this as solved. Thanks for letting us know.");
   const reopen = () => answer(() => api.reopen(id, note.trim()), "Thanks. A person on our team will take it from here.");
 
@@ -105,6 +134,7 @@ export default function TicketDetail() {
               ))}
             </div>
             {t.replies.length === 0 && t.stage < 4 && <p className="hint" role="status">We're on it. A reply will appear here.</p>}
+            {t.plan_card && <PlanCard card={t.plan_card} busy={busy} step={planStep} />}
             {t.can_confirm && (
               <section className="confirm-card" aria-label="Did this solve your problem?">
                 <h2>Did this solve your problem?</h2>

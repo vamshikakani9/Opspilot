@@ -47,7 +47,7 @@ def plan() -> list[tuple[str, str, int]]:
         ("attachment triage injection", "triage", n("attachment_triage_injection")),
         ("assignment held-out H1-H5", "triage", len(assign_eval.HELD_OUT) + 1),  # H5 also runs a control ticket
         ("intent eval (BR-24)", "triage", len(intent_eval.CASES)),
-        ("action intent eval (BR-27)", "triage", len(action_eval.CASES)),
+        ("action intent eval (BR-27)", "triage", len(action_eval.LIVE_CASES)),
     ]
 
 

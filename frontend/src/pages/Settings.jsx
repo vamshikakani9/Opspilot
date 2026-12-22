@@ -19,6 +19,18 @@ export function SettingSwitch({ id, title, children, on, busy, onToggle, facts }
   );
 }
 
+// What each customer action switch controls, in plain words (the facts under the title, then the paragraph).
+const ACTION_TEXT = {
+  password_reset: {
+    facts: ["A fixed message that points to the Forgot password page", "The AI writes none of it and no email is sent from a ticket", "Goes through the same checks, hold and cancel as any AI reply"],
+    about: "When on, a customer who asks to reset their password gets a short reply that tells them to use Forgot password on the Lumo sign-in page. The Forgot password page itself is always available to customers, whatever this switch says.",
+  },
+  plan_change: {
+    facts: ["A fixed message; the customer confirms on Lumo, never the AI", "Only for one active AI Pro plan; refunds and complaints go to a person", "The customer can undo for 24 hours; the Account page works whatever this switch says"],
+    about: "When on, a customer who asks to pause or cancel Lumo AI Pro gets a reply with a card on their ticket where they choose Pause for one month or Cancel at end of period and confirm. Nothing changes until they confirm. Customers can always do this themselves from the Account page.",
+  },
+};
+
 /** The ops lead's Settings page: the AI auto-reply and auto-draft switches. Changes are audited by the server. */
 export default function Settings() {
   const { data: s, error, reload } = useLoad(() => api.autoReplySettings(), [], 15000);
@@ -72,9 +84,8 @@ export default function Settings() {
       )}
       {actions && Object.entries(actions).map(([name, a]) => (
         <SettingSwitch key={name} id={`action-${name}`} title={a.title} on={a.enabled} busy={busy} onToggle={() => toggleAction(name, a)}
-          facts={["A fixed message that points to the Forgot password page", "The AI writes none of it and no email is sent from a ticket", "Goes through the same checks, hold and cancel as any AI reply"]}>
-          When on, a customer who asks to reset their password gets a short reply that tells them to use Forgot password on the Lumo sign-in page.
-          The Forgot password page itself is always available to customers, whatever this switch says.
+          facts={(ACTION_TEXT[name] || {}).facts}>
+          {(ACTION_TEXT[name] || {}).about}
         </SettingSwitch>
       ))}
       {problem && <p className="error" role="alert">{problem}</p>}

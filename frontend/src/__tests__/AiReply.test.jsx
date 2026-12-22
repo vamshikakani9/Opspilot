@@ -75,6 +75,24 @@ describe("the ticket list", () => {
   });
 });
 
+describe("the Customer action card", () => {
+  it("lists what was offered and what the customer did, with no buttons", async () => {
+    await open(T(41, { auto_reply_state: "sent", status: "waiting_customer",
+      customer_actions: [{ id: 1, kind: "pause_plan", status: "proposed", highlight: "pause", proposed_at: "2026-01-01T00:00:00", decided_at: null, undo_until: null },
+        { id: 2, kind: "cancel_plan", status: "confirmed", highlight: null, proposed_at: "2026-01-01T00:00:00", decided_at: "2026-01-01T00:05:00", undo_until: "2026-01-02T00:05:00" }] }));
+    const card = screen.getByRole("region", { name: "Customer action" });
+    expect(within(card).getByText(/Pause AI Pro: offered, waiting for the customer/)).toBeTruthy();
+    expect(within(card).getByText(/Cancel AI Pro: confirmed by the customer/)).toBeTruthy();
+    expect(within(card).queryByRole("button")).toBeNull();
+    expect(within(card).getByText(/nobody on the team can confirm it for them/)).toBeTruthy();
+  });
+
+  it("is not shown when the ticket has no offers", async () => {
+    await open(T(42, { customer_actions: [] }));
+    expect(screen.queryByRole("region", { name: "Customer action" })).toBeNull();
+  });
+});
+
 describe("order status lines on the card", () => {
   it("shows the order lookup and the order state as check lines", async () => {
     const checks = JSON.stringify([{ key: "order", passed: true, text: "Order looked up: LUMO-20791 · shipped" }, { key: "order_state", passed: true, text: "The order is shipped and on its way" }]);

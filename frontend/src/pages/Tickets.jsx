@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { Badge, LABELS, cap } from "../components.jsx";
 import { ago, fmt, useLoad } from "../hooks.js";
-import AiReplyCard, { aiAnswered, clock, useCountdown } from "./AiReplyCard.jsx";
+import AiReplyCard, { aiAnswered, clock, CustomerActions, useCountdown } from "./AiReplyCard.jsx";
 
 const EMPTY = { customer_email: "", subject: "", body: "" };
 const isHigh = (t) => t.priority === "high" || t.priority === "urgent";
@@ -724,6 +724,7 @@ function TicketDetail({ id, onBack, isLead }) {
           )}
           <Attachments t={t} onChanged={reload} />
           <AiReplyCard t={t} canDecide={canDecide} onChanged={reload} />
+          <CustomerActions t={t} />
           <h3>Replies</h3>
           {t.replies.filter((r) => !inCard(r)).length === 0 && <p className="empty">No drafts yet. “Draft reply” asks the AI to search the documents and write one for you to review.</p>}
           {t.replies.filter((r) => !inCard(r)).map((r) => (

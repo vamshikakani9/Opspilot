@@ -24,7 +24,9 @@ ANY_SIGNED_IN = {("GET", "/api/auth/me")}
 CUSTOMER_ONLY = {("GET", "/api/portal/tickets"), ("GET", "/api/portal/tickets/{tid}"), ("POST", "/api/portal/tickets"),
                  ("GET", "/api/portal/attachments/{aid}"), ("GET", "/api/portal/limit"), ("POST", "/api/portal/tickets/{tid}/reopen"),
                  ("POST", "/api/portal/tickets/{tid}/confirm"),
-                 ("GET", "/api/portal/orders"), ("GET", "/api/portal/account")}
+                 ("GET", "/api/portal/orders"), ("GET", "/api/portal/account"),
+                 ("POST", "/api/portal/actions/{aid}/confirm"), ("POST", "/api/portal/actions/{aid}/decline"), ("POST", "/api/portal/actions/{aid}/undo"),
+                 ("POST", "/api/portal/plan/change")}
 
 
 @pytest.fixture(autouse=True)

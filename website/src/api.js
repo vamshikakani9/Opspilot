@@ -58,6 +58,10 @@ export const api = {
   },
   orders: () => call("/api/portal/orders"),
   account: () => call("/api/portal/account"),
+  changePlan: (choice) => call("/api/portal/plan/change", { method: "POST", json: { choice } }),
+  confirmAction: (id, choice) => call(`/api/portal/actions/${id}/confirm`, { method: "POST", json: { choice } }),
+  declineAction: (id) => call(`/api/portal/actions/${id}/decline`, { method: "POST" }),
+  undoAction: (id) => call(`/api/portal/actions/${id}/undo`, { method: "POST" }),
   confirm: (id) => call(`/api/portal/tickets/${id}/confirm`, { method: "POST" }),
   reopen: (id, note) => call(`/api/portal/tickets/${id}/reopen`, { method: "POST", json: { note: note || "" } }),
 };

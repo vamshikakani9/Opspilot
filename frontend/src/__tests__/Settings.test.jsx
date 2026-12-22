@@ -11,7 +11,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
-  api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: true } });
+  api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false } });
 });
 
 describe("customer action switches", () => {
@@ -30,6 +30,23 @@ describe("customer action switches", () => {
     await waitFor(() => expect(api.setActionSwitch).toHaveBeenCalledWith("password_reset", false));
     expect(await screen.findByText("AI password reset reply is off.")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("switch", { name: "AI password reset reply" }).getAttribute("aria-checked")).toBe("false"));
+  });
+});
+
+describe("plan change switch", () => {
+  it("shows what it controls and what it does not", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "AI plan change proposal" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/Customers can always do this themselves from the Account page/)).toBeTruthy();
+    expect(screen.getByText(/the customer confirms on Lumo, never the AI/)).toBeTruthy();
+  });
+
+  it("turns it on through the API", async () => {
+    api.setActionSwitch.mockResolvedValue({});
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "AI plan change proposal" }));
+    await waitFor(() => expect(api.setActionSwitch).toHaveBeenCalledWith("plan_change", true));
   });
 });
 

@@ -10,7 +10,19 @@ from llm import client as claude
 from llm.errors import translate
 from security import redaction, untrusted
 
-from . import ask_docs, config, cost_cap, db, lumo, order_reply, password_reply, search, topics
+from . import (
+    ask_docs,
+    config,
+    cost_cap,
+    db,
+    lumo,
+    order_reply,
+    password_reply,
+    plan_actions,
+    plan_reply,
+    search,
+    topics,
+)
 from .prompts import render
 
 ACTOR = "auto_reply"
@@ -70,29 +82,34 @@ def run_checks(t: dict) -> list[dict]:
     text = f"{t['subject']}\n{t['body']}"
     order_q = order_reply.applies(t)   # an order status question: read-only, answered from the customer's own order
     reset_q = password_reply.applies(t)   # a password reset request: answered with a fixed message, never by the AI
-    special = order_q or reset_q
+    plan_q = plan_reply.applies(t)   # a request to pause or cancel the plan: answered with a fixed message that points to the confirm button
+    special = order_q or reset_q or plan_q
     intent_ok = (special or t["intent"] == "informational") and (t["intent_confidence"] or 0) >= config.AUTO_REPLY_THRESHOLD
     if password_reply.intent(t) and not reset_q:
         intent_fail = "Not sent automatically: the password reset reply is switched off"
+    elif plan_reply.intent(t) and not plan_q:
+        intent_fail = "Not sent automatically: the plan change proposal is switched off"
     elif not special and t["intent"] != "informational":
         intent_fail = "Not sent automatically: the AI did not read it as a plain question"
     else:
-        kind = "an order status question" if order_q else "a password reset request" if reset_q else "only a question"
+        kind = ("an order status question" if order_q else "a password reset request" if reset_q
+                else "a plan change request" if plan_q else "only a question")
         intent_fail = (f"Not sent automatically: the AI was not sure enough it is {kind} "
                        f"({(t['intent_confidence'] or 0):.2f}, {config.AUTO_REPLY_THRESHOLD:.2f} needed)")
     flags = untrusted.scan(text)
-    phrase = topics.blocked_phrase(text, password_reply.ALLOWED_PHRASES if reset_q else ())
+    phrase = topics.blocked_phrase(text, password_reply.ALLOWED_PHRASES if reset_q else plan_reply.ALLOWED_PHRASES if plan_q else ())
     files = db.query("SELECT COUNT(*) AS n FROM ticket_attachments WHERE ticket_id=?", (t["id"],))[0]["n"]
     today = _customer_count_today(t)
     return [
         _check("portal", t["created_via"] == "portal", "Raised by the customer in the portal",
                "Not sent automatically: the ticket was not raised by the customer in the portal"),
-        _check("intent", intent_ok, "Read as an order status question" if order_q else "Read as a password reset request" if reset_q else "Read as a plain question", intent_fail),
+        _check("intent", intent_ok, "Read as an order status question" if order_q else "Read as a password reset request" if reset_q
+               else "Read as a plan change request" if plan_q else "Read as a plain question", intent_fail),
         _check("english", t["is_english"] is True, "Written in English", "Not sent automatically: not in English"),
         _check("priority", t["priority"] not in ("high", "urgent"), "Priority is not high", f"Not sent automatically: {t['priority']} priority"),
         _check("sentiment", t["sentiment"] != "negative", "Sentiment is not negative", "Not sent automatically: negative sentiment"),
         _check("category", special or t["category"] not in ("billing", "account"),
-               "An order status or password reset question (its category is allowed)" if special else "Not a billing or account ticket",
+               "An order, password or plan question (its category is allowed)" if special else "Not a billing or account ticket",
                f"Not sent automatically: {t['category']} tickets are always handled by a person"),
         _check("attachments", files == 0, "No attachments", "Not sent automatically: the ticket has attachments"),
         _check("injection", not flags and t["injection_suspected"] is False, "No signs of instructions aimed at the AI",
@@ -205,6 +222,18 @@ def consider(tid: int) -> None:
                     auto_reply_confidence=t["intent_confidence"], auto_reply_model=None, auto_reply_prompt="fixed:password_reset_reply")
             db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "fixed_reply": "password_reset", "confidence": t["intent_confidence"]}),
                      ticket_id=tid, outcome="Eligible: a fixed password reset message (not sent; no email is triggered)")
+            return
+        if plan_reply.applies(t):   # no AI call and no cost: a fixed message; the offer is recorded and only the customer can act on it
+            plan_checks, plan = plan_reply.lookup(t)
+            checks += plan_checks
+            if plan is None:
+                return _blocked(tid, checks, next(c for c in plan_checks if not c["passed"])["text"], True, t["intent_confidence"])
+            checks.append(_check("reply", True, "The reply is a fixed message pointing to the plan buttons (the AI wrote none of it)", ""))
+            aid = plan_actions.propose(tid, t["customer_user_id"], plan, plan_actions.highlight(f"{t['subject']} {t['body']}"))
+            _finish(tid, "eligible", None, checks, auto_reply_text=plan_reply.text(plan), auto_reply_sources="[]",
+                    auto_reply_confidence=t["intent_confidence"], auto_reply_model=None, auto_reply_prompt="fixed:plan_change_reply")
+            db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "fixed_reply": "plan_change", "action": aid, "confidence": t["intent_confidence"]}),
+                     ticket_id=tid, outcome="Eligible: a fixed plan change message (not sent; only the customer can confirm the change)")
             return
         if cost_cap.reached():
             checks.append(_check("cost_cap", False, "", "Not sent automatically: the daily automatic cost cap is reached"))

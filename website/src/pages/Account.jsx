@@ -3,14 +3,24 @@ import { Link } from "react-router-dom";
 import { api } from "../api.js";
 import Shell from "../Shell.jsx";
 import { day } from "./Orders.jsx";
+import { PlanChoice, UndoNote } from "./PlanChoice.jsx";
 
 const PLAN_STATUS = { active: "Active", paused: "Paused", cancelling: "Ends at the end of the period", cancelled: "Cancelled" };
 
-/** The Account page: the customer's Lumo AI Pro plan and their invoices (read-only for now). */
+/** The Account page: the customer's Lumo AI Pro plan (which they can pause or cancel here, with a confirm step and 24 hours to undo) and their invoices. */
 export default function Account() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  useEffect(() => { api.account().then(setData).catch((e) => setError(e.message)); }, []);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.account().then(setData).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, []);
+
+  /** Runs one plan action, then shows the fresh account or the server's reason. */
+  async function run(call) {
+    setBusy(true);
+    setError("");
+    try { await call(); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
   const plan = data && data.plan;
   return (
     <Shell theme="light">
@@ -27,6 +37,8 @@ export default function Account() {
                   <p><strong>{plan.plan_label}</strong> · {PLAN_STATUS[plan.status] || plan.status}</p>
                   {plan.status === "paused" && plan.paused_until && <p className="hint">Paused until {day(plan.paused_until)}.</p>}
                   {plan.status !== "paused" && plan.status !== "cancelled" && plan.renews_at && <p className="hint">{plan.status === "cancelling" ? "Ends" : "Renews"} on {day(plan.renews_at)}.</p>}
+                  {data.can_change && <PlanChoice plan={plan} busy={busy} onConfirm={(c) => run(() => api.changePlan(c))} />}
+                  {data.plan_action && <UndoNote action={data.plan_action} plan={plan} busy={busy} onUndo={() => run(() => api.undoAction(data.plan_action.id))} />}
                 </>
               ) : <p className="hint">You don't have Lumo AI Pro. <Link to="/#plans">See the plans.</Link></p>}
             </section>

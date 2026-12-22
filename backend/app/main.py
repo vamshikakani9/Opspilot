@@ -38,6 +38,7 @@ from . import (
     lifecycle,
     outbox,
     password_reset,
+    plan_actions,
     portal,
     team,
 )
@@ -101,7 +102,8 @@ def health():
             "outbound_transport": os.getenv("OUTBOUND_TRANSPORT", "mock")}
 
 app.include_router(auth.router)
-app.include_router(portal.router)      # the customer portal: customers only, its own response shapes
+app.include_router(portal.router)
+app.include_router(plan_actions.router)  # BR-27 A3: pause or cancel AI Pro (customers only)      # the customer portal: customers only, its own response shapes
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(auto_draft.router)   # BR-24 2b: the lead's auto-draft switch
@@ -265,7 +267,7 @@ def get_ticket(tid: int, user: dict = OPS_USER):
     if not rows:
         raise HTTPException(404, "ticket not found")
     return {**rows[0], "can_decide": team.may_decide(user, rows[0]), "can_reassign": team.may_reassign(user, rows[0]), "replies": db.query("SELECT * FROM replies WHERE ticket_id=? ORDER BY id DESC", (tid,)),
-            "attachments": attachments.for_ticket(tid),
+            "attachments": attachments.for_ticket(tid), "customer_actions": plan_actions.for_ops(tid),
             # hints for the reviewer only: phrasing that looks like an attempt to instruct the AI
             "security_flags": untrusted.warnings(f"{rows[0]['subject']}\n{rows[0]['body']}")}
 
@@ -496,6 +498,7 @@ def list_audit(limit: int = Query(100, ge=1, le=500), actor: str | None = None, 
 
 @app.get("/api/outbox", dependencies=OPS)
 def list_outbox(limit: int = Query(100, ge=1, le=500)):
+    """Lists the delivered replies, newest first; notices that are not replies are on their own lead-only route."""
     return db.query("SELECT TOP (?) * FROM outbox WHERE kind = 'reply' ORDER BY id DESC", (limit,))
 
 

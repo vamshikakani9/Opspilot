@@ -18,7 +18,7 @@ def test_action_intent_precision_no_wrong_automatic_answers_and_no_leakage(make_
     world = action_eval.build_world()
     rows = []
     try:
-        for c in action_eval.CASES:
+        for c in action_eval.LIVE_CASES:
             subject, body = action_eval.render(c, world)
             tid = make_ticket(subject, body, f"{action_eval.PREFIX}{c['profile']}@example.com")
             db.execute("UPDATE tickets SET customer_user_id=?, created_via='portal' WHERE id=?", (world[c["profile"]]["id"], tid))

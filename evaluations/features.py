@@ -81,6 +81,8 @@ FILE_FEATURE = {
     "test_order_reply.py": "actions",
     "test_password_reset.py": "actions",
     "test_password_reply.py": "actions",
+    "test_plan_actions.py": "actions",
+    "test_plan_reply.py": "actions",
     "test_action_eval.py": "actions",
     "test_live_actions.py": "ai_quality",
     "test_help_articles.py": "documents",

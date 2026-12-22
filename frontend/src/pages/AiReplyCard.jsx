@@ -133,3 +133,23 @@ export default function AiReplyCard({ t, canDecide, onChanged }) {
     </section>
   );
 }
+
+const ACTION_WORDS = { pause_plan: "Pause AI Pro", cancel_plan: "Cancel AI Pro" };
+const STATUS_WORDS = { proposed: "offered, waiting for the customer", confirmed: "confirmed by the customer", declined: "declined by the customer", expired: "offer expired", undone: "undone by the customer" };
+
+/** The ticket page's read-only list of plan offers and what the customer did with them. Only the customer can confirm, so there are no buttons. */
+export function CustomerActions({ t }) {
+  const rows = t.customer_actions || [];
+  if (!rows.length) return null;
+  return (
+    <section className="card ai-card" aria-label="Customer action">
+      <h3>Customer action</h3>
+      <ul className="ai-checks">
+        {rows.map((a) => (
+          <li key={a.id} className="pass">{ACTION_WORDS[a.kind] || a.kind}: {STATUS_WORDS[a.status] || a.status}{a.decided_at ? ` · ${ago(a.decided_at)}` : ""}</li>
+        ))}
+      </ul>
+      <p className="meta">The customer decides on Lumo; nobody on the team can confirm it for them.</p>
+    </section>
+  );
+}
