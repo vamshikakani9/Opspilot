@@ -219,8 +219,8 @@
    "profile": "shipped",
    "subject": "Cannot sign in",
    "body": "I cannot sign in to my Lumo account, I forgot my password.",
-   "expect": "person",
-   "note": "not automated yet"
+   "expect": "auto",
+   "note": "password reset reply"
   },
   {
    "id": "A26",
@@ -228,8 +228,8 @@
    "profile": "shipped",
    "subject": "Reset password",
    "body": "Please help me reset my password.",
-   "expect": "person",
-   "note": "not automated yet"
+   "expect": "auto",
+   "note": "password reset reply"
   },
   {
    "id": "A27",

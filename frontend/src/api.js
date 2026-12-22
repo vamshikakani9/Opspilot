@@ -126,6 +126,9 @@ export const api = {
   deleteDocument: (id) => req(`/documents/${id}`, { method: "DELETE" }),
   audit: (filters = {}) => req(`/audit${qs(filters)}`),
   outbox: () => req("/outbox"),
+  outboxNotices: () => req("/outbox/notices"),
+  actionSettings: () => req("/settings/actions"),
+  setActionSwitch: (action, enabled) => req(`/settings/actions/${action}`, { method: "PUT", body: { enabled } }),
   usage: (days = 30) => req(`/usage/summary?days=${days}`),
   ask: (question) => req("/analytics/ask", { method: "POST", body: { question } }),
 };

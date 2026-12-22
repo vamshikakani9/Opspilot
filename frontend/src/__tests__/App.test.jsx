@@ -8,7 +8,7 @@ import Documents from "../pages/Documents.jsx";
 vi.mock("../api.js", () => ({
   api: {
     customers: vi.fn(), team: vi.fn(), portalTickets: vi.fn(), portalTicket: vi.fn(), portalCreate: vi.fn(), health: vi.fn(), backlogStatus: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), askDocs: vi.fn(), addReply: vi.fn(), steps: vi.fn(), createDocument: vi.fn(),
-    deleteDocument: vi.fn(), uploadDocument: vi.fn(), outbox: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
+    deleteDocument: vi.fn(), uploadDocument: vi.fn(), outbox: vi.fn(), outboxNotices: vi.fn(), actionSettings: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
     me: vi.fn(), login: vi.fn(), logout: vi.fn(), autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(),
   },
   setUnauthorizedHandler: vi.fn(),
@@ -32,6 +32,8 @@ beforeEach(() => {
   api.backlogStatus.mockResolvedValue({ running: false, total: 0, processed: 0, done: 0, failed: 0, skipped: 0, stopped_reason: null, errors: [] });
   api.documents.mockResolvedValue([]);
   api.outbox.mockResolvedValue([]);
+  api.outboxNotices.mockResolvedValue([]);
+  api.actionSettings.mockResolvedValue({});
   api.audit.mockResolvedValue([]);
   api.usage.mockResolvedValue(USAGE);
 });

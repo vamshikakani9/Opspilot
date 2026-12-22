@@ -36,3 +36,23 @@ def deliver(reply: dict, ticket: dict) -> int:
     if status == "failed":
         raise RuntimeError(f"delivery failed: {error}")
     return oid
+
+
+def deliver_notice(kind: str, to_email: str, subject: str, body: str, stored_body: str | None = None) -> int:
+    """Sends a notice that is not a reply (for example the password reset email) and records it in the outbox with its kind.
+    Only the routes a customer clicks may call it (a test pins that); stored_body lets the record hide a secret link."""
+    name = os.getenv("OUTBOUND_TRANSPORT", "mock")
+    transport = TRANSPORTS.get(name)
+    if transport is None:
+        raise RuntimeError(f"unknown OUTBOUND_TRANSPORT '{name}'")
+    try:
+        transport(to_email, subject, body)
+        status, error = "delivered", None
+    except Exception as e:  # record the failure, then let the caller decide
+        status, error = "failed", f"{type(e).__name__}: {e}"[:500]
+    oid = db.execute(
+        "INSERT outbox (reply_id, ticket_id, to_email, subject, body, transport, status, error, kind) VALUES (NULL,NULL,?,?,?,?,?,?,?)",
+        (to_email, subject, stored_body if stored_body is not None else body, name, status, error, kind))
+    if status == "failed":
+        raise RuntimeError(f"delivery failed: {error}")
+    return oid

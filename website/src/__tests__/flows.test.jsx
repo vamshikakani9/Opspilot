@@ -13,7 +13,7 @@ import { safeNext } from "../pages/SignIn.jsx";
 
 vi.mock("../api.js", () => ({
   ApiError: class extends Error {},
-  api: { me: vi.fn(), login: vi.fn(), logout: vi.fn(), signup: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), createTicket: vi.fn(), confirm: vi.fn(), reopen: vi.fn(), orders: vi.fn(), account: vi.fn() },
+  api: { me: vi.fn(), login: vi.fn(), logout: vi.fn(), signup: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), createTicket: vi.fn(), confirm: vi.fn(), reopen: vi.fn(), orders: vi.fn(), account: vi.fn(), forgotPassword: vi.fn(), resetPassword: vi.fn() },
 }));
 
 const CUSTOMER = { id: 5, username: "pat", display_name: "Pat", role: "customer" };
@@ -383,5 +383,80 @@ describe("track order and account pages", () => {
     site("/help");
     expect(await screen.findByRole("link", { name: "Account" })).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "Track order" })[0].getAttribute("href")).toBe("/orders");
+  });
+});
+
+describe("forgot and reset password", () => {
+  it("links to Forgot password from the sign-in page", async () => {
+    site("/signin");
+    await userEvent.click(await screen.findByRole("link", { name: "Forgot password?" }));
+    expect(await screen.findByRole("heading", { name: /forgot your/i })).toBeTruthy();
+  });
+
+  it("shows the same sentence the API returns and no account details", async () => {
+    api.forgotPassword.mockResolvedValue({ message: "If that account exists, we have sent a link." });
+    site("/forgot-password");
+    await userEvent.type(screen.getByLabelText("Username or email"), "  pat@example.com ");
+    await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect((await screen.findByRole("status")).textContent).toContain("If that account exists");
+    expect(api.forgotPassword).toHaveBeenCalledWith("pat@example.com");
+    expect(screen.queryByText(/open the reset link/)).toBeNull();
+  });
+
+  it("offers the demo link only when the API sends one", async () => {
+    api.forgotPassword.mockResolvedValue({ message: "Sent.", demo_link: "/reset-password?token=abc" });
+    site("/forgot-password");
+    await userEvent.type(screen.getByLabelText("Username or email"), "pat");
+    await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    const link = await screen.findByRole("link", { name: "open the reset link" });
+    expect(link.getAttribute("href")).toBe("/reset-password?token=abc");
+  });
+
+  it("shows an error from the server on the forgot form", async () => {
+    api.forgotPassword.mockRejectedValue(new Error("Too many requests. Please try again in a few minutes."));
+    site("/forgot-password");
+    await userEvent.type(screen.getByLabelText("Username or email"), "pat");
+    await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Too many requests");
+  });
+
+  it("changes the password with the token from the link and sends the customer to sign in", async () => {
+    api.resetPassword.mockResolvedValue({ ok: true });
+    site("/reset-password?token=tok123");
+    await userEvent.type(screen.getByLabelText("New password"), "brand-new-1");
+    await userEvent.type(screen.getByLabelText("Type it again"), "brand-new-1");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Your password has been changed");
+    expect(api.resetPassword).toHaveBeenCalledWith("tok123", "brand-new-1");
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/signin");
+  });
+
+  it("checks length and matching before sending anything", async () => {
+    site("/reset-password?token=tok123");
+    await userEvent.type(screen.getByLabelText("New password"), "short");
+    await userEvent.type(screen.getByLabelText("Type it again"), "short");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("at least 8");
+    await userEvent.clear(screen.getByLabelText("New password"));
+    await userEvent.type(screen.getByLabelText("New password"), "longenough1");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("not the same");
+    expect(api.resetPassword).not.toHaveBeenCalled();
+  });
+
+  it("explains an expired link and offers a new one", async () => {
+    api.resetPassword.mockRejectedValue(new Error("This reset link is not valid or has expired. Ask for a new one."));
+    site("/reset-password?token=old");
+    await userEvent.type(screen.getByLabelText("New password"), "longenough1");
+    await userEvent.type(screen.getByLabelText("Type it again"), "longenough1");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("not valid or has expired");
+    expect(screen.getByRole("link", { name: "Ask for a new link" }).getAttribute("href")).toBe("/forgot-password");
+  });
+
+  it("shows a missing-code message when the link has no token", () => {
+    site("/reset-password");
+    expect(screen.getByText(/missing its code/)).toBeTruthy();
+    expect(screen.queryByLabelText("New password")).toBeNull();
   });
 });

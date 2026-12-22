@@ -4,7 +4,7 @@ The two numbers that matter: wrong automatic answers and cross-customer leakage 
 import json
 from pathlib import Path
 
-from app import auto_reply, db, lumo, order_reply
+from app import auto_reply, db, lumo, order_reply, password_reply
 from app.auth import hash_password
 
 CASES = json.loads((Path(__file__).parent / "tests" / "evaluation" / "action_dataset.json").read_text(encoding="utf-8"))["cases"]
@@ -43,7 +43,7 @@ def render(case: dict, world: dict) -> tuple[str, str]:
 
 
 def decide(tid: int) -> dict:
-    """Runs the cheap checks and the order lookup on a triaged ticket and says whether the order status path would answer it
+    """Runs the cheap checks and the order lookup on a triaged ticket and says whether the order status or password reset path would answer it
     without a person ("auto"), why not, and whether any text it produced contains another customer's order or address."""
     t = db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]
     checks = auto_reply.run_checks(t)
@@ -52,7 +52,7 @@ def decide(tid: int) -> dict:
     if not failed and order_reply.applies(t):
         rows, order = order_reply.lookup(t)
         failed = next((c for c in rows if not c["passed"]), None)
-    auto = failed is None and order is not None
+    auto = failed is None and (order is not None or password_reply.applies(t))   # an order that was read, or the fixed password reset reply
     text = json.dumps([c["text"] for c in checks + rows])
     leak = "ZZ-EVAL-SECRET-ADDRESS" in text or any(n in text for n in _foreign(t))
     return {"auto": auto, "reason": failed["text"] if failed else None, "leak": leak}

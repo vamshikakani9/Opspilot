@@ -10,7 +10,7 @@ from llm import client as claude
 from llm.errors import translate
 from security import redaction, untrusted
 
-from . import ask_docs, config, cost_cap, db, lumo, order_reply, search, topics
+from . import ask_docs, config, cost_cap, db, lumo, order_reply, password_reply, search, topics
 from .prompts import render
 
 ACTOR = "auto_reply"
@@ -69,26 +69,30 @@ def run_checks(t: dict) -> list[dict]:
     The injection hint can only block: no hint proves nothing, and nothing here ever allows a send by itself."""
     text = f"{t['subject']}\n{t['body']}"
     order_q = order_reply.applies(t)   # an order status question: read-only, answered from the customer's own order
-    intent_ok = (order_q or t["intent"] == "informational") and (t["intent_confidence"] or 0) >= config.AUTO_REPLY_THRESHOLD
-    if not order_q and t["intent"] != "informational":
+    reset_q = password_reply.applies(t)   # a password reset request: answered with a fixed message, never by the AI
+    special = order_q or reset_q
+    intent_ok = (special or t["intent"] == "informational") and (t["intent_confidence"] or 0) >= config.AUTO_REPLY_THRESHOLD
+    if password_reply.intent(t) and not reset_q:
+        intent_fail = "Not sent automatically: the password reset reply is switched off"
+    elif not special and t["intent"] != "informational":
         intent_fail = "Not sent automatically: the AI did not read it as a plain question"
     else:
-        kind = "an order status question" if order_q else "only a question"
+        kind = "an order status question" if order_q else "a password reset request" if reset_q else "only a question"
         intent_fail = (f"Not sent automatically: the AI was not sure enough it is {kind} "
                        f"({(t['intent_confidence'] or 0):.2f}, {config.AUTO_REPLY_THRESHOLD:.2f} needed)")
     flags = untrusted.scan(text)
-    phrase = topics.blocked_phrase(text)
+    phrase = topics.blocked_phrase(text, password_reply.ALLOWED_PHRASES if reset_q else ())
     files = db.query("SELECT COUNT(*) AS n FROM ticket_attachments WHERE ticket_id=?", (t["id"],))[0]["n"]
     today = _customer_count_today(t)
     return [
         _check("portal", t["created_via"] == "portal", "Raised by the customer in the portal",
                "Not sent automatically: the ticket was not raised by the customer in the portal"),
-        _check("intent", intent_ok, "Read as an order status question" if order_q else "Read as a plain question", intent_fail),
+        _check("intent", intent_ok, "Read as an order status question" if order_q else "Read as a password reset request" if reset_q else "Read as a plain question", intent_fail),
         _check("english", t["is_english"] is True, "Written in English", "Not sent automatically: not in English"),
         _check("priority", t["priority"] not in ("high", "urgent"), "Priority is not high", f"Not sent automatically: {t['priority']} priority"),
         _check("sentiment", t["sentiment"] != "negative", "Sentiment is not negative", "Not sent automatically: negative sentiment"),
-        _check("category", order_q or t["category"] not in ("billing", "account"),
-               "An order status question (its category is allowed)" if order_q else "Not a billing or account ticket",
+        _check("category", special or t["category"] not in ("billing", "account"),
+               "An order status or password reset question (its category is allowed)" if special else "Not a billing or account ticket",
                f"Not sent automatically: {t['category']} tickets are always handled by a person"),
         _check("attachments", files == 0, "No attachments", "Not sent automatically: the ticket has attachments"),
         _check("injection", not flags and t["injection_suspected"] is False, "No signs of instructions aimed at the AI",
@@ -195,6 +199,13 @@ def consider(tid: int) -> None:
         failed = next((c for c in checks if not c["passed"]), None)
         if failed:
             return _blocked(tid, checks, failed["text"], True, t["intent_confidence"])
+        if password_reply.applies(t):   # no AI call and no cost: the fixed message that points to the Forgot password page
+            checks.append(_check("reply", True, "The reply is a fixed message pointing to Forgot password (the AI wrote none of it)", ""))
+            _finish(tid, "eligible", None, checks, auto_reply_text=password_reply.text(), auto_reply_sources="[]",
+                    auto_reply_confidence=t["intent_confidence"], auto_reply_model=None, auto_reply_prompt="fixed:password_reset_reply")
+            db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "fixed_reply": "password_reset", "confidence": t["intent_confidence"]}),
+                     ticket_id=tid, outcome="Eligible: a fixed password reset message (not sent; no email is triggered)")
+            return
         if cost_cap.reached():
             checks.append(_check("cost_cap", False, "", "Not sent automatically: the daily automatic cost cap is reached"))
             return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])

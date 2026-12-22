@@ -23,6 +23,7 @@ export function SettingSwitch({ id, title, children, on, busy, onToggle, facts }
 export default function Settings() {
   const { data: s, error, reload } = useLoad(() => api.autoReplySettings(), [], 15000);
   const { data: d, reload: reloadDraft } = useLoad(() => api.autoDraftSettings(), [], 15000);
+  const { data: actions, reload: reloadActions } = useLoad(() => api.actionSettings(), [], 15000);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
@@ -46,6 +47,9 @@ export default function Settings() {
   // Flips auto-draft; drafts that already exist stay.
   const toggleDraft = () => change(() => api.setAutoDraft(!d.enabled), d.enabled ? "Auto-draft is off." : "Auto-draft is on.", reloadDraft);
 
+  // Flips one customer action switch (it controls only what the AI may do; the customer's own pages stay available).
+  const toggleAction = (name, a) => change(() => api.setActionSwitch(name, !a.enabled), `${a.title} is ${a.enabled ? "off" : "on"}.`, reloadActions);
+
   return (
     <main>
       <PageHeader title="Settings" subtitle="Switches only the ops lead can change. Every change is written to the audit log." />
@@ -66,6 +70,13 @@ export default function Settings() {
           Nothing is sent until the assignee or you press Approve. When off, drafts are made only with the Draft reply button.
         </SettingSwitch>
       )}
+      {actions && Object.entries(actions).map(([name, a]) => (
+        <SettingSwitch key={name} id={`action-${name}`} title={a.title} on={a.enabled} busy={busy} onToggle={() => toggleAction(name, a)}
+          facts={["A fixed message that points to the Forgot password page", "The AI writes none of it and no email is sent from a ticket", "Goes through the same checks, hold and cancel as any AI reply"]}>
+          When on, a customer who asks to reset their password gets a short reply that tells them to use Forgot password on the Lumo sign-in page.
+          The Forgot password page itself is always available to customers, whatever this switch says.
+        </SettingSwitch>
+      ))}
       {problem && <p className="error" role="alert">{problem}</p>}
       {note && <p className="meta" role="status">{note}</p>}
     </main>

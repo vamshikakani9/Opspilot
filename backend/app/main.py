@@ -20,6 +20,7 @@ from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
 from . import (
+    action_settings,
     agent,
     analytics,
     ask_docs,
@@ -36,6 +37,7 @@ from . import (
     extract,
     lifecycle,
     outbox,
+    password_reset,
     portal,
     team,
 )
@@ -103,6 +105,8 @@ app.include_router(portal.router)      # the customer portal: customers only, it
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(auto_draft.router)   # BR-24 2b: the lead's auto-draft switch
+app.include_router(password_reset.router)  # BR-27 A2: Forgot password and Reset password (public, customers only)
+app.include_router(action_settings.router)  # BR-27: the lead's per-action switches
 app.include_router(auto_send.router)    # BR-24: cancel or edit a held AI reply, and the lead's auto-reply switch
 app.include_router(usage_router, dependencies=[Depends(auth.require_lead)])  # usage and cost: ops lead only
 app.middleware("http")(auth.origin_guard)
@@ -492,7 +496,13 @@ def list_audit(limit: int = Query(100, ge=1, le=500), actor: str | None = None, 
 
 @app.get("/api/outbox", dependencies=OPS)
 def list_outbox(limit: int = Query(100, ge=1, le=500)):
-    return db.query("SELECT TOP (?) * FROM outbox ORDER BY id DESC", (limit,))
+    return db.query("SELECT TOP (?) * FROM outbox WHERE kind = 'reply' ORDER BY id DESC", (limit,))
+
+
+@app.get("/api/outbox/notices", dependencies=[Depends(auth.require_lead)])
+def list_notices(limit: int = Query(100, ge=1, le=500)):
+    """Lists the notices sent to customers that are not replies (such as password reset emails); the ops lead only."""
+    return db.query("SELECT TOP (?) * FROM outbox WHERE kind <> 'reply' ORDER BY id DESC", (limit,))
 
 
 # -------------------------------------------------------------- ask docs

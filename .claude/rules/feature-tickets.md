@@ -47,7 +47,7 @@ paths:
   - Text goes through `redact_pii` and `untrusted.wrap_history` / `wrap_past_ticket` (`<customer_history>`, `<past_ticket>`, escaped like all untrusted text).
   - `draft_system`/`draft_user` describe the tools and say earlier replies show what happened, not what is allowed (only documents set policy).
   - Calls audited as `tool:get_customer_history` / `tool:get_ticket` with a result note, shown in Agent steps. No new write power.
-- **Sending:** `backend/app/outbox.py` `deliver()` is the only way a reply leaves the system, called from `_decide` in `main.py` before marking `sent`.
+- **Sending:** `backend/app/outbox.py` `deliver()` is the only way a reply leaves the system, called from `_decide` in `main.py` before marking `sent` (and from `auto_send` for BR-24). `deliver_notice()` (BR-27 A2) sends non-reply notices such as the password reset email and is called only from `password_reset.py` (a test pins both callers).
   - Transport from `OUTBOUND_TRANSPORT` (default `mock`: records a row in `outbox`). Add real transports to `outbox.TRANSPORTS`.
   - Delivery failure: reply stays `pending`, API returns 502.
 - **Sign-in (built, Step 1, BR-19):** no endpoint takes a typed `reviewer`; the signed-in ops user (`auth.require_ops`) is the audit `actor`, `replies.reviewer` and `ticket_attachments.added_by`. Since Step 5 only the assignee or the ops lead can approve.

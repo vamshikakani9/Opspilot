@@ -79,6 +79,8 @@ FILE_FEATURE = {
     "test_lifecycle.py": "portal",
     "test_lumo_data.py": "actions",
     "test_order_reply.py": "actions",
+    "test_password_reset.py": "actions",
+    "test_password_reply.py": "actions",
     "test_action_eval.py": "actions",
     "test_live_actions.py": "ai_quality",
     "test_help_articles.py": "documents",

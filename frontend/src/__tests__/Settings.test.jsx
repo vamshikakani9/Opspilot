@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Settings from "../pages/Settings.jsx";
 
-vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn() } }));
+vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), actionSettings: vi.fn(), setActionSwitch: vi.fn() } }));
 
 const VIEW = { enabled: false, threshold: 0.85, hold_minutes: 5, per_customer_limit: 3, today: { eligible: 2, held: 1, sent: 4, held_now: 0 } };
 
@@ -11,6 +11,26 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
+  api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: true } });
+});
+
+describe("customer action switches", () => {
+  it("shows the password reset switch with what it does and does not control", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "AI password reset reply" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/The Forgot password page itself is always available/)).toBeTruthy();
+    expect(screen.getByText(/no email is sent from a ticket/)).toBeTruthy();
+  });
+
+  it("turns it off through the API and says so", async () => {
+    api.setActionSwitch.mockImplementation(async () => { api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: false } }); return {}; });
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "AI password reset reply" }));
+    await waitFor(() => expect(api.setActionSwitch).toHaveBeenCalledWith("password_reset", false));
+    expect(await screen.findByText("AI password reset reply is off.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "AI password reset reply" }).getAttribute("aria-checked")).toBe("false"));
+  });
 });
 
 describe("Settings page", () => {

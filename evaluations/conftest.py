@@ -150,6 +150,8 @@ def make_ticket(side_effect_cleanup):
         return tid
 
     yield _make
+    for tid in created:   # a ticket that another test ticket points to as "similar" cannot be deleted first
+        db.execute("UPDATE tickets SET similar_ticket_id=NULL WHERE similar_ticket_id=?", (tid,))
     for tid in created:
         db.execute("DELETE FROM outbox WHERE ticket_id=?", (tid,))
         db.execute("DELETE FROM replies WHERE ticket_id=?", (tid,))

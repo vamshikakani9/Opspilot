@@ -235,7 +235,7 @@ def test_a_reopened_ticket_is_never_decided_again_and_nothing_is_looked_up(world
     assert db.query("SELECT COUNT(*) AS n FROM audit_log WHERE ticket_id=? AND action='order_lookup'", (tid,))[0]["n"] == 0
 
 
-@pytest.mark.parametrize("kind", ["password_reset", "plan_change", "address_change", "invoice_resend", "none"])
+@pytest.mark.parametrize("kind", ["plan_change", "address_change", "invoice_resend", "none"])
 def test_the_other_action_intents_are_not_automated_yet(kind, world, make_ticket, monkeypatch):
     """Until their steps exist they follow the old rules: a needs_action ticket goes to a person, with no lookup."""
     number = world["order"](world["a"])
