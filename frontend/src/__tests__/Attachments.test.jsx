@@ -47,7 +47,7 @@ describe("Attachments on a ticket", () => {
     expect(screen.getByText("No attachments.")).toBeTruthy();
   });
 
-  it("lists each file with its size and whether Claude can read it", async () => {
+  it("lists each file with its size and whether the AI can read it", async () => {
     // Shared, not shared and unreadable-scan files are told apart, and images show a thumbnail.
     api.ticket.mockResolvedValue(detail([
       att({ id: 1, filename: "error.png" }),
@@ -59,24 +59,24 @@ describe("Attachments on a ticket", () => {
     await open();
     const rows = within(document.querySelector(".attachments")).getAllByRole("listitem").map((li) => li.textContent);
     expect(rows[0]).toContain("error.png");
-    expect(rows[0]).toContain("2 KB · Claude can read this");
-    expect(rows[1]).toContain("Not shared with Claude");
-    expect(rows[2]).toContain("Claude cannot read it (no text, looks like a scan)");
-    expect(rows[3]).toContain("PDF · 10 KB · Claude can read this");
+    expect(rows[0]).toContain("2 KB · The AI can read this");
+    expect(rows[1]).toContain("Not shared with the AI");
+    expect(rows[2]).toContain("The AI cannot read it (no text, looks like a scan)");
+    expect(rows[3]).toContain("PDF · 10 KB · The AI can read this");
     expect(screen.getByAltText("error.png").getAttribute("src")).toBe("/api/attachments/1");
     expect(screen.queryByAltText("invoice.pdf")).toBeNull();
     expect(screen.getByText("invoice.pdf").getAttribute("href")).toBe("/api/attachments/4");
   });
 
-  it("asks before Claude may read a file and warns that images are not masked", async () => {
+  it("asks before the AI may read a file and warns that images are not masked", async () => {
     // The box starts unticked, and the text changes with the choice.
     render(<Tickets user={LEAD} />);
     await open();
     choose(png());
-    expect(screen.getByLabelText("Let Claude read this file").checked).toBe(false);
-    expect(screen.getByText(/Not shared with Claude: only people can open the file/)).toBeTruthy();
-    fireEvent.click(screen.getByLabelText("Let Claude read this file"));
-    expect(screen.getByText(/Images are sent to Claude as they are, so personal data in a screenshot is not masked/)).toBeTruthy();
+    expect(screen.getByLabelText("Let the AI read this file").checked).toBe(false);
+    expect(screen.getByText(/Not shared with the AI: only people can open the file/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Let the AI read this file"));
+    expect(screen.getByText(/Images are sent to the AI as they are, so personal data in a screenshot is not masked/)).toBeTruthy();
   });
 
   it("adds a file without the tick by default and reloads the ticket", async () => {
@@ -99,7 +99,7 @@ describe("Attachments on a ticket", () => {
     await open();
     const file = pdf();
     choose(file);
-    fireEvent.click(screen.getByLabelText("Let Claude read this file"));
+    fireEvent.click(screen.getByLabelText("Let the AI read this file"));
     fireEvent.click(screen.getByText("Add"));
     await waitFor(() => expect(api.addAttachment).toHaveBeenCalledWith(1, file, true));
   });
@@ -120,7 +120,7 @@ describe("Attachments on a ticket", () => {
     render(<Tickets user={LEAD} />);
     await open();
     choose(pdf());
-    fireEvent.click(screen.getByLabelText("Let Claude read this file"));
+    fireEvent.click(screen.getByLabelText("Let the AI read this file"));
     fireEvent.click(screen.getByText("Add"));
     expect((await screen.findByRole("status")).textContent).toMatch(/invoice\.pdf: This PDF has no text layer/);
   });
@@ -151,7 +151,7 @@ describe("Attachments on a ticket", () => {
     await open();
     expect(await screen.findByText("Attachment added")).toBeTruthy();
     expect(screen.getByText("by Sam: Claude may read this file.")).toBeTruthy();
-    expect(screen.getByText("Attachments read by Claude")).toBeTruthy();
+    expect(screen.getByText("Attachments read by the AI")).toBeTruthy();
     expect(screen.getByText("Sent to Claude: 1 image(s) as they are")).toBeTruthy();
     expect(screen.getByText("Attachment removed")).toBeTruthy();
   });
@@ -176,7 +176,7 @@ describe("New ticket with attachments", () => {
     await fill();
     const [a, b] = [png(), pdf()];
     choose(a, b);
-    fireEvent.click(screen.getByLabelText("Let Claude read these files"));
+    fireEvent.click(screen.getByLabelText("Let the AI read these files"));
     fireEvent.click(screen.getByText("Create"));
     await waitFor(() => expect(api.ticket).toHaveBeenCalledWith(9));
     expect(api.createTicket).toHaveBeenCalledWith({ customer_email: "new@x.com", subject: "Help", body: "It broke" }, { defer: true });

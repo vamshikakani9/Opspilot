@@ -69,14 +69,14 @@ describe("App shell", () => {
 
   it("shows connection status in the sidebar", async () => {
     await shell();
-    expect(await screen.findByText("Claude API connected")).toBeTruthy();
+    expect(await screen.findByText("AI connected")).toBeTruthy();
     expect(screen.getByText("SQL Server connected")).toBeTruthy();
   });
 
   it("says when Claude or the database is not available", async () => {
     api.health.mockResolvedValue({ ...HEALTHY, anthropic_key: false, database: false });
     await shell();
-    expect(await screen.findByText("Claude API not configured")).toBeTruthy();
+    expect(await screen.findByText("AI not configured")).toBeTruthy();
     expect(screen.getByText("SQL Server unavailable")).toBeTruthy();
   });
 

@@ -224,7 +224,7 @@ describe("Tickets page", () => {
     expect(api.ticket).toHaveBeenCalledWith(1);
     expect(screen.getByText("I want my money back")).toBeTruthy();
     expect(screen.getByDisplayValue("Hello Ann")).toBeTruthy();
-    expect(screen.getByText("Draft reply by Claude · awaiting your approval")).toBeTruthy();
+    expect(screen.getByText("Draft reply by AI · awaiting your approval")).toBeTruthy();
   });
 
   it("shows the triage result and the guardrails next to the ticket", async () => {
@@ -232,7 +232,7 @@ describe("Tickets page", () => {
     render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByText("AI analysis").parentElement.textContent).toMatch(/BillingUrgentNegativeAnalysed|Category.*Billing.*Priority.*Urgent/);
-    expect(screen.getByText(/emails, phone numbers and card numbers are masked before text reaches Claude/)).toBeTruthy();
+    expect(screen.getByText(/emails, phone numbers and card numbers are masked before text reaches the AI/)).toBeTruthy();
     expect(screen.getByText(/No drafts yet/)).toBeTruthy();
   });
 

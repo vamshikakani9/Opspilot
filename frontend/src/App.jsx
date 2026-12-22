@@ -86,7 +86,7 @@ function Shell({ user, onSignOut }) {
         </nav>
         <div className="side-foot">
           <div className="status-box">
-            <Status label={h?.anthropic_key ? "Claude API connected" : "Claude API not configured"} ok={h?.anthropic_key} unknown={!h} />
+            <Status label={h?.anthropic_key ? "AI connected" : "AI not configured"} ok={h?.anthropic_key} unknown={!h} />
             <Status label={h?.database ? "SQL Server connected" : "SQL Server unavailable"} ok={h?.database} unknown={!h} />
           </div>
         </div>

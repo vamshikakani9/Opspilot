@@ -175,7 +175,7 @@ describe("Ticket page: assignment", () => {
     await open(LEAD, detail());
     const card = screen.getByText("Assignment").closest(".card");
     expect(card.textContent).toContain("Anita Rao");
-    expect(card.textContent).toContain("Assigned by Claude");
+    expect(card.textContent).toContain("Assigned by AI");
     expect(card.textContent).toContain("Billing is her main area.");
   });
 

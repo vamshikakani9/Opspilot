@@ -7,7 +7,7 @@ export function greeting(hour = new Date().getHours()) {
 }
 
 const STEPS = [
-  ["A ticket arrives", "Claude analyses its category, priority and tone."],
+  ["A ticket arrives", "The AI analyses its category, priority and tone."],
   ["A reply is drafted", "Using only your documents, with sources shown."],
   ["You approve it", "Nothing reaches a customer without a person."],
 ];
@@ -54,7 +54,7 @@ export default function Login({ onSignedIn }) {
           <div><div className="login-name">OpsPilot</div><div className="login-tag">AI Support Operations</div></div>
         </div>
         <div className="login-pitch">
-          <h1>Claude drafts.<br /><span>You decide.</span></h1>
+          <h1>AI drafts.<br /><span>You decide.</span></h1>
           <p>Support tickets are analysed in seconds and answered from your own documents. A person approves every reply.</p>
         </div>
         <ol className="login-steps" aria-label="How OpsPilot works">

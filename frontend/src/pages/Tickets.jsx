@@ -17,7 +17,7 @@ const FILTERS = [
 
 const isOpen = (t) => t.status !== "resolved";
 const CATEGORY_LIST = ["billing", "account", "shipping", "technical", "other"];
-const SOURCE_WORDS = { claude: "Assigned by Claude", fallback: "Assigned by the scoring rules (Claude's pick was not valid)", manual: "Assigned by a person" };
+const SOURCE_WORDS = { claude: "Assigned by AI", fallback: "Assigned by the scoring rules (the AI's pick was not valid)", manual: "Assigned by a person" };
 
 /** Says in words why an open ticket has no assignee: tickets from before auto-assignment have no source at all. */
 export function unassignedReason(t) {
@@ -37,11 +37,11 @@ const TABS = {
   needs: (t) => isOpen(t) && t.assigned_to == null,
 };
 
-const AI_WARNING = "Images are sent to Claude as they are, so personal data in a screenshot is not masked. "
+const AI_WARNING = "Images are sent to the AI as they are, so personal data in a screenshot is not masked. "
   + "PDFs are read as text, with emails, phone numbers and card numbers masked.";
 const FILE_TYPES = "image/png,image/jpeg,image/gif,image/webp,application/pdf";
 
-/** Picks screenshots or PDFs and asks whether Claude may read them. Files without the tick are kept for people only. */
+/** Picks screenshots or PDFs and asks whether the AI may read them. Files without the tick are kept for people only. */
 function AttachmentPicker({ files, onFiles, allowAi, onAllowAi }) {
   return (
     <div className="attach-pick">
@@ -51,10 +51,10 @@ function AttachmentPicker({ files, onFiles, allowAi, onAllowAi }) {
       {files.length > 0 && (
         <label className="check">
           <input type="checkbox" checked={allowAi} onChange={(e) => onAllowAi(e.target.checked)} />
-          Let Claude read {files.length === 1 ? "this file" : "these files"}
+          Let the AI read {files.length === 1 ? "this file" : "these files"}
         </label>
       )}
-      {files.length > 0 && <p className="meta">{allowAi ? AI_WARNING : "Not shared with Claude: only people can open the file."}</p>}
+      {files.length > 0 && <p className="meta">{allowAi ? AI_WARNING : "Not shared with the AI: only people can open the file."}</p>}
     </div>
   );
 }
@@ -405,7 +405,7 @@ function describeStep(s) {
     case "reply_from_docs": return { title: "Draft added from Ask Docs", note: `by ${s.actor}` };
     case "attachment_added": return { title: "Attachment added", note: `by ${s.actor}: ${s.outcome}` };
     case "attachment_deleted": return { title: "Attachment removed", note: `by ${s.actor}` };
-    case "attachments_sent": return { title: "Attachments read by Claude", note: s.outcome };
+    case "attachments_sent": return { title: "Attachments read by the AI", note: s.outcome };
     case "ticket_edited": return { title: "Edited", note: `by ${s.actor}: ${s.outcome}` };
     case "reply_approved": return { title: "Approved", note: `by ${s.actor}` };
     case "reply_rejected": return { title: "Rejected", note: `by ${s.actor}` };
@@ -533,7 +533,7 @@ function Attachments({ t, onChanged }) {
     if (!window.confirm(`Remove ${a.filename}?`)) return;
     try { await api.deleteAttachment(a.id); await onChanged(); } catch (x) { setError(x.message); }
   };
-  const access = (a) => (!a.allow_ai ? "Not shared with Claude" : a.kind === "pdf" && !a.has_text ? "Claude cannot read it (no text, looks like a scan)" : "Claude can read this");
+  const access = (a) => (!a.allow_ai ? "Not shared with the AI" : a.kind === "pdf" && !a.has_text ? "The AI cannot read it (no text, looks like a scan)" : "The AI can read this");
   return (
     <section className="attachments">
       <h3>Attachments</h3>
@@ -656,7 +656,7 @@ function TicketDetail({ id, onBack, isLead }) {
   // Rejects the draft and asks Claude for a new one; asks first if the reviewer has edited this draft, since edits are lost.
   const regenerate = (r) => {
     const edited = edit[r.id] !== undefined && edit[r.id] !== r.draft;
-    if (edited && !window.confirm("Discard your edits and have Claude write a new draft?")) return;
+    if (edited && !window.confirm("Discard your edits and have the AI write a new draft?")) return;
     run("regenerate", () => api.regenerate(r.id));
   };
   const back = <button className="link back" onClick={onBack}>← All tickets</button>;
@@ -708,11 +708,11 @@ function TicketDetail({ id, onBack, isLead }) {
           <Attachments t={t} onChanged={reload} />
           <AiReplyCard t={t} canDecide={canDecide} onChanged={reload} />
           <h3>Replies</h3>
-          {t.replies.filter((r) => !inCard(r)).length === 0 && <p className="empty">No drafts yet. “Draft reply” asks Claude to search the documents and write one for you to review.</p>}
+          {t.replies.filter((r) => !inCard(r)).length === 0 && <p className="empty">No drafts yet. “Draft reply” asks the AI to search the documents and write one for you to review.</p>}
           {t.replies.filter((r) => !inCard(r)).map((r) => (
             <div key={r.id} className={`card draft ${r.status}`}>
               <div className="draft-head">
-                <strong>{r.status === "pending" ? (t.auto_draft_state === "drafted" && r.id === t.auto_draft_reply_id ? "Drafted by AI, waiting for your approval" : "Draft reply by Claude · awaiting your approval") : "Reply"}</strong>
+                <strong>{r.status === "pending" ? (t.auto_draft_state === "drafted" && r.id === t.auto_draft_reply_id ? "Drafted by AI, waiting for your approval" : "Draft reply by AI · awaiting your approval") : "Reply"}</strong>
                 <span><span className={`pill ${r.status}`}>{r.status}</span>{r.reviewer && <span className="meta"> by {r.reviewer}</span>}</span>
               </div>
               {r.status === "pending" ? (
@@ -725,7 +725,7 @@ function TicketDetail({ id, onBack, isLead }) {
                       Approve &amp; send</button>
                     <button className="danger" disabled={!!busy || !canDecide}
                       onClick={() => run("reject", () => api.reject(r.id))}>Reject</button>
-                    <button disabled={!!busy || !canDecide} title="Reject this draft and have Claude write a new one"
+                    <button disabled={!!busy || !canDecide} title="Reject this draft and have the AI write a new one"
                       onClick={() => regenerate(r)}>{busy === "regenerate" ? "Drafting…" : "Regenerate"}</button>
                   </div>
                   {!canDecide && (
@@ -754,7 +754,7 @@ function TicketDetail({ id, onBack, isLead }) {
           </div>
           <AgentSteps steps={steps || []} />
           <p className="guardrails">
-            Guardrails: emails, phone numbers and card numbers are masked before text reaches Claude · ticket text is
+            Guardrails: emails, phone numbers and card numbers are masked before text reaches the AI · ticket text is
             treated as data, not instructions · nothing is sent until a person approves.
           </p>
         </aside>
