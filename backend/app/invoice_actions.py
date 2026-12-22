@@ -7,7 +7,7 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from . import auth, db, lumo, outbox
+from . import auth, db, lifecycle, lumo, outbox
 
 PROPOSAL_DAYS = 7
 PER_INVOICE_LIMIT = 3          # copies of one invoice per customer per UTC day
@@ -101,6 +101,7 @@ def _send(user: dict, inv: dict, aid: int, ticket_id: int | None) -> str:
         raise HTTPException(502, "We couldn't send the email just now. Please try again later.") from None
     db.audit(user["username"], "invoice_resent", f"action={aid} invoice={inv['invoice_number']}", ticket_id=ticket_id,
              outcome="Customer asked for a copy of an invoice, sent to the account email")
+    lifecycle.solve_by_action(ticket_id, user["username"])
     return mask_email(email)
 
 

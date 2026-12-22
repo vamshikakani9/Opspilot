@@ -297,3 +297,16 @@ def test_ops_sees_the_offer_read_only_with_the_order_number_and_cannot_act(world
     rows = api.get(f"/api/tickets/{tid}").json()["customer_actions"]
     assert rows[0]["kind"] == "change_address" and rows[0]["order"] == number
     assert api.post(f"/api/portal/address-actions/{aid}/confirm", json=NEW).status_code == 403
+
+
+def test_confirming_on_a_waiting_ticket_solves_it_as_the_customer_but_the_orders_page_touches_no_ticket(world, make_ticket, customer_api):
+    """The offer's ticket becomes resolved by the customer with an audit line in words; a self-service change has no ticket to solve."""
+    tid, aid, number = _offer(world, make_ticket)
+    other = world["ticket"](make_ticket, auto_reply_state="sent", status="waiting_customer")
+    customer_api.post(f"/api/portal/address-actions/{aid}/confirm", json=NEW)
+    assert db.query("SELECT status, resolved_by FROM tickets WHERE id=?", (tid,))[0] == {"status": "resolved", "resolved_by": "customer"}
+    row = db.query("SELECT actor, outcome FROM audit_log WHERE action='ticket_solved_by_action' AND ticket_id=?", (tid,))[0]
+    assert row["actor"] == "zz_test_customer" and row["outcome"] == "Solved: the customer confirmed the change"
+    n2 = world["order"]()
+    customer_api.post(f"/api/portal/orders/{n2}/address", json=NEW)
+    assert db.query("SELECT status FROM tickets WHERE id=?", (other,))[0]["status"] == "waiting_customer"

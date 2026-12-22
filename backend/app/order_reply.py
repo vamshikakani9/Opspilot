@@ -6,7 +6,7 @@ with the reason in words. Order status is a read: nothing here changes data or s
 """
 from datetime import datetime
 
-from . import db, lumo
+from . import action_settings, db, lumo
 
 ACTOR = "auto_reply"
 # What the customer can be told about each status; the other statuses (delayed, lost, returned) always go to a person.
@@ -15,9 +15,14 @@ STATUS_WORDS = {"placed": "placed, not packed yet", "packed": "packed, not shipp
 PERSON_WORDS = {"delayed": "delayed", "lost": "lost in transit", "returned": "returned"}
 
 
-def applies(t: dict) -> bool:
-    """Tells whether the AI read this ticket as an order status question (the only action intent that is automated so far)."""
+def intent(t: dict) -> bool:
+    """Tells whether the AI read this ticket as an order status question, whatever the switch says."""
     return t.get("action_intent") == "order_status"
+
+
+def applies(t: dict) -> bool:
+    """Tells whether this ticket takes the order status path: that intent and the lead's switch for it on."""
+    return intent(t) and action_settings.is_enabled("order_status")
 
 
 def fmt_date(iso: str | None) -> str | None:

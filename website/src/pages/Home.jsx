@@ -183,7 +183,7 @@ export default function Home() {
           <div className="wrap ask-band">
             <div className="ask-intro">
               <h2 className="h-sec">Ask Lumo <span className="ser">support.</span></h2>
-              <p>Quick answers come straight from our help guides. Anything about your order, payment or account goes to a person on our team.</p>
+              <p>Quick answers come straight from our help guides, and common requests such as order status, password, plan, address and invoices are handled straight away. Anything else, including payments and refunds, goes to our team.</p>
               <Link to="/help" className="link-ink">Browse the help centre →</Link>
             </div>
             <AskSupport />

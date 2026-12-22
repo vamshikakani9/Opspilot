@@ -49,5 +49,5 @@ def text(plan: dict) -> str:
     renew = f", which renews on {date}" if date else ""
     ends = f"so it ends on {date}" if date else "so it ends at the end of the current period"
     return (f"We found your {lumo.PLANS[plan['plan_code']]} plan{renew}. You can pause it for {plan_actions.PAUSE_DAYS} days, or cancel it {ends}. "
-            "Open this ticket on Lumo and choose what you want under \"Your AI Pro plan\": nothing changes until you confirm it there, "
+            "Choose below what you want: nothing changes until you confirm it there, "
             f"and you can undo it for {plan_actions.UNDO_HOURS} hours. You can also do this at any time from your account page.\n\n{config.AUTO_REPLY_FOOTER}")

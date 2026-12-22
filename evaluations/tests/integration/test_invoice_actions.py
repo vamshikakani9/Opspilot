@@ -230,3 +230,14 @@ def test_the_ticket_card_appears_only_after_the_reply_was_sent_and_ops_sees_it_r
     assert api.post(f"/api/portal/invoice-actions/{aid}/confirm").status_code == 403
     customer_api.post(f"/api/portal/invoice-actions/{aid}/confirm")
     assert customer_api.get(f"/api/portal/tickets/{tid}").json()["invoice_card"]["status"] == "confirmed"
+
+
+def test_sending_the_copy_solves_a_waiting_ticket_as_the_customer_but_declining_does_not(world, make_ticket, customer_api):
+    """Confirming resolves the ticket by the customer with an audit line in words; declining leaves it waiting."""
+    tid, aid, _n = _offer(world, make_ticket)
+    t2, dec, _n2 = _offer(world, make_ticket)
+    customer_api.post(f"/api/portal/invoice-actions/{dec}/decline")
+    assert db.query("SELECT status FROM tickets WHERE id=?", (t2,))[0]["status"] == "waiting_customer"
+    customer_api.post(f"/api/portal/invoice-actions/{aid}/confirm")
+    assert db.query("SELECT status, resolved_by FROM tickets WHERE id=?", (tid,))[0] == {"status": "resolved", "resolved_by": "customer"}
+    assert db.query("SELECT outcome FROM audit_log WHERE action='ticket_solved_by_action' AND ticket_id=?", (tid,))[0]["outcome"] == "Solved: the customer confirmed the change"

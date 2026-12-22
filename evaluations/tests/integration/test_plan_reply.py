@@ -174,7 +174,7 @@ def test_with_the_switch_off_there_is_no_offer(make_ticket, test_users, fake, le
 
 
 def test_the_card_appears_only_once_the_reply_is_sent_and_the_ticket_waits_for_the_customer(make_ticket, test_users, fake, customer_api):
-    """Eligible and held: no card. After the fixed sender sends it: the card, and the ticket waits for the customer."""
+    """Eligible and held: no card. After the fixed sender sends it: the card, and the ticket waits for the customer until they confirm the change, which solves it."""
     _plan(test_users)
     tid = _ticket(make_ticket, test_users)
     auto_reply.consider(tid)
@@ -186,4 +186,4 @@ def test_the_card_appears_only_once_the_reply_is_sent_and_the_ticket_waits_for_t
     card = customer_api.get(f"/api/portal/tickets/{tid}").json()["plan_card"]
     assert card["status"] == "proposed" and card["can_confirm"] is True
     done = customer_api.post(f"/api/portal/actions/{card['id']}/confirm", json={"choice": "pause"})
-    assert done.status_code == 200 and _row(tid)["status"] == "waiting_customer"
+    assert done.status_code == 200 and _row(tid)["status"] == "resolved" and _row(tid)["resolved_by"] == "customer"

@@ -21,6 +21,10 @@ export function SettingSwitch({ id, title, children, on, busy, onToggle, facts }
 
 // What each customer action switch controls, in plain words (the facts under the title, then the paragraph).
 const ACTION_TEXT = {
+  order_status: {
+    facts: ["The AI writes a short reply from the customer's own order only", "Delayed, lost or returned orders and refund wording go to a person", "Counts toward the customer's daily AI reply limit"],
+    about: "When on, a customer who asks where their order is gets an automatic reply built from their own order's status, carrier, tracking number and expected date. The reply goes through the same checks, hold and cancel as any AI reply.",
+  },
   password_reset: {
     facts: ["A fixed message that points to the Forgot password page", "The AI writes none of it and no email is sent from a ticket", "Goes through the same checks, hold and cancel as any AI reply"],
     about: "When on, a customer who asks to reset their password gets a short reply that tells them to use Forgot password on the Lumo sign-in page. The Forgot password page itself is always available to customers, whatever this switch says.",

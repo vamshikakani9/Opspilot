@@ -9,7 +9,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import auth, db, lumo, outbox
+from . import auth, db, lifecycle, lumo, outbox
 
 CHANGEABLE = ("placed", "packed")
 UNDO_HOURS = 24
@@ -194,6 +194,7 @@ def confirm(aid: int, body: AddressIn, user: dict = CUSTOMER):
              outcome="Customer changed the delivery address")
     _notify(user, f"Delivery address changed for {number}", f"The delivery address of order {number} was changed. You can undo this for {UNDO_HOURS} hours from the Orders page. "
             "If this was not you, please contact support right away.")
+    lifecycle.solve_by_action(a["ticket_id"], user["username"])
     return {"action": view(_one(aid, user["id"])), "message": f"The delivery address of {number} was updated."}
 
 

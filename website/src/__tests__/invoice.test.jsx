@@ -51,9 +51,10 @@ describe("invoices on the Account page", () => {
     await userEvent.click(within(box).getByRole("button", { name: "Yes, send it" }));
     expect(api.sendInvoice).toHaveBeenCalledWith("INV-1001");
     expect((await screen.findByRole("status")).textContent).toContain("was sent to p***@example.com");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("lets the customer back out, shows the server's reason, and hides the buttons with no email", async () => {
+  it("closes the confirm box after a send, lets the customer back out, shows the server's reason, and hides the buttons with no email", async () => {
     api.account.mockResolvedValue(ACCOUNT);
     api.sendInvoice.mockRejectedValue(new Error("This invoice was already sent to you three times today. Please try again tomorrow."));
     const { unmount } = site("/account");

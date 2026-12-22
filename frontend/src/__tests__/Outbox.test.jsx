@@ -29,6 +29,17 @@ describe("Outbox page", () => {
     expect(screen.getByText(/reset-password\?token=abc/)).toBeTruthy();
   });
 
+  it("labels each notice by its kind and tells a specialist where notices are", async () => {
+    api.outboxNotices.mockResolvedValue([{ ...NOTICE, id: 3, subject: "Delivery address changed for LUMO-20001", kind: "address_notice", body: "The delivery address of order LUMO-20001 was changed." },
+      { ...NOTICE, id: 4, subject: "Your Lumo invoice INV-1001", kind: "invoice_copy", body: "Invoice: INV-1001" }]);
+    const { unmount } = render(<Outbox isLead />);
+    expect(await screen.findByText(/Address change/)).toBeTruthy();
+    expect(screen.getByText(/Invoice copy/)).toBeTruthy();
+    unmount();
+    render(<Outbox />);
+    expect(await screen.findByText(/visible to the ops lead/)).toBeTruthy();
+  });
+
   it("says when no notice has been sent", async () => {
     api.outboxNotices.mockResolvedValue([]);
     render(<Outbox isLead />);

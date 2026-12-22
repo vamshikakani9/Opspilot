@@ -11,7 +11,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
-  api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false }, address_change: { title: "AI address change proposal", enabled: true }, invoice_resend: { title: "AI invoice resend proposal", enabled: true } });
+  api.actionSettings.mockResolvedValue({ order_status: { title: "AI order status reply", enabled: true }, password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false }, address_change: { title: "AI address change proposal", enabled: true }, invoice_resend: { title: "AI invoice resend proposal", enabled: true } });
 });
 
 describe("customer action switches", () => {
@@ -66,6 +66,16 @@ describe("invoice resend switch", () => {
     expect(await screen.findByRole("switch", { name: "AI invoice resend proposal" })).toBeTruthy();
     expect(screen.getByText(/only to the email on the customer's account/)).toBeTruthy();
     expect(screen.getByText(/Customers can always ask for a copy themselves from the Account page/)).toBeTruthy();
+  });
+});
+
+describe("all action switches", () => {
+  it("lists the order status, password reset, plan change, address change and invoice resend switches, each with a description", async () => {
+    render(<Settings />);
+    for (const name of ["AI order status reply", "AI password reset reply", "AI plan change proposal", "AI address change proposal", "AI invoice resend proposal"]) {
+      expect(await screen.findByRole("switch", { name })).toBeTruthy();
+    }
+    expect(screen.getByText(/gets an automatic reply built from their own order/)).toBeTruthy();
   });
 });
 

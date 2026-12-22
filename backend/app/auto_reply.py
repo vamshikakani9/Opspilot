@@ -90,8 +90,11 @@ def run_checks(t: dict) -> list[dict]:
     address_q = address_reply.applies(t)   # a request to change an order's delivery address: a fixed message; the customer types it on Lumo
     invoice_q = invoice_reply.applies(t)   # a request to resend an invoice: a fixed message; the customer confirms on Lumo
     special = order_q or reset_q or plan_q or address_q or invoice_q
+    fixed = reset_q or plan_q or address_q or invoice_q   # fixed replies (no AI) never count toward the daily limit of AI-written replies
     intent_ok = (special or t["intent"] == "informational") and (t["intent_confidence"] or 0) >= config.AUTO_REPLY_THRESHOLD
-    if password_reply.intent(t) and not reset_q:
+    if order_reply.intent(t) and not order_q:
+        intent_fail = "Not sent automatically: the order status reply is switched off"
+    elif password_reply.intent(t) and not reset_q:
         intent_fail = "Not sent automatically: the password reset reply is switched off"
     elif plan_reply.intent(t) and not plan_q:
         intent_fail = "Not sent automatically: the plan change proposal is switched off"
@@ -127,16 +130,17 @@ def run_checks(t: dict) -> list[dict]:
         _check("injection", not flags and t["injection_suspected"] is False, "No signs of instructions aimed at the AI",
                "Not sent automatically: the text looks like it is trying to instruct the AI"),
         _check("topic", phrase is None, "No blocked topic", f"Not sent automatically: it mentions a blocked topic (\"{(phrase or '').strip()}\")"),
-        _check("limit", today < config.AUTO_REPLY_PER_CUSTOMER_PER_DAY, "Under the customer's daily limit",
+        _check("limit", fixed or today < config.AUTO_REPLY_PER_CUSTOMER_PER_DAY,
+               "Fixed action replies have their own limits" if fixed else "Under the customer's daily limit",
                f"Not sent automatically: this customer already has {today} automatic replies today"),
     ]
 
 
 def _customer_count_today(t: dict) -> int:
-    """Counts this customer's automatic replies today (UTC) that are eligible, held or sent, by account or else by email."""
+    """Counts this customer's AI-written automatic replies today (UTC) that are eligible, held or sent, by account or else by email. Fixed action replies are not counted."""
     who, param = ("customer_user_id = ?", t["customer_user_id"]) if t["customer_user_id"] else ("customer_email = ?", t["customer_email"])
     return db.query(f"SELECT COUNT(*) AS n FROM tickets WHERE {who} AND id <> ? AND auto_reply_state IN ('eligible','held','sent') "
-                    "AND auto_reply_at >= CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)", (param, t["id"]))[0]["n"]
+                    "AND ISNULL(auto_reply_prompt, '') NOT LIKE 'fixed:%' AND auto_reply_at >= CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)", (param, t["id"]))[0]["n"]
 
 
 # ------------------------------------------------------------------ the reply

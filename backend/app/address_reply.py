@@ -32,6 +32,6 @@ def text(order: dict) -> str:
     """Returns the full fixed reply: the order and its state, where to type the new address (not in the ticket), the password and undo rules, then the footer."""
     state = order_reply.STATUS_WORDS[order["status"]]
     return (f"We found order {order['order_number']}, which is {state}. While an order has not shipped you can change its delivery address yourself. "
-            "Open this ticket on Lumo and choose \"Change delivery address\": type the new address in that form (please don't write it in this ticket) "
+            "Choose \"Change delivery address\" below and type the new address in that form (please don't write it in this ticket) "
             f"and confirm with your password. Nothing changes until you do, and you can undo it for {address_actions.UNDO_HOURS} hours. "
             f"You can also do this from your Orders page.\n\n{config.AUTO_REPLY_FOOTER}")

@@ -23,6 +23,19 @@ def mark_replied(ticket_id: int, extra_sets: str = "", params: tuple = ()) -> No
                f"{extra_sets} WHERE id=?", (*params, ticket_id))
 
 
+def solve_by_action(ticket_id: int | None, username: str) -> None:
+    """Resolves a ticket that waits for the customer once the customer confirms an action offered on it (plan, address or invoice copy),
+    as resolved by the customer, audited. A ticket that is not waiting, or no ticket at all (Account-page action), is left alone. Never raises."""
+    if ticket_id is None:
+        return
+    try:
+        if db.query("UPDATE tickets SET status='resolved', resolved_at=SYSUTCDATETIME(), resolved_by='customer' OUTPUT inserted.id AS id "
+                    "WHERE id=? AND status='waiting_customer'", (ticket_id,)):
+            db.audit(username, "ticket_solved_by_action", f"ticket={ticket_id}", ticket_id=ticket_id, outcome="Solved: the customer confirmed the change")
+    except Exception as e:  # noqa: BLE001
+        log.warning("solving after an action failed: %s: %s", type(e).__name__, e)
+
+
 def close_due() -> int:
     """Resolves every waiting ticket older than AUTO_CLOSE_MINUTES as auto_close, audited, and returns how many. Never raises.
     The single UPDATE is the claim: a ticket the customer just confirmed or reopened is no longer waiting, so it is skipped."""

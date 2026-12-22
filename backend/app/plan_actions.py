@@ -9,7 +9,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import auth, db, lumo, outbox
+from . import auth, db, lifecycle, lumo, outbox
 
 PAUSE_DAYS = 30
 UNDO_HOURS = 24
@@ -167,6 +167,7 @@ def confirm(aid: int, body: ChoiceIn, user: dict = CUSTOMER):
     db.audit(user["username"], "plan_action_confirmed", f"action={aid} choice={choice} subscription={sub_id}", ticket_id=a["ticket_id"],
              outcome=f"Customer confirmed: {choice} the plan")
     _notify(user, "Your Lumo AI Pro plan", _result_text(choice, current_plan(user["id"])))
+    lifecycle.solve_by_action(a["ticket_id"], user["username"])
     return _answer(aid, user)
 
 

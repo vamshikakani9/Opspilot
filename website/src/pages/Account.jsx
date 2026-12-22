@@ -22,7 +22,7 @@ export default function Account() {
     setBusy(true);
     setError("");
     setSent("");
-    try { const r = await call(); if (r && r.message) setSent(r.message); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    try { const r = await call(); if (r && r.message) setSent(r.message); await load(); return true; } catch (e) { setError(e.message); return false; } finally { setBusy(false); }
   }
   const plan = data && data.plan;
   return (

@@ -423,6 +423,24 @@ function describeStep(s) {
     case "auto_reply_blocked": return { title: "Not sent automatically", note: s.outcome };
     case "ticket_reopened": return { title: "Customer asked for more help", note: s.outcome };
     case "ticket_confirmed": return { title: "Customer confirmed it is solved", note: "" };
+    case "order_lookup": return { title: "Order looked up", note: s.outcome };
+    case "plan_lookup": return { title: "Plan looked up", note: s.outcome };
+    case "invoice_lookup": return { title: "Invoice looked up", note: s.outcome };
+    case "plan_action_proposed": return { title: "Pause or cancel offered", note: s.outcome };
+    case "plan_action_confirmed": return { title: "Plan change confirmed by the customer", note: s.outcome };
+    case "plan_action_declined": return { title: "Pause or cancel declined by the customer", note: s.outcome };
+    case "plan_action_undone": return { title: "Plan change undone by the customer", note: s.outcome };
+    case "plan_action_failed": return { title: "Plan change not made", note: s.outcome };
+    case "address_action_proposed": return { title: "Address change offered", note: s.outcome };
+    case "address_action_confirmed": return { title: "Address changed by the customer", note: s.outcome };
+    case "address_action_declined": return { title: "Address change declined by the customer", note: s.outcome };
+    case "address_action_undone": return { title: "Address change undone by the customer", note: s.outcome };
+    case "address_action_failed": return { title: "Address change not made", note: s.outcome };
+    case "invoice_action_proposed": return { title: "Invoice copy offered", note: s.outcome };
+    case "invoice_resent": return { title: "Invoice copy sent to the customer", note: s.outcome };
+    case "invoice_action_declined": return { title: "Invoice copy declined by the customer", note: s.outcome };
+    case "invoice_send_failed": return { title: "Invoice copy could not be sent", note: s.outcome };
+    case "ticket_solved_by_action": return { title: "Solved: the customer confirmed the change", note: "" };
     case "ticket_auto_closed": return { title: "Closed automatically", note: s.outcome };
     default: return { title: s.action.replace(/^tool:/, ""), mono: s.action.startsWith("tool:"), note: s.outcome || "" };
   }
@@ -773,7 +791,7 @@ function TicketDetail({ id, onBack, isLead }) {
           <AgentSteps steps={steps || []} />
           <p className="guardrails">
             Guardrails: emails, phone numbers and card numbers are masked before text reaches the AI · ticket text is
-            treated as data, not instructions · a person approves every reply, except simple questions answered from the help guides.
+            treated as data, not instructions · a person approves every reply, except simple questions answered from the help guides and actions the customer confirms themselves.
           </p>
         </aside>
       </div>

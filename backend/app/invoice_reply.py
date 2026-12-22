@@ -65,5 +65,5 @@ def lookup(t: dict) -> tuple[list[dict], dict | None]:
 def text(inv: dict) -> str:
     """Returns the full fixed reply: the invoice and its date, that a copy goes only to the account email after the customer confirms on Lumo, then the footer."""
     return (f"We found invoice {inv['invoice_number']}, dated {inv['issued_at'][:10]}. We can email you a copy at the address on your account. "
-            "Open this ticket on Lumo and choose \"Send me a copy\" to confirm; nothing is sent until you do, and it only ever goes to the email on your account. "
+            "Choose \"Send me a copy\" below to confirm; nothing is sent until you do, and it only ever goes to the email on your account. "
             f"You can also do this from your Account page.\n\n{config.AUTO_REPLY_FOOTER}")

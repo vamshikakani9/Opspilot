@@ -148,7 +148,7 @@ export default function TicketDetail() {
   async function planStep(call) {
     setBusy(true);
     setError("");
-    try { await call(); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    try { await call(); await load(); return true; } catch (e) { setError(e.message); return false; } finally { setBusy(false); }
   }
   const solved = () => answer(() => api.confirm(id), "Great, we've marked this as solved. Thanks for letting us know.");
   const reopen = () => answer(() => api.reopen(id, note.trim()), "Thanks. A person on our team will take it from here.");

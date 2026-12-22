@@ -287,8 +287,11 @@ a { color: inherit; }
 .order-facts dt { font-size: 13px; color: var(--muted-cream); }
 .order-facts dd { margin: 0; font-weight: 600; }
 .h-card { margin: 0 0 8px; font-size: 22px; letter-spacing: -0.02em; }
-.invoices li { display: grid; grid-template-columns: 90px 1fr auto auto; gap: 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+.invoices li { display: grid; grid-template-columns: 90px 1fr auto auto auto; gap: 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
 .invoices li:first-child { border-top: 0; }
 .inv-no { font-weight: 700; }
+.inv-send { min-height: 36px; padding: 0 16px; font-size: 14px; white-space: nowrap; }
+.invoices .inv-confirm { grid-column: 1 / -1; margin-top: 8px; }
+@media (max-width: 640px) { .invoices li { grid-template-columns: 1fr auto; } .inv-no, .inv-d { grid-column: 1 / -1; } }
 .inv-a { font-weight: 700; font-variant-numeric: tabular-nums; }
 .card + .card { margin-top: 16px; }

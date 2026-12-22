@@ -346,3 +346,17 @@ def test_migration_018_is_safe_to_apply_again():
     from app import config
     migrate.run(conn=config.DB_CONN)
     assert db.query("SELECT COUNT(*) AS n FROM sys.columns WHERE object_id=OBJECT_ID('dbo.tickets') AND name='action_intent'")[0]["n"] == 1
+
+
+def test_the_order_status_switch_turns_off_only_the_ai_order_reply(world, make_ticket, monkeypatch, lead_api):
+    """Off: an order status ticket goes to a person and says why, with no AI call; the switch is listed for the lead and defaults on in development."""
+    assert lead_api.get("/api/settings/actions").json()["order_status"] == {"title": "AI order status reply", "enabled": True}
+    assert lead_api.put("/api/settings/actions/order_status", json={"enabled": False}).status_code == 200
+    try:
+        number = world["order"](world["a"])
+        tid = world["ticket"](make_ticket, body=f"Where is {number}?")
+        fake = _fake(monkeypatch, _good(number))
+        auto_reply.consider(tid)
+        _blocked(tid, fake, "order status reply is switched off")
+    finally:
+        db.execute("DELETE FROM app_settings WHERE setting_key='action_order_status_enabled'")

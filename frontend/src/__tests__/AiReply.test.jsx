@@ -238,6 +238,20 @@ describe("the AI reply card", () => {
   });
 });
 
+describe("action steps in the ticket's step list", () => {
+  it("shows plain words instead of the technical audit names", async () => {
+    const names = ["order_lookup", "plan_lookup", "invoice_lookup", "plan_action_proposed", "plan_action_confirmed", "address_action_proposed", "address_action_confirmed",
+      "invoice_action_proposed", "invoice_resent", "ticket_solved_by_action"];
+    api.steps.mockResolvedValue(names.map((action, i) => ({ id: i + 1, action, outcome: "", created_at: "2026-01-01T00:00:00Z" })));
+    await open(SENT);
+    for (const w of ["Order looked up", "Plan looked up", "Invoice looked up", "Pause or cancel offered", "Plan change confirmed by the customer", "Address change offered",
+      "Address changed by the customer", "Invoice copy offered", "Invoice copy sent to the customer", "Solved: the customer confirmed the change"]) {
+      expect(await screen.findByText(w)).toBeTruthy();
+    }
+    for (const n of names) expect(screen.queryByText(n)).toBeNull();
+  });
+});
+
 describe("auto-draft on the ticket page", () => {
   const PENDING = { id: 90, status: "pending", source: null, draft: "We are looking into the double charge." };
 

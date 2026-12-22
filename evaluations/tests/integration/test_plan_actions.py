@@ -165,7 +165,7 @@ def test_confirming_an_offer_performs_the_chosen_change_and_audits_it_with_the_t
     assert a["status"] == "confirmed" and a["kind"] == "cancel_plan" and a["undo_until"] is not None
     row = db.query("SELECT actor, ticket_id FROM audit_log WHERE action='plan_action_confirmed' ORDER BY id DESC")[0]
     assert row["actor"] == "zz_test_customer" and row["ticket_id"] == tid
-    assert db.query("SELECT status FROM tickets WHERE id=?", (tid,))[0]["status"] == "waiting_customer"   # stays waiting until Yes or auto-close
+    assert db.query("SELECT status, resolved_by FROM tickets WHERE id=?", (tid,))[0] == {"status": "resolved", "resolved_by": "customer"}   # the customer confirmed the change
 
 
 def test_an_offer_works_once_and_declining_leaves_the_plan_alone(world, customer_api, make_ticket):

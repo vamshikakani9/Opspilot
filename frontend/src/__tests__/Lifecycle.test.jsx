@@ -98,8 +98,8 @@ describe("waiting on the customer, on the ticket page", () => {
     for (const w of ["Customer confirmed it is solved", "Closed automatically", "Anita Rao (AI): Billing is her area"]) expect(await screen.findByText(w)).toBeTruthy();
   });
 
-  it("says a person approves every reply except simple questions answered from the help guides", async () => {
+  it("says a person approves every reply except help-guide answers and actions the customer confirms", async () => {
     await open(T(12));
-    expect(screen.getByText(/a person approves every reply, except simple questions answered from the help guides/)).toBeTruthy();
+    expect(screen.getByText(/a person approves every reply, except simple questions answered from the help guides and actions the customer confirms themselves/)).toBeTruthy();
   });
 });
