@@ -105,6 +105,8 @@ What to say: "Only informational tickets, only when the lead switched this on, a
 
 ## Back up and restore the dev database
 
+**Before the demo:** stop the backend, restore `opspilot_demo_start.bak`, start the backend, check Settings (auto-reply ON, auto-draft ON).
+
 Take a backup before every rehearsal and before the demo (the file goes to SQL Server's Backup folder):
 
 ```powershell
