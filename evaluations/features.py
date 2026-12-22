@@ -73,6 +73,8 @@ FILE_FEATURE = {
     "test_auto_reply_logic.py": "auto_reply",
     "test_intent_logic.py": "triage",
     "test_portal.py": "portal",
+    "test_signup.py": "portal",
+    "test_help_articles.py": "documents",
     "test_team.py": "assignment",
     "test_mcp_tools.py": "analytics",
     "test_result_table.py": "analytics",

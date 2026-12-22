@@ -1,0 +1,77 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../api.js";
+import { TOPICS } from "../content.js";
+import Shell from "../Shell.jsx";
+
+/** Builds the ticket text from the description plus the optional order number and topic, so the support team sees them. */
+export function composeBody(description, orderNumber, topic) {
+  const extra = [orderNumber.trim() && `Order number: ${orderNumber.trim()}`, topic && `Topic: ${topic}`].filter(Boolean);
+  return extra.length ? `${description.trim()}\n\n${extra.join("\n")}` : description.trim();
+}
+
+/** The ticket form (sign-in required): subject, description, optional order number and topic; then a confirmation with the number. */
+export default function RaiseTicket() {
+  const [f, setF] = useState({ subject: "", description: "", order: "", topic: "" });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  /** Checks the lengths the API will check, then raises the ticket. */
+  async function submit(e) {
+    e.preventDefault();
+    setError("");
+    if (!f.subject.trim()) return setError("Add a short subject so we can find your ticket later.");
+    if (f.description.trim().length < 10) return setError("Tell us a little more (at least 10 characters).");
+    setBusy(true);
+    try {
+      setDone(await api.createTicket({ subject: f.subject.trim(), body: composeBody(f.description, f.order, f.topic) }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <Shell theme="light">
+        <main className="wrap narrow">
+          <h1 className="h-page">We've got <span className="ser">your ticket.</span></h1>
+          <div className="card confirm" role="status">
+            <p className="ticket-no">Ticket #{done.id}</p>
+            <p>{done.subject}</p>
+            <p className="hint">Quick questions are answered from our guides. Anything about your order or account goes to a person on our team. You can follow it in My tickets.</p>
+            <Link to={`/tickets/${done.id}`} className="pill p-ink self-start">View your ticket</Link>
+          </div>
+          <p className="aside"><Link to="/tickets">Go to My tickets</Link></p>
+        </main>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell theme="light">
+      <main className="wrap narrow">
+        <h1 className="h-page">Raise a <span className="ser">ticket</span></h1>
+        <p className="art-lead">Tell us what's going on. Please don't include card numbers or passwords.</p>
+        <form className="card form" onSubmit={submit} noValidate>
+          <label htmlFor="rs">Subject</label>
+          <input id="rs" maxLength={120} value={f.subject} onChange={set("subject")} required />
+          <label htmlFor="rd">Describe what's happening</label>
+          <textarea id="rd" rows={6} maxLength={4000} value={f.description} onChange={set("description")} required />
+          <label htmlFor="ro">Order number <span className="opt">(optional)</span></label>
+          <input id="ro" value={f.order} onChange={set("order")} />
+          <label htmlFor="rt">Topic <span className="opt">(optional)</span></label>
+          <select id="rt" value={f.topic} onChange={set("topic")}>
+            <option value="">Choose a topic</option>
+            {TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+          {error && <p role="alert" className="err">{error}</p>}
+          <button className="pill p-ink" type="submit" disabled={busy}>{busy ? "Sending…" : "Send ticket"}</button>
+        </form>
+      </main>
+    </Shell>
+  );
+}

@@ -126,3 +126,23 @@ def test_the_hold_in_use_is_within_range_and_demos_are_told_to_use_one_minute():
     from pathlib import Path
     assert 1 <= config.AUTO_REPLY_HOLD_MINUTES <= 60
     assert "AUTO_REPLY_HOLD_MINUTES=1" in (Path(__file__).parents[2] / "LIVE_RUN.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("text", ["The price is [PRICE].", "Battery life is [HRS] hours.", "Supports [LANGUAGES LIST].", "Arrives in [N] days.", "See [DATE]."])
+def test_a_reply_that_copies_a_help_article_gap_is_blocked(text):
+    """A [PRICE]-style placeholder in the reply is never shown to a customer."""
+    problem = auto_reply._reply_problem(text, [text], "")
+    assert problem and "placeholder" in problem
+
+
+@pytest.mark.parametrize("text", ["Live translation supports English and Spanish [1].", "Use the [Lumo] app, see [2].", "Open Settings [3] then Plan."])
+def test_citation_markers_and_ordinary_brackets_are_not_placeholders(text):
+    """Numbered citations and lower-case words in brackets do not trigger the placeholder check."""
+    assert auto_reply._reply_problem(text, [text], "") is None
+
+
+def test_origins_are_read_from_a_comma_separated_setting():
+    """The website origins come from config: blanks and trailing slashes are dropped, and an empty setting allows none."""
+    assert config.parse_origins(" http://a.test:1 , http://b.test:2/ ,") == ("http://a.test:1", "http://b.test:2")
+    assert config.parse_origins("") == () and config.parse_origins(None) == ()
+    assert "http://localhost:5174" in config.WEBSITE_ORIGINS

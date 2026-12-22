@@ -15,7 +15,7 @@ BAD = "Username or password is incorrect"
 LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DELETE", "/api/documents/{did}"),
              ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
              ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply")}
-PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout")}
+PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("POST", "/api/portal/signup")}
 ANY_SIGNED_IN = {("GET", "/api/auth/me")}
 # The customer portal: customers only. Ops users (specialist and lead) get 403 here.
 CUSTOMER_ONLY = {("GET", "/api/portal/tickets"), ("GET", "/api/portal/tickets/{tid}"), ("POST", "/api/portal/tickets"),
@@ -269,7 +269,8 @@ def test_every_route_checks_the_role(method, path, anon_api, customer_api, api, 
 # --------------------------------------------------------------------- origin guard
 @pytest.mark.parametrize("origin,allowed", [
     ("http://evil.example", False), ("null", False), ("http://localhost:5173", True),
-    ("http://127.0.0.1:5173", True), ("http://testserver", True), (None, True)])
+    ("http://127.0.0.1:5173", True), ("http://localhost:5174", True), ("http://127.0.0.1:5174", True),
+    ("http://localhost:5175", False), ("http://testserver", True), (None, True)])
 def test_a_data_changing_request_from_another_origin_is_refused(api, origin, allowed):
     """A POST whose Origin is another site gets 403; the app's own origins and no Origin pass."""
     r = api.post("/api/auth/logout", headers={"Origin": origin} if origin else {})

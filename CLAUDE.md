@@ -15,6 +15,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - Lint: `.\.venv\Scripts\python -m ruff check backend mcp_server db evaluations` (`ruff.toml`). CI: `.github/workflows/ci.yml`.
 - Backend: `cd backend; ..\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000`.
 - Frontend: `cd frontend; npm install; npm run dev` (port 5173, proxies `/api` to 8000); `npm run build`; `npm test`.
+- Lumo website (BR-26, the demo customer site): `cd website; npm install; npm run dev` (port 5174, proxies `/api` to 8000); `npm run build`; `npm test`. Help articles: `website/content/help/*.md`; load them into Documents with `python db\load_help_articles.py` (needs `OPSPILOT_LEAD_PASSWORD`).
 - Tests (in `evaluations/`): `cd evaluations; ..\.venv\Scripts\python -m pytest`. They run on the separate `opspilot_test` database (built automatically; the run aborts if the name does not end in `_test`), never on `opspilot`. Live evals call real Claude and cost money: skipped unless `RUN_LIVE_EVALS=1` and a real key; never run them without the user's say-so.
 - **Before deploying or adding a feature:** `cd evaluations; ..\.venv\Scripts\python run_report.py` (exit 0 only for PASS). Every test file must be listed in `evaluations/features.py`. Never hand-edit reports. Details, eval runs and live-eval cost: `.claude/rules/tests.md`.
 
@@ -32,6 +33,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - Prompts are versioned in `backend/prompts/<name>/<version>.md`: never edit a released version; add a new one and switch `manifest.json`. Never inline prompt text in Python.
 - Sign-in (`backend/app/auth.py`): every `/api` route except health and login needs a session cookie and a role (`require_ops`, `require_lead`); the signed-in username is the audit actor, never a typed name. Customers get 403 on ops routes.
 - All state-changing actions write to `audit_log` via `db.audit`. DB: Windows auth to `.\SQLEXPRESS`, database `opspilot` (override with `DB_CONN`).
+- Lumo website: `website/` is a separate React app with no OpsPilot branding; it only calls the customer API (`/api/portal/*`, `/api/auth/*`) and customers never see AI details.
 - Frontend: `src/pages/*`, `src/api.js` (all backend calls), `src/components.jsx`, `src/hooks.js`, `App.jsx` (sidebar shell).
 
 ## Never break (kept here because scoped rules are dropped after `/compact`)
@@ -57,6 +59,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - `feature-assignment`: ops profiles, assignment rules and scoring, atomic assign, Needs a lead (never-break lines; details in `docs/assignment-scoring.md`).
 - `feature-tickets`: triage summary/steps, auto-triage, batch triage, retry, edit, regenerate, customer history, sending, sign-in actor.
 - `feature-documents`: document upload, doc search, Ask Docs, Use in a reply.
+- `feature-website`: the Lumo customer website, customer sign-up, the help articles and their loader.
 - `feature-analytics`: analytics API, table and chart.
 - `feature-attachments`: ticket attachments, consent, attachment evals.
 - `repo-tooling`: Claude Code hooks, plugin, scoped rules, project skills.

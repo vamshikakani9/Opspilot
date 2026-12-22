@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import db
-from .config import COOKIE_SECURE
+from .config import COOKIE_SECURE, WEBSITE_ORIGINS
 
 log = logging.getLogger("opspilot")
 
@@ -28,8 +28,9 @@ REMEMBER_DAYS = 7         # fixed from sign-in
 TOUCH_SECONDS = 60        # a sliding session is extended at most this often
 OPS_ROLES = ("ops_specialist", "ops_lead")
 BAD_LOGIN = "Username or password is incorrect"
-# Origins the browser app is served from (the Vite dev server); a request from anywhere else that changes data is refused.
-APP_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
+# Origins the browser apps are served from (the OpsPilot and Lumo website Vite servers, the latter from config); a request
+# from anywhere else that changes data is refused.
+APP_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173", *WEBSITE_ORIGINS}
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 

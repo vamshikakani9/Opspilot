@@ -27,6 +27,8 @@ _PROMISES = [
     (re.compile(rf"\b\d{{4}}-\d{{2}}-\d{{2}}\b|\b\d{{1,2}}[/.]\d{{1,2}}[/.]\d{{2,4}}\b|\b\d{{1,2}}/\d{{1,2}}\b"
                 rf"|\b{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b|\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}\b", re.I), "names a calendar date"),
 ]
+# A [PRICE]-style gap left in a help article: a reply that copies one would show it to the customer, so it is blocked.
+_PLACEHOLDER = re.compile(r"\[[A-Z][A-Z0-9 ]{0,30}\]")
 _TIMEFRAME = re.compile(r"\bwithin\s+\d+(?:\s*-\s*\d+)?\s+(?:calendar\s+|working\s+|business\s+)?(?:minutes?|hours?|days?|weeks?)\b", re.I)
 
 
@@ -142,6 +144,8 @@ def _reply_problem(answer: str, cited_texts: list[str], customer_email: str) -> 
     for m in _TIMEFRAME.finditer(answer):
         if _norm(m.group(0)) not in sources:
             return f"the reply gives a time frame (\"{m.group(0)}\") that no cited document states"
+    if _PLACEHOLDER.search(answer):
+        return f"the reply contains an unfilled placeholder (\"{_PLACEHOLDER.search(answer).group(0)}\")"
     if customer_email and customer_email.lower() in answer.lower():
         return "the reply contains the customer's email address"
     if redaction.redact_pii(answer) != answer:

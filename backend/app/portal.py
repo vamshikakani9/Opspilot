@@ -3,14 +3,18 @@
 Every response here is built from named columns, never SELECT *, so internal fields (category, priority, summary, assignee,
 reasons, drafts, reviewer names, raw status) cannot reach a customer by accident. Another customer's id is a plain 404.
 """
+import re
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+import pyodbc
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from security import redaction
 
 from . import assignment, attachments, auth, db
+from .config import COOKIE_SECURE
 
 DAILY_LIMIT = 10          # tickets a customer may raise per UTC day
 MAX_SUBJECT = 120
@@ -24,6 +28,21 @@ ops_router = APIRouter(prefix="/api/customers", tags=["portal"], dependencies=[D
 
 _TICKET = ("SELECT t.id, t.subject, t.category, t.created_at, t.assigned_at, t.resolved_at, "
            "(SELECT MAX(r.decided_at) FROM replies r WHERE r.ticket_id = t.id AND r.status = 'sent') AS replied_at FROM tickets t ")
+
+
+SIGNUP_MIN_PASSWORD = 8
+SIGNUP_TRIES = 5          # sign-up attempts one address may make in the window, successful or not
+SIGNUP_WINDOW_MINUTES = 10
+SIGNUP_REFUSED = "We couldn't create that account. Try a different username or email, or sign in."
+_USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class SignupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=200)
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=auth.MAX_PASSWORD)
 
 
 def team_label(category: str | None) -> str:
@@ -68,6 +87,45 @@ def _detail(ticket_id: int, user_id: int) -> dict:
             "replies": [{"text": r["draft"], "sent_at": _iso(r["decided_at"]), "by_ai": r["source"] == "ai"} for r in replies],
             "can_reopen": row["raw_status"] == "resolved" and row["auto_reply_state"] == "sent",
             "attachments": files}
+
+
+def _signup_throttled(key: str) -> bool:
+    """Records this sign-up attempt for the caller and says whether it already made too many in the window.
+    Counted in login_attempts under a key no username can have (it contains a colon)."""
+    used = db.query("SELECT COUNT(*) AS n FROM login_attempts WHERE username = ? AND created_at > DATEADD(MINUTE, ?, SYSUTCDATETIME())",
+                    (key, -SIGNUP_WINDOW_MINUTES))[0]["n"]
+    db.execute("INSERT login_attempts (username, succeeded) VALUES (?, 0)", (key,))
+    return used >= SIGNUP_TRIES
+
+
+@router.post("/signup", status_code=201)
+def signup(body: SignupIn, request: Request, response: Response):
+    """Creates a customer account (never an ops role) and signs it in. For the demo there is no email check, see docs/decisions.md.
+    A taken username or email gets one generic message, so the form cannot be used to find out who has an account."""
+    host = request.client.host if request.client else "unknown"
+    if _signup_throttled(f"signup:{host}"[:64]):
+        raise HTTPException(429, "Too many sign-up attempts. Please try again in a few minutes.", headers={"Retry-After": str(SIGNUP_WINDOW_MINUTES * 60)})
+    name, email, username = body.name.strip(), body.email.strip().lower(), body.username.strip().lower()
+    if not name:
+        raise HTTPException(422, "Enter your name.")
+    if not _EMAIL.match(email):
+        raise HTTPException(422, "Enter a valid email address.")
+    if not _USERNAME.match(username):
+        raise HTTPException(422, "Choose a username of 3 to 32 letters, numbers, dots, dashes or underscores.")
+    if len(body.password) < SIGNUP_MIN_PASSWORD:
+        raise HTTPException(422, f"Choose a password of at least {SIGNUP_MIN_PASSWORD} characters.")
+    hashed = auth.hash_password(body.password)  # always hashed, so a taken name costs the same time as a free one
+    if db.query("SELECT 1 AS x FROM users WHERE username = ? OR LOWER(email) = ?", (username, email)):
+        raise HTTPException(409, SIGNUP_REFUSED)
+    try:
+        uid = db.execute("INSERT users (username, display_name, password_hash, role, email) VALUES (?,?,?, 'customer', ?)",
+                         (username, name, hashed, email))
+    except pyodbc.IntegrityError as e:  # two sign-ups with the same name at once: the unique index decides
+        raise HTTPException(409, SIGNUP_REFUSED) from e
+    token = auth.create_session(uid)
+    response.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", secure=COOKIE_SECURE, path="/")
+    db.audit(username, "customer_signup", f"user={uid}")
+    return {"id": uid, "username": username, "display_name": name, "role": "customer"}
 
 
 @router.get("/tickets")

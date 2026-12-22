@@ -151,3 +151,16 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - Migration 014 adds `replies.source`, `replies.send_after`, an index for due rows and a unique index allowing one AI reply in flight per ticket.
 
 **Affects.** `auto_send.py`, `auto_reply.py` (unchanged module boundary), `main.py` (routes, lifespan, 409 guards, seconds-left field), `portal.py` (reopen, `by_ai`, `can_reopen`), `config.py`, migration 014, CLAUDE.md and rule files, `LIVE_RUN.md`.
+
+
+## BR-26: the Lumo customer website and sign-up (demo)
+
+- **Separate app, no branding link.** `website/` is its own React + Vite app (port 5174) for the fictional Lumo brand; it shows no OpsPilot branding and calls only the existing customer API (login, logout, me, create ticket, list, detail, reopen) through a Vite proxy so cookies stay first-party. Portal response shapes are unchanged. The optional order number and topic on the ticket form are written into the ticket text, so no API field was added.
+- **Origin.** `WEBSITE_ORIGINS` (config, env-overridable; default `localhost:5174` and `127.0.0.1:5174`) joins the origin guard and CORS. Nothing else in auth changed.
+- **Cookie sharing.** Both apps use the cookie `opspilot_session`, and cookies ignore ports, so on one host the second sign-in replaces the first. Demos open the website at `http://127.0.0.1:5174` and OpsPilot at `http://localhost:5173`. The website treats a signed-in team member as signed out.
+- **Sign-up (`POST /api/portal/signup`).** Customer accounts only. **No email verification: this is a demo**, so anyone can create an account with any email address; a real launch needs verification before an account can raise tickets. Password minimum 8 (sign-up only; the login rule is unchanged, so seeded demo accounts still work). Rate limit 5 per address per 10 minutes, kept in `login_attempts` (no migration); behind the Vite proxy every visitor shares one address, which is fine for a demo and must be revisited behind a real proxy. One generic message for a taken username or email.
+- **Help articles are the single source** for the website and for auto-reply, loaded as documents titled `Lumo Help: <title>` by an idempotent loader that uses the lead-only API (audited) and never touches other documents. An updated article is replaced (new document id).
+- **Invented demo facts.** Supported languages (English, Spanish, Japanese, French, Hindi, the four on the home page plus English) and "within 3-5 working days" delivery are made up so the two demo questions get a full answer; every other gap stays a `[PLACEHOLDER]`. New auto-reply check: a reply containing a `[PLACEHOLDER]` is blocked, so a gap can never reach a customer. Replace the invented facts before any real use.
+- Intentionally not done here: a shared password-strength list, email on sign-up, CAPTCHA.
+
+**Affects.** `website/`, `db/load_help_articles.py`, `portal.py` (signup), `auth.py` (`APP_ORIGINS`), `config.py` (`WEBSITE_ORIGINS`), `main.py` (CORS), `auto_reply.py` (placeholder check), `test_signup.py`, `test_help_articles.py`, CI (website job).

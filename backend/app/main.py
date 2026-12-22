@@ -29,6 +29,7 @@ from . import (
     auto_reply,
     auto_send,
     batch,
+    config,
     cost_cap,
     db,
     extract,
@@ -102,7 +103,7 @@ app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(auto_send.router)    # BR-24: cancel or edit a held AI reply, and the lead's auto-reply switch
 app.include_router(usage_router, dependencies=[Depends(auth.require_lead)])  # usage and cost: ops lead only
 app.middleware("http")(auth.origin_guard)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", *config.WEBSITE_ORIGINS],
                    allow_methods=["*"], allow_headers=["*"])
 
 OPS_USER = Depends(auth.require_ops)    # specialists and the ops lead; as a parameter it also gives the signed-in user

@@ -81,3 +81,13 @@ AUTO_REPLY_HOLD_MINUTES = parse_hold_minutes(os.getenv("AUTO_REPLY_HOLD_MINUTES"
 AUTO_REPLY_POLL_SECONDS = 15
 # The background sender; the tests switch it off and call send_due() themselves.
 AUTO_REPLY_POLLER = os.getenv("AUTO_REPLY_POLLER", "1").strip().lower() not in ("0", "false", "no", "off", "")
+
+
+def parse_origins(raw: str | None) -> tuple[str, ...]:
+    """Reads a comma separated list of origins (scheme://host:port), dropping blanks and any trailing slash."""
+    return tuple(o.strip().rstrip("/") for o in (raw or "").split(",") if o.strip())
+
+
+# Other sites allowed to send data-changing requests with the session cookie. The Lumo website runs on 5174; set
+# WEBSITE_ORIGINS (comma separated) to change it, or to "" to allow none.
+WEBSITE_ORIGINS = parse_origins(os.getenv("WEBSITE_ORIGINS", "http://localhost:5174,http://127.0.0.1:5174"))
