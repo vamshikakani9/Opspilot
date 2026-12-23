@@ -69,6 +69,13 @@ describe("Settings page", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Cannot reach the backend.");
   });
 
+  it("says Sent straight away when no hold is set", async () => {
+    api.autoReplySettings.mockResolvedValue({ ...VIEW, enabled: true, hold_minutes: 0 });
+    render(<Settings />);
+    expect(await screen.findByText("Sent straight away")).toBeTruthy();
+    expect(screen.queryByText(/Held 0 min/)).toBeNull();
+  });
+
   it("shows the AI follow-up switch and turns it off through the API", async () => {
     api.setReopenFollowup.mockImplementation(async () => { api.reopenFollowupSettings.mockResolvedValue({ enabled: false }); return {}; });
     render(<Settings />);

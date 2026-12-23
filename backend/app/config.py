@@ -68,12 +68,12 @@ AUTO_REPLY_FOOTER = "Not quite right? Use the buttons below your reply."
 
 
 def parse_hold_minutes(raw: str | None) -> int:
-    """Reads the auto-reply hold in minutes: 1 to 60, else the default 5 (a blank, non-numeric or out-of-range value never means 0)."""
+    """Reads the auto-reply hold in minutes: 0 (send straight away) to 60, else the default 5 (a blank, non-numeric or out-of-range value never means 0)."""
     try:
         value = int((raw or "").strip())
     except ValueError:
         return 5
-    return value if 1 <= value <= 60 else 5
+    return value if 0 <= value <= 60 else 5
 
 
 def parse_close_minutes(raw: str | None) -> int:
@@ -97,7 +97,7 @@ def parse_reopen_days(raw: str | None) -> int:
 # BR-32: a ticket whose reply was sent waits this long for the customer, then closes by itself. Demos use 1.
 AUTO_CLOSE_MINUTES = parse_close_minutes(os.getenv("AUTO_CLOSE_MINUTES"))
 REOPEN_DAYS = parse_reopen_days(os.getenv("REOPEN_DAYS"))
-# How long an AI reply waits before it is sent, during which the assignee or the lead can Cancel or Edit it. Demos use 1.
+# How long an AI reply waits before it is sent, during which the assignee or the lead can Cancel or Edit it. 0 sends straight after the checks. Demos use 1.
 AUTO_REPLY_HOLD_MINUTES = parse_hold_minutes(os.getenv("AUTO_REPLY_HOLD_MINUTES"))
 
 

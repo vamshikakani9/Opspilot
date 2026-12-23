@@ -29,6 +29,7 @@ _thread: threading.Thread | None = None
 # ------------------------------------------------------------------ hold
 def hold(tid: int) -> int | None:
     """Turns an eligible ticket into a held reply (a replies row waiting until send_after) and returns its id, else None.
+    With AUTO_REPLY_HOLD_MINUTES=0 it is sent at once through the same claim (no held step is audited).
     Never raises; if the hold cannot be stored the ticket is closed as blocked so it follows the normal human flow."""
     try:
         if not db.query("UPDATE tickets SET auto_reply_state='held' OUTPUT inserted.id AS id WHERE id=? AND auto_reply_state='eligible'", (tid,)):
@@ -41,6 +42,9 @@ def hold(tid: int) -> int | None:
         rid = db.execute("INSERT replies (ticket_id, draft, sources, status, source, send_after) "
                          "VALUES (?,?,?, 'held', 'ai', DATEADD(MINUTE, ?, SYSUTCDATETIME()))",
                          (tid, t["auto_reply_text"], json.dumps(ids), config.AUTO_REPLY_HOLD_MINUTES))
+        if config.AUTO_REPLY_HOLD_MINUTES == 0:   # no hold set: no held step, the same atomic claim sends it right now
+            send_due(only=rid)
+            return rid
         db.audit(ACTOR, "auto_reply_held", f"ticket={tid} reply={rid} hold_minutes={config.AUTO_REPLY_HOLD_MINUTES}", ticket_id=tid,
                  outcome=f"Held for {config.AUTO_REPLY_HOLD_MINUTES} minute{"" if config.AUTO_REPLY_HOLD_MINUTES == 1 else "s"}; the assignee or the ops lead can cancel or edit it before it is sent")
         return rid
@@ -62,9 +66,12 @@ def _finish_sent(reply: dict, ticket: dict) -> None:
     lifecycle.mark_replied(ticket["id"], ", auto_reply_state='sent'")
     docs = [s["id"] for s in json.loads(ticket["auto_reply_sources"] or "[]")]
     followup = bool(ticket.get("reopened_at"))   # only the one follow-up after a reopen is ever sent for a reopened ticket
-    db.audit(ACTOR, "auto_reply_followup_sent" if followup else "auto_reply_sent", json.dumps({"ticket_id": ticket["id"], "reply": reply["id"], "documents": docs,
+    now = config.AUTO_REPLY_HOLD_MINUTES == 0
+    db.audit(ACTOR, "auto_reply_followup_sent" if followup else "auto_reply_sent_now" if now else "auto_reply_sent", json.dumps({"ticket_id": ticket["id"], "reply": reply["id"], "documents": docs,
              "confidence": ticket["auto_reply_confidence"], "model": ticket["auto_reply_model"], "prompts": ticket["auto_reply_prompt"]}),
-             ticket_id=ticket["id"], outcome=("Follow-up sent by the AI after the hold, answering the customer's note; " if followup else "Answered by the AI after the hold; ") + "the ticket now waits for the customer")
+             ticket_id=ticket["id"], outcome=(("Follow-up sent by the AI, answering the customer's note; " if followup else "AI reply sent straight away (no hold set); ") if now
+                      else ("Follow-up sent by the AI after the hold, answering the customer's note; " if followup else "Answered by the AI after the hold; "))
+             + "the ticket now waits for the customer")
 
 
 def _fail(reply: dict, ticket_id: int, reason: str) -> None:
@@ -97,13 +104,13 @@ def _send_one(reply_id: int) -> bool:
     return True
 
 
-def send_due() -> int:
-    """Sends every held AI reply whose hold has ended and returns how many were sent. Never raises.
+def send_due(only: int | None = None) -> int:
+    """Sends every held AI reply whose hold has ended (or just reply `only`) and returns how many were sent. Never raises.
     The claim is one UPDATE, so two runners (or a restart mid-run) cannot send the same reply twice."""
     sent = 0
     try:
         due = db.query("UPDATE replies SET status='sending' OUTPUT inserted.id AS id WHERE status='held' AND source='ai' "
-                       "AND send_after <= SYSUTCDATETIME()")
+                       "AND send_after <= SYSUTCDATETIME()" + ("" if only is None else " AND id = ?"), () if only is None else (only,))
     except Exception:  # noqa: BLE001
         return 0
     for row in due:

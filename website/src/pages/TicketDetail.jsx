@@ -78,7 +78,7 @@ export default function TicketDetail() {
     }
   }
   const solved = () => answer(() => api.confirm(id), "Great, we've marked this as solved. Thanks for letting us know.");
-  const reopen = () => answer(() => api.reopen(id, note.trim()), "Thanks. A person on our team will take it from here.");
+  const reopen = () => answer(() => api.reopen(id, note.trim()), "Thanks, we're looking at your question.");
 
   return (
     <Shell theme="light">

@@ -115,6 +115,16 @@ def test_the_follow_up_is_sent_only_by_the_fixed_sender_and_audited_as_a_follow_
     assert db.query("SELECT COUNT(*) AS n FROM outbox WHERE ticket_id=?", (waiting,))[0]["n"] == 1
 
 
+def test_the_follow_up_with_no_hold_is_sent_straight_away_by_the_same_sender(waiting, customer_api, monkeypatch):
+    """With AUTO_REPLY_HOLD_MINUTES=0 the one follow-up goes out right after the checks, once, with no held step."""
+    monkeypatch.setattr(config, "AUTO_REPLY_HOLD_MINUTES", 0)
+    _install(monkeypatch, _triage(), FOLLOWUP)
+    _reopen(customer_api, waiting)
+    assert len(_replies(waiting, "sent")) == 2 and not _replies(waiting, "held") and not _replies(waiting, "pending")
+    assert _audits(waiting, "auto_reply_followup_sent") and not _audits(waiting, "auto_reply_held")
+    assert db.query("SELECT COUNT(*) AS n FROM outbox WHERE ticket_id=?", (waiting,))[0]["n"] == 1
+
+
 def test_a_second_reopen_goes_to_a_person_with_a_draft(waiting, customer_api, monkeypatch):
     """The AI gets one follow-up per ticket: after an earlier reopen the same new question gets a draft, not an auto-reply."""
     db.audit("someone", "ticket_reopened", f"ticket={waiting}", ticket_id=waiting)

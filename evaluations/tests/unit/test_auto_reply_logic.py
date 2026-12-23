@@ -114,10 +114,10 @@ def test_the_footer_and_limits_live_in_config():
     assert config.AUTO_REPLY_CHECKING_STALE_MINUTES == 10
 
 
-@pytest.mark.parametrize("raw,expected", [(None, 5), ("", 5), ("  ", 5), ("abc", 5), ("1.5", 5), ("0", 5), ("-3", 5), ("61", 5), ("1000", 5),
+@pytest.mark.parametrize("raw,expected", [(None, 5), ("", 5), ("  ", 5), ("abc", 5), ("1.5", 5), ("0", 0), ("-3", 5), ("61", 5), ("1000", 5),
                                           ("1", 1), ("60", 60), (" 7 ", 7), ("5", 5)])
-def test_the_hold_minutes_setting_accepts_1_to_60_and_otherwise_falls_back_to_5(raw, expected):
-    """AUTO_REPLY_HOLD_MINUTES is read from the environment; bad or out-of-range values give the default, never 0."""
+def test_the_hold_minutes_setting_accepts_0_to_60_and_otherwise_falls_back_to_5(raw, expected):
+    """AUTO_REPLY_HOLD_MINUTES is read from the environment (0 = straight away); a blank, non-numeric or out-of-range value gives 5, never 0."""
     assert config.parse_hold_minutes(raw) == expected
 
 

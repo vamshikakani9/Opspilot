@@ -57,7 +57,7 @@ export default function Settings() {
       {!s && !error && <p className="meta" role="status">Loading…</p>}
       {s && (
         <SettingSwitch id="auto-reply" title="AI auto-reply" on={s.enabled} busy={busy} onToggle={toggle}
-          facts={[`Needs ${Math.round(s.threshold * 100)}% confidence that it is a plain question`, `Held ${s.hold_minutes} min before sending`,
+          facts={[`Needs ${Math.round(s.threshold * 100)}% confidence that it is a plain question`, (s.hold_minutes === 0 ? "Sent straight away" : `Held ${s.hold_minutes} min before sending`),
             `At most ${s.per_customer_limit} per customer per day`, `Today: ${s.today.eligible} ready, ${s.today.held} held, ${s.today.sent} sent`]}>
           When on, a simple question from a customer (nothing about money, accounts or complaints) is answered by the AI from the help documents.
           The reply waits a few minutes so the assignee or you can cancel or edit it, then it is sent automatically. When off, a person writes every reply.

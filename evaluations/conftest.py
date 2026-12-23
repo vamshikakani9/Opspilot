@@ -26,6 +26,8 @@ import testdb  # noqa: E402  (db/ is on the path above; pure string handling, sa
 # The tests never touch the dev database: DB_CONN is replaced by the _test one before app.config is imported.
 os.environ["DB_CONN"] = testdb.test_conn(os.environ.get("TEST_DB_CONN") or os.environ.get("DB_CONN"))
 os.environ["ENV"] = "development"  # lets the test database get the DEMO ONLY users; only reached for a _test database
+os.environ["AUTO_REPLY_HOLD_MINUTES"] = "5"  # a hold set in a developer's own settings must not change what the tests expect
+os.environ["SIGNUP_RATE_LIMIT_PER_HOUR"] = "30"  # likewise for the sign-up limit
 if not testdb.is_test_database(os.environ["DB_CONN"]):
     pytest.exit(f"Refusing to run: the test database name must end in {testdb.SUFFIX}, got {testdb.database_name(os.environ['DB_CONN'])!r}.", returncode=3)
 

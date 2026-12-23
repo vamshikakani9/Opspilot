@@ -147,7 +147,7 @@ describe("my tickets", () => {
     await userEvent.type(box, "Still charged");
     await userEvent.click(screen.getByRole("button", { name: "Send to our team" }));
     await waitFor(() => expect(api.reopen).toHaveBeenCalledWith("9", "Still charged"));
-    expect(await screen.findByText(/person on our team will take it from here/)).toBeTruthy();
+    expect(await screen.findByText(/we're looking at your question/)).toBeTruthy();
   });
 
   it("shows how long a closed ticket waited and lets the customer reopen it while allowed", async () => {

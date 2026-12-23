@@ -74,4 +74,4 @@ Triage v6 also picks an assignee (BR-21); v7 adds intent for BR-24, so the triag
 
 ## Auto-reply demos (BR-24)
 
-The hold before an AI reply is sent is `AUTO_REPLY_HOLD_MINUTES` (1 to 60, default 5; a bad value falls back to 5). **Demos and supervised runs use `AUTO_REPLY_HOLD_MINUTES=1`**, set in the shell before starting the backend. Auto-reply is off until the ops lead switches it on in Settings; with it off no AI reply is written or sent.
+The hold before an AI reply is sent is `AUTO_REPLY_HOLD_MINUTES` (0 to 60, default 5; 0 sends straight after the checks; a bad value falls back to 5). **Demos and supervised runs use `AUTO_REPLY_HOLD_MINUTES=1`**, set in the shell before starting the backend. Auto-reply is off until the ops lead switches it on in Settings; with it off no AI reply is written or sent.

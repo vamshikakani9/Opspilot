@@ -423,6 +423,7 @@ function describeStep(s) {
     case "auto_reply_eligible": return { title: "AI reply ready", note: s.outcome };
     case "auto_reply_held": return { title: "AI reply held before sending", note: s.outcome };
     case "auto_reply_sent": return { title: "AI reply sent", note: s.outcome };
+    case "auto_reply_sent_now": return { title: "AI reply sent straight away (no hold set)", note: s.outcome };
     case "auto_reply_cancelled": return { title: "AI reply cancelled", note: [s.actor && `by ${s.actor}`, s.outcome].filter(Boolean).join(": ") };
     case "auto_reply_edited": return { title: "AI reply edited", note: `by ${s.actor}` };
     case "auto_reply_blocked": return { title: "Not sent automatically", note: s.outcome };

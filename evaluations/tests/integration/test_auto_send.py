@@ -490,3 +490,33 @@ def test_migration_014_is_safe_to_apply_again():
     migrate.run(conn=config.DB_CONN)
     assert db.query("SELECT COUNT(*) AS n FROM sys.columns WHERE object_id=OBJECT_ID('dbo.replies') AND name IN ('source','send_after')")[0]["n"] == 2
     assert db.query("SELECT COUNT(*) AS n FROM sys.indexes WHERE name IN ('ix_replies_held_due','ux_replies_one_ai_in_flight')")[0]["n"] == 2
+
+
+# ------------------------------------------------------------------ AUTO_REPLY_HOLD_MINUTES=0: straight away
+def test_a_hold_of_zero_sends_once_straight_away_without_a_held_step_and_never_twice(eligible, on, monkeypatch):
+    """With no hold the reply goes out inside hold() through the same claim: one outbox row, no held audit, and later calls send nothing more."""
+    monkeypatch.setattr(config, "AUTO_REPLY_HOLD_MINUTES", 0)
+    tid = eligible()
+    rid = auto_send.hold(tid)
+    assert rid is not None
+    row = db.query("SELECT status, auto_reply_state FROM tickets WHERE id=?", (tid,))[0]
+    assert row["status"] == "waiting_customer" and row["auto_reply_state"] == "sent"
+    assert db.query("SELECT status FROM replies WHERE id=?", (rid,))[0]["status"] == "sent"
+    assert db.query("SELECT COUNT(*) AS n FROM outbox WHERE ticket_id=?", (tid,))[0]["n"] == 1
+    actions = [a["action"] for a in db.query("SELECT action FROM audit_log WHERE ticket_id=? ORDER BY id", (tid,))]
+    assert "auto_reply_sent_now" in actions and "auto_reply_held" not in actions and "auto_reply_sent" not in actions
+    assert auto_send.hold(tid) is None and auto_send.send_due() == 0 and auto_send.send_due(only=rid) == 0
+    assert db.query("SELECT COUNT(*) AS n FROM outbox WHERE ticket_id=?", (tid,))[0]["n"] == 1
+
+
+def test_two_runners_with_a_hold_of_zero_deliver_once(eligible, on, monkeypatch):
+    """Concurrent send attempts for the same instant reply still deliver exactly once (one atomic claim)."""
+    monkeypatch.setattr(config, "AUTO_REPLY_HOLD_MINUTES", 0)
+    tid = eligible()
+    threads = [threading.Thread(target=auto_send.hold, args=(tid,)) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert db.query("SELECT COUNT(*) AS n FROM outbox WHERE ticket_id=?", (tid,))[0]["n"] == 1
+    assert db.query("SELECT COUNT(*) AS n FROM replies WHERE ticket_id=?", (tid,))[0]["n"] == 1
