@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api/usage", tags=["usage"])
 
 
 def summary(days: int = 30) -> dict:
+    """Builds the usage numbers for the last `days` days: totals, per feature (with the input/output token split), per day (and per day and feature), and tickets created."""
     where = "WHERE created_at >= DATEADD(DAY, -?, SYSUTCDATETIME())"
     totals = db.query(
         "SELECT COUNT(*) AS requests, ISNULL(SUM(input_tokens),0) AS input_tokens, "
@@ -22,6 +23,7 @@ def summary(days: int = 30) -> dict:
         f"FROM api_usage {where}", (days,))[0]
     by_feature = db.query(
         "SELECT feature, COUNT(*) AS requests, SUM(total_tokens) AS total_tokens, "
+        "ISNULL(SUM(input_tokens),0) AS input_tokens, ISNULL(SUM(output_tokens),0) AS output_tokens, "
         "CAST(SUM(cost_usd) AS FLOAT) AS cost_usd, AVG(latency_ms) AS avg_latency_ms, "
         f"SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS errors FROM api_usage {where} "
         "GROUP BY feature ORDER BY cost_usd DESC", (days,))
@@ -34,12 +36,19 @@ def summary(days: int = 30) -> dict:
         "GROUP BY CAST(created_at AS DATE) ORDER BY day", (days,))
     for r in daily:
         r["day"] = str(r["day"])
+    daily_by_feature = db.query(
+        "SELECT CAST(created_at AS DATE) AS day, feature, CAST(SUM(cost_usd) AS FLOAT) AS cost_usd "
+        f"FROM api_usage {where} GROUP BY CAST(created_at AS DATE), feature ORDER BY day", (days,))
+    for r in daily_by_feature:
+        r["day"] = str(r["day"])
+    tickets_created = db.query("SELECT COUNT(*) AS n FROM tickets " + where, (days,))[0]["n"]
     recent_errors = db.query(
         "SELECT TOP 10 created_at, feature, model, error FROM api_usage WHERE status='error' ORDER BY id DESC")
     for r in recent_errors:
         r["created_at"] = str(r["created_at"])
     return {"days": days, "totals": totals, "by_feature": by_feature, "by_model": by_model,
-            "daily": daily, "recent_errors": recent_errors}
+            "daily": daily, "recent_errors": recent_errors,
+            "daily_by_feature": daily_by_feature, "tickets_created": tickets_created}
 
 
 @router.get("/summary")

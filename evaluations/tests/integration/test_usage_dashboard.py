@@ -54,3 +54,13 @@ def test_cli_table_prints(rows, capsys):
     usage_dashboard._print(usage_dashboard.summary(1))
     out = capsys.readouterr().out
     assert "eval_dash" in out and "requests" in out
+
+
+def test_summary_has_the_extra_fields_the_usage_charts_need(rows):
+    """By-feature rows carry the input/output token split, the per-day-per-feature cost and the ticket count are present."""
+    s = usage_dashboard.summary(1)
+    f = _feature(s)
+    assert f["input_tokens"] == 300 and f["output_tokens"] == 150
+    day_rows = [r for r in s["daily_by_feature"] if r["feature"] == "eval_dash"]
+    assert day_rows and abs(sum(r["cost_usd"] for r in day_rows) - 0.003) < 1e-9
+    assert isinstance(s["tickets_created"], int) and s["tickets_created"] >= 0
