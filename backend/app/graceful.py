@@ -11,7 +11,6 @@ import re
 from security import untrusted
 
 from . import auto_reply, config, db
-from .reply_checks import TEAM_SIGNOFF
 
 log = logging.getLogger("opspilot")
 FIXED_SENTENCE = "We can help with Lumo glasses and Lumo AI Pro. What can we help you with?"
@@ -50,8 +49,8 @@ def is_off_topic(text: str, category: str | None) -> bool:
 
 
 def fixed_text() -> str:
-    """Returns the fixed reply: the polite sentence, the team sign-off and the usual footer."""
-    return f"{FIXED_SENTENCE}\n\n{TEAM_SIGNOFF}\n\n{config.AUTO_REPLY_FOOTER}"
+    """Returns the fixed reply: the polite sentence and the usual footer; Lumo labels it "Lumo Support team", so the body has no sign-off line."""
+    return f"{FIXED_SENTENCE}\n\n{config.AUTO_REPLY_FOOTER}"
 
 
 def consider(tid: int) -> None:

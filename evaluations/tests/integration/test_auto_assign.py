@@ -179,7 +179,7 @@ def test_an_invalid_assignee_falls_back_to_the_rule_based_winner(pick, new, load
     agent.triage(tid)
     row = _row(tid)
     assert row["assignment_source"] == "fallback" and _who(tid) in {"anita.ops", "meera.ops", "sara.lead"}
-    assert "not valid" in row["assignment_reason"] or "taken" in row["assignment_reason"]
+    assert row["assignment_reason"].startswith("Assigned by the rules:") and "Claude" not in row["assignment_reason"] and "+" not in row["assignment_reason"]
 
 
 def test_a_null_assignee_uses_the_fallback_too(new, loads, monkeypatch):

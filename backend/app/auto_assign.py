@@ -12,6 +12,14 @@ from . import assignment, db
 log = logging.getLogger("opspilot.assign")
 
 
+def _rule_reason(why: str, category: str, cand) -> str:
+    """Writes the plain-words reason for a rule-based choice (no scores, no AI wording); "Other" says it goes to the specialist with the most free slots."""
+    name = (cand.person.display_name or cand.person.username).split()[0].capitalize()
+    base = (f"Assigned by the rules: 'Other' goes to the specialist with the most free slots ({name}, {cand.person.free} free)." if category == "other"
+            else f"Assigned by the rules: {name} fits best and has {cand.person.free} free ({'slot' if cand.person.free == 1 else 'slots'}).")
+    return base if why in ("", "invalid") else f"{why}{base}"
+
+
 def _similar_id(value, ticket_id: int, email: str) -> int | None:
     """Keeps Claude's similar-ticket hint only if it is a different ticket of the same customer; anything else is dropped."""
     if isinstance(value, bool) or not isinstance(value, int) or value == ticket_id:
@@ -51,11 +59,11 @@ def _settle(ticket_id: int, result: dict, pv: str) -> None:
                 return
             why = f"{pick} was taken or full by the time it was saved. "
         else:
-            why = f"Claude's pick was not valid ({check.reason}). "
+            why = "invalid"   # the AI's pick cannot be used; the reason below is written in plain words
     facts = assignment.TicketFacts(row["category"], row["priority"], assignment.continuity_resolver(similar, row["customer_email"]))
     decision = assignment.decide(people, facts)
     for cand in decision.ranked:
-        if assignment.assign(ticket_id, cand.person.id, "fallback", why + f"Rule-based choice: {cand.explain()}", "agent", similar, note=note).ok:
+        if assignment.assign(ticket_id, cand.person.id, "fallback", _rule_reason(why, row["category"], cand), "agent", similar, note=note).ok:
             return
-    assignment.mark_needs_lead(ticket_id, why + (decision.reason if not decision.ranked else f"no specialist for {row['category']} has free capacity"),
+    assignment.mark_needs_lead(ticket_id, ("" if why == "invalid" else why) + (decision.reason if not decision.ranked else f"no specialist for {row['category']} has free capacity"),
                                "agent")

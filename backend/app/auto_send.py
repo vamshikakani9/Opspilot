@@ -27,16 +27,6 @@ _thread: threading.Thread | None = None
 
 
 # ------------------------------------------------------------------ hold
-def _signed(text: str) -> str:
-    """Puts the team sign-off before the footer of a fixed reply (unless it already has it), so customers see "Lumo Support team" and never a person's name."""
-    footer = config.AUTO_REPLY_FOOTER
-    if reply_checks.TEAM_SIGNOFF in text:
-        return text
-    if text.rstrip().endswith(footer):
-        return f"{text.rstrip()[:-len(footer)].rstrip()}\n\n{reply_checks.TEAM_SIGNOFF}\n\n{footer}"
-    return f"{text.rstrip()}\n\n{reply_checks.TEAM_SIGNOFF}"
-
-
 def hold(tid: int) -> int | None:
     """Turns an eligible ticket into a held reply (a replies row waiting until send_after) and returns its id, else None.
     With AUTO_REPLY_HOLD_MINUTES=0 it is sent at once through the same claim (no held step is audited).
@@ -49,7 +39,7 @@ def hold(tid: int) -> int | None:
     try:
         t = db.query("SELECT auto_reply_text, auto_reply_sources, auto_reply_prompt FROM tickets WHERE id=?", (tid,))[0]
         fixed = (t["auto_reply_prompt"] or "").startswith("fixed:")   # a reply written in code (an action message or the off-topic reply), not by the AI
-        text = _signed(t["auto_reply_text"]) if fixed else t["auto_reply_text"]
+        text = t["auto_reply_text"]
         ids = [s["id"] for s in json.loads(t["auto_reply_sources"] or "[]")]
         rid = db.execute("INSERT replies (ticket_id, draft, sources, status, source, send_after, fixed) "
                          "VALUES (?,?,?, 'held', 'ai', DATEADD(MINUTE, ?, SYSUTCDATETIME()), ?)",

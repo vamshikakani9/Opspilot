@@ -174,3 +174,17 @@ describe("Settings page", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Only the ops lead can do this.");
   });
 });
+
+describe("auto-reply description follows the hold", () => {
+  it("says the reply waits a few minutes when there is a hold", async () => {
+    render(<Settings />);
+    expect(await screen.findByText(/The reply waits a few minutes/)).toBeTruthy();
+  });
+
+  it("says the reply is sent straight away when the hold is 0", async () => {
+    api.autoReplySettings.mockResolvedValue({ ...VIEW, hold_minutes: 0 });
+    render(<Settings />);
+    expect(await screen.findByText(/Once every check passes, the reply is sent straight away\. When off, a person writes every reply\./)).toBeTruthy();
+    expect(screen.queryByText(/waits a few minutes/)).toBeNull();
+  });
+});

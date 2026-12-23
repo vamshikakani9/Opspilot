@@ -190,7 +190,7 @@ def test_off_topic_and_test_messages_get_the_fixed_reply_once_and_never_an_ai_ca
     assert len(fake.calls) == 1   # triage only
     replies = db.query("SELECT draft, status, source, fixed FROM replies WHERE ticket_id=?", (tid,))
     assert len(replies) == 1 and replies[0]["status"] == "sent" and replies[0]["fixed"] and graceful.FIXED_SENTENCE in replies[0]["draft"]
-    assert replies[0]["draft"].count("Lumo Support team") == 1
+    assert replies[0]["draft"].count("Lumo Support team") == 0   # Lumo labels it; the body has no sign-off
     assert db.query("SELECT status FROM tickets WHERE id=?", (tid,))[0]["status"] == "waiting_customer"
     shown = customer_api.get(f"/api/portal/tickets/{tid}").json()["replies"][0]
     assert shown["by_ai"] is False and shown["ai_note"] is False
@@ -254,7 +254,7 @@ def test_portal_module_lists_the_five_form_categories():
     assert portal.CATEGORY_CHOICES == ("Getting started", "Using Lumo AI", "Orders & shipping", "Billing & plans", "Account & privacy")
 
 
-def test_a_fixed_action_reply_is_held_signed_as_the_team_exempt_from_the_ai_limit_and_has_no_ai_note(make_ticket, test_users, customer_api, monkeypatch):
+def test_a_fixed_action_reply_has_no_sign_off_line_and_is_exempt_from_the_ai_limit_and_has_no_ai_note(make_ticket, test_users, customer_api, monkeypatch):
     """An action reply (password reset) goes out instantly with hold 0, signed 'Lumo Support team', counts as fixed, and shows no AI note."""
     monkeypatch.setattr(config, "AUTO_REPLY_HOLD_MINUTES", 0)
     db.execute("UPDATE app_settings SET setting_value='1' WHERE setting_key='auto_reply_enabled'")
@@ -268,7 +268,7 @@ def test_a_fixed_action_reply_is_held_signed_as_the_team_exempt_from_the_ai_limi
         auto_reply.consider(tid)
         auto_send.hold(tid)
         r = db.query("SELECT * FROM replies WHERE ticket_id=?", (tid,))[0]
-        assert r["status"] == "sent" and r["fixed"] and reply_checks.TEAM_SIGNOFF in r["draft"] and not reply_checks.signed_by_staff(r["draft"])
+        assert r["status"] == "sent" and r["fixed"] and "Lumo Support team" not in r["draft"] and not reply_checks.signed_by_staff(r["draft"])
         assert auto_reply._customer_count_today(db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]) == 0   # a fixed reply never uses the AI limit
     finally:
         db.execute("UPDATE app_settings SET setting_value='0' WHERE setting_key='auto_reply_enabled'")
@@ -282,3 +282,15 @@ def test_reopening_an_action_ticket_goes_to_a_person_with_a_draft_not_an_ai_foll
     assert auto_reply.is_action(db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0])
     db.execute("UPDATE tickets SET action_intent='none' WHERE id=?", (tid,))
     assert not auto_reply.is_action(db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0])
+
+
+def test_the_rule_reason_for_an_other_ticket_is_plain_words_without_scores_or_claude():
+    """Writes the assignment note as 'Assigned by the rules: ... (Name, N free)' with no AI wording and no points."""
+    from types import SimpleNamespace
+
+    from app import auto_assign
+    cand = SimpleNamespace(person=SimpleNamespace(display_name="Meera Nair", username="meera.ops", free=7))
+    for why in ("", "invalid"):
+        text = auto_assign._rule_reason(why, "other", cand)
+        assert text == "Assigned by the rules: 'Other' goes to the specialist with the most free slots (Meera, 7 free)."
+        assert "Claude" not in text and "+" not in text
