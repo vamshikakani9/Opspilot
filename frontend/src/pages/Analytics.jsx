@@ -96,7 +96,7 @@ export default function Analytics() {
   };
   return (
     <main>
-      <PageHeader title="Analytics" subtitle="Ask about your support data in plain English. Claude queries the database through a read-only MCP server." />
+      <PageHeader title="Analytics" subtitle="Ask about your support data in plain English. The AI queries the database through a read-only connection." />
       {log.map((m, i) => (
         <div key={i} className="card">
           <p className="q">{m.question}</p>
