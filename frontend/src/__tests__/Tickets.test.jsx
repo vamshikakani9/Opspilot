@@ -41,6 +41,13 @@ const stat = (label) => {
 };
 
 describe("Tickets page", () => {
+  it("asks the server for the ticket list once when it loads", async () => {
+    render(<Tickets user={LEAD} />);
+    await screen.findByText("Refund please");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.tickets).toHaveBeenCalledTimes(1);
+  });
+
   it("lists tickets with their labels", async () => {
     render(<Tickets user={LEAD} />);
     expect(await screen.findByText("Refund please")).toBeTruthy();
@@ -705,5 +712,20 @@ describe("Tickets page", () => {
     fireEvent.click(screen.getByText("Create"));
     expect(await screen.findByText(/String should match pattern/)).toBeTruthy();
     expect(screen.getByPlaceholderText("Subject").value).toBe("s");
+  });
+});
+
+describe("slow list answers", () => {
+  it("does not ask for the list again on a timer tick while the first request is still running", async () => {
+    vi.useFakeTimers();
+    let release;
+    api.tickets.mockImplementation(() => new Promise((res) => { release = () => res([T1]); }));
+    render(<Tickets user={LEAD} />);
+    await vi.advanceTimersByTimeAsync(25000);
+    expect(api.tickets).toHaveBeenCalledTimes(1);
+    release();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(api.tickets.mock.calls.length).toBeGreaterThanOrEqual(2);
+    vi.useRealTimers();
   });
 });

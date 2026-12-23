@@ -294,3 +294,14 @@ def test_the_rule_reason_for_an_other_ticket_is_plain_words_without_scores_or_cl
         text = auto_assign._rule_reason(why, "other", cand)
         assert text == "Assigned by the rules: 'Other' goes to the specialist with the most free slots (Meera, 7 free)."
         assert "Claude" not in text and "+" not in text
+
+
+def test_a_rule_based_assignment_step_names_the_person_without_a_source_tag(make_ticket):
+    """Shows 'Meera Iyer: reason' for a fallback assignment, while an AI pick still shows '(AI)'."""
+    from app import assignment as a
+    tid = make_ticket()
+    uid = db.query("SELECT id FROM users WHERE username='meera.ops'")[0]["id"]
+    db.execute("UPDATE tickets SET category='other' WHERE id=?", (tid,))
+    assert a.assign(tid, uid, "fallback", "Assigned by the rules", "agent").ok
+    step = db.query("SELECT outcome FROM audit_log WHERE ticket_id=? AND action='ticket_assigned' ORDER BY id DESC", (tid,))[0]["outcome"]
+    assert ": Assigned by the rules" in step and "(fallback)" not in step and step.split(":")[0] == db.query("SELECT display_name FROM users WHERE id=?", (uid,))[0]["display_name"]

@@ -8,13 +8,17 @@ export function useLoad(fn, deps = [], ms = 0) {
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
+  const busy = useRef(false);
+
   const reload = useCallback(async () => {
+    busy.current = true;
     try {
       setData(await fnRef.current());
       setError("");
     } catch (e) {
       setError(e.message);
     }
+    busy.current = false;
     setLoading(false);
   }, []);
 
@@ -22,7 +26,7 @@ export function useLoad(fn, deps = [], ms = 0) {
     setLoading(true);
     reload();
     if (!ms) return undefined;
-    const t = setInterval(reload, ms);
+    const t = setInterval(() => { if (!busy.current) reload(); }, ms);   // a tick is skipped while the last request is still running, so a slow answer is never asked for twice
     return () => clearInterval(t);
   }, [...deps, ms]); // eslint-disable-line react-hooks/exhaustive-deps
 

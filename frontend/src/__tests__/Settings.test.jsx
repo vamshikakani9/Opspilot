@@ -188,3 +188,10 @@ describe("auto-reply description follows the hold", () => {
     expect(screen.queryByText(/waits a few minutes/)).toBeNull();
   });
 });
+
+describe("auto-reply text spacing", () => {
+  it("puts a space between the two sentences of the description", async () => {
+    render(<Settings />);
+    expect(await screen.findByText(/from the help documents\. The reply waits a few minutes/)).toBeTruthy();
+  });
+});

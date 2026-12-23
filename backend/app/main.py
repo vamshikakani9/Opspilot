@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 import anthropic
 import pyodbc
@@ -182,7 +183,10 @@ def list_tickets(status: str | None = None, q: str | None = None):
     if q and q.strip():
         sql += " AND (t.subject LIKE ? OR t.body LIKE ? OR t.customer_email LIKE ?)"
         params += [f"%{q.strip()}%"] * 3
-    return db.query(sql + " ORDER BY t.created_at DESC, t.id DESC", tuple(params))
+    # Newest first, sorted here: an ORDER BY over these wide rows (long text columns) makes SQL Server Express queue for a big memory grant, which took seconds.
+    rows = db.query(sql, tuple(params))
+    rows.sort(key=lambda r: (r["created_at"] or datetime.min, r["id"]), reverse=True)
+    return rows
 
 
 def _auto_triage(tid: int) -> None:

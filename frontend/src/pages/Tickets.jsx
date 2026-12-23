@@ -20,7 +20,7 @@ const FILTERS = [
 // Open work for the team: a ticket waiting on the customer is not (it does not count towards anyone's load or Needs a lead).
 const isOpen = (t) => t.status !== "resolved" && t.status !== "waiting_customer";
 const CATEGORY_LIST = ["billing", "account", "shipping", "technical", "other"];
-const SOURCE_WORDS = { claude: "Assigned by AI", fallback: "Assigned by the scoring rules (the AI's pick was not valid)", manual: "Assigned by a person" };
+const SOURCE_WORDS = { claude: "Assigned by AI", fallback: "Assigned by the rules", manual: "Assigned by a person" };
 
 /** Says in words why an open ticket has no assignee: tickets from before auto-assignment have no source at all. */
 export function unassignedReason(t) {

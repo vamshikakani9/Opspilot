@@ -233,7 +233,7 @@ def assign(ticket_id: int, user_id: int, source: str, reason: str, actor: str, s
         detail = f"ticket={ticket_id} assignee={prof.username} source={source} previous={t.assigned_to or 'none'} reason={reason}"
         if note:
             detail += f" {note}"
-        outcome = f"{prof.display_name} ({'AI' if source == 'claude' else source}): {reason}"
+        outcome = f"{prof.display_name}{'' if source == 'fallback' else ' (' + ('AI' if source == 'claude' else source) + ')'}: {reason}"
         if over:
             outcome += f" · over capacity {opened + 1}/{prof.max_open}"
         outcome += f" · {t.age}s after the ticket was created"
