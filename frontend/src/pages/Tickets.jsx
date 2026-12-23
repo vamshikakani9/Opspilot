@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { Badge, LABELS, cap } from "../components.jsx";
 import { ago, fmt, useLoad } from "../hooks.js";
 import AiReplyCard, { aiAnswered, clock, useCountdown } from "./AiReplyCard.jsx";
+import Conversation from "./Conversation.jsx";
 
 const EMPTY = { customer_email: "", subject: "", body: "" };
 const isHigh = (t) => t.priority === "high" || t.priority === "urgent";
@@ -413,6 +414,7 @@ function describeStep(s) {
     case "reply_rejected": return { title: "Rejected", note: `by ${s.actor}` };
     case "reply_delivery_failed": return { title: "Delivery failed", note: s.detail };
     case "auto_draft_created": return { title: "Drafted by AI", note: s.outcome };
+    case "auto_draft_after_reopen": return { title: "Draft prepared after the customer asked for more help", note: "" };
     case "auto_draft_skipped": return { title: "No automatic draft", note: s.outcome };
     case "auto_draft_failed": return { title: "Automatic draft failed", note: s.outcome };
     case "auto_reply_eligible": return { title: "AI reply ready", note: s.outcome };
@@ -697,43 +699,14 @@ function TicketDetail({ id, onBack, isLead }) {
             <EditTicket t={t} hasPending={t.replies.some((r) => r.status === "pending")}
               onCancel={() => setEditing(false)} onSaved={async () => { await reload(); setEditing(false); }} />
           ) : (
-            <div className="card">
-              <div className="draft-head">
-                <p className="meta"><strong>Customer message</strong></p>
-                <button className="link" onClick={() => setEditing(true)}>Edit ticket</button>
-              </div>
-              <p className="body">{t.body}</p>
-            </div>
-          )}
-          {t.security_flags?.length > 0 && (
-            <p className="warning" role="alert">
-              ⚠ This ticket may be trying to instruct the AI: it {t.security_flags.join("; it ")}. Read any draft carefully before approving.
-            </p>
-          )}
-          <div className="actions">
-            <button disabled={!!busy} onClick={() => run("triage", () => api.triage(id))}>
-              {busy === "triage" ? "Analysing…" : "Analyse ticket"}
-            </button>
-            <button disabled={!!busy} onClick={() => run("draft", () => api.draft(id))}>
-              {busy === "draft" ? "Drafting…" : "Draft reply"}
-            </button>
-          </div>
-          {error && <p className="error">{error}</p>}
-          {["skipped", "failed"].includes(t.auto_draft_state) && t.status !== "resolved" && t.auto_draft_reason && (
-            <p className="meta" role="status">{t.auto_draft_reason}{t.auto_draft_state === "failed" ? ". Press Draft reply to try again." : ""}</p>
-          )}
-          <Attachments t={t} onChanged={reload} />
-          <AiReplyCard t={t} canDecide={canDecide} onChanged={reload} />
-          <h3>Replies</h3>
-          {t.replies.filter((r) => !inCard(r)).length === 0 && <p className="empty">No drafts yet. “Draft reply” asks the AI to search the documents and write one for you to review.</p>}
-          {t.replies.filter((r) => !inCard(r)).map((r) => (
-            <div key={r.id} className={`card draft ${r.status}`}>
-              <div className="draft-head">
-                <strong>{r.status === "pending" ? (t.auto_draft_state === "drafted" && r.id === t.auto_draft_reply_id ? "Drafted by AI, waiting for your approval" : "Draft reply by AI · awaiting your approval") : "Reply"}</strong>
-                <span><span className={`pill ${r.status}`}>{r.status}</span>{r.reviewer && <span className="meta"> by {r.reviewer}</span>}</span>
-              </div>
-              {r.status === "pending" ? (
-                <>
+            <Conversation t={t} steps={steps || []} onEdit={() => setEditing(true)}>
+              {t.replies.filter((r) => r.status === "pending").map((r) => (
+                <div key={r.id} className="card draft pending">
+                  <div className="draft-head">
+                    <strong>Draft, not sent</strong>
+                    <span className="meta">{t.reopened_at && t.auto_draft_state === "drafted" && r.id === t.auto_draft_reply_id ? "Draft prepared after the customer asked for more help, waiting for your approval"
+                      : t.auto_draft_state === "drafted" && r.id === t.auto_draft_reply_id ? "Drafted by AI, waiting for your approval" : "Draft reply by AI · awaiting your approval"}</span>
+                  </div>
                   <textarea rows={9} aria-label="Draft reply" value={edit[r.id] ?? r.draft}
                     onChange={(e) => setEdit({ ...edit, [r.id]: e.target.value })} />
                   <div className="actions">
@@ -750,10 +723,33 @@ function TicketDetail({ id, onBack, isLead }) {
                       {t.assigned_to != null ? `Only ${t.assignee_name} or the ops lead can approve this draft.` : "Only the ops lead can approve this draft until someone is assigned."}
                     </p>
                   )}
-                </>
-              ) : <pre>{r.draft}</pre>}
-            </div>
-          ))}
+                </div>
+              ))}
+              {!t.replies.some((r) => r.status === "pending") && !t.replies.some((r) => !inCard(r) && r.status === "sent") && (
+                <p className="empty">No drafts yet. “Draft reply” asks the AI to search the documents and write one for you to review.</p>
+              )}
+            </Conversation>
+          )}
+          {t.security_flags?.length > 0 && (
+            <p className="warning" role="alert">
+              ⚠ This ticket may be trying to instruct the AI: it {t.security_flags.join("; it ")}. Read any draft carefully before approving.
+            </p>
+          )}
+          <div className="actions">
+            <button disabled={!!busy} onClick={() => run("triage", () => api.triage(id))}>
+              {busy === "triage" ? "Analysing…" : "Analyse ticket"}
+            </button>
+            <button disabled={!!busy} onClick={() => run("draft", () => api.draft(id))}>
+              {busy === "draft" ? "Drafting…" : "Draft reply"}
+            </button>
+          </div>
+          {error && <p className="error">{error}</p>}
+          {t.auto_draft_state === "drafting" && t.status !== "resolved" && <p className="meta" role="status">Preparing a draft{t.reopened_at ? " after the customer asked for more help" : ""}…</p>}
+          {["skipped", "failed"].includes(t.auto_draft_state) && t.status !== "resolved" && t.auto_draft_reason && (
+            <p className="meta" role="status">{t.auto_draft_reason}{t.auto_draft_state === "failed" ? ". Press Draft reply to try again." : ""}</p>
+          )}
+          <Attachments t={t} onChanged={reload} />
+          <AiReplyCard t={t} canDecide={canDecide} onChanged={reload} />
         </div>
         <aside>
           <AssignmentCard t={t} isLead={isLead} onChanged={reload} />

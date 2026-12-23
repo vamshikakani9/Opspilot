@@ -51,7 +51,7 @@ def _skip_reason(t: dict) -> str | None:
         return "the ticket already has a draft"
     if not is_enabled():
         return "auto-draft is switched off"
-    if t["injection_suspected"] is not False or untrusted.warnings(f"{t['subject']}\n{t['body']}"):
+    if t["injection_suspected"] is not False or untrusted.warnings(f"{t['subject']}\n{t['body']}\n{t.get('reopen_note') or ''}"):
         return "the text looks like instructions to the AI"
     if cost_cap.reached():
         return "daily AI cost limit reached"
@@ -64,9 +64,9 @@ def _record(tid: int, state: str, reason: str | None, reply_id: int | None = Non
                (state, reason, reply_id, tid))
 
 
-def consider(tid: int) -> None:
-    """Drafts a reply for the ticket unless a skip rule applies, once per ticket; never raises.
-    A failure leaves the manual Draft reply button and is audited as auto_draft_failed."""
+def consider(tid: int, reopened: bool = False) -> None:
+    """Drafts a reply for the ticket unless a skip rule applies, once per ticket (once per reopen: the reopen route clears the state); never raises.
+    A failure leaves the manual Draft reply button and is audited as auto_draft_failed; a draft after a reopen is audited as auto_draft_after_reopen."""
     try:
         if not _claim(tid):
             return
@@ -87,8 +87,9 @@ def consider(tid: int) -> None:
                      outcome=PREFIX + reason + ". Use Draft reply to try again.")
             return
         _record(tid, "drafted", None, rid)
-        db.audit(ACTOR, "auto_draft_created", json.dumps({"ticket_id": tid, "reply_id": rid, **models}), ticket_id=tid,
-                 outcome="Drafted by AI, waiting for approval by the assignee or the ops lead")
+        db.audit(ACTOR, "auto_draft_after_reopen" if reopened else "auto_draft_created", json.dumps({"ticket_id": tid, "reply_id": rid, **models}), ticket_id=tid,
+                 outcome="Draft prepared after the customer asked for more help, waiting for approval by the assignee or the ops lead" if reopened
+                 else "Drafted by AI, waiting for approval by the assignee or the ops lead")
     except Exception:  # noqa: BLE001
         log.warning("auto-draft of ticket %s: database problem", tid)  # nothing more can be recorded; the manual Draft reply button still works
 

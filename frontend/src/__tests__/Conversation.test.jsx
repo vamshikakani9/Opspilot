@@ -1,0 +1,93 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api.js";
+import Tickets from "../pages/Tickets.jsx";
+
+vi.mock("../api.js", () => ({
+  api: { health: vi.fn(), backlogStatus: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), steps: vi.fn(), customers: vi.fn(), team: vi.fn(), approve: vi.fn(), reject: vi.fn(), regenerate: vi.fn() },
+}));
+
+const ANITA = { id: 1, username: "anita.ops", display_name: "Anita Rao", role: "ops_specialist" };
+const base = { customer_email: "c@x.com", created_at: "2026-01-01T00:00:00", priority: "low", sentiment: "neutral", body: "My glasses do not connect", category: "technical", summary: "s",
+  assigned_to: 1, assignee_name: "Anita Rao", assignment_source: "claude", can_decide: true, can_reassign: false, attachments: [], security_flags: [],
+  auto_reply_state: null, auto_close_seconds_left: null, reopen_note: null, reopened_at: null, auto_draft_state: null, auto_draft_reply_id: null, replies: [] };
+const T = (over) => ({ ...base, id: 9, subject: "Ticket 9", status: "triaged", ...over });
+const step = (id, action, at, extra = {}) => ({ id, actor: "x", action, detail: "", outcome: "", created_at: at, ...extra });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.tickets.mockResolvedValue([]);
+  api.team.mockResolvedValue([]);
+  api.customers.mockResolvedValue([]);
+  api.health.mockResolvedValue({ auto_triage: true });
+  api.backlogStatus.mockResolvedValue({ running: false, total: 0, processed: 0, done: 0, failed: 0, skipped: 0, stopped_reason: null, errors: [] });
+  api.steps.mockResolvedValue([]);
+});
+
+const open = async (t) => {
+  api.ticket.mockResolvedValue(t);
+  render(<Tickets user={ANITA} openId={t.id} />);
+  return within(await screen.findByRole("region", { name: "Conversation" }));
+};
+
+describe("the Conversation section", () => {
+  it("shows the customer's messages, every sent reply and what the customer did, in time order, with the draft last", async () => {
+    api.steps.mockResolvedValue([
+      step(1, "ticket_confirmed", "2026-01-01T00:20:00"),
+      step(2, "ticket_reopened", "2026-01-01T00:30:00"),
+      step(3, "plan_action_confirmed", "2026-01-01T00:12:00", { detail: "action=1 choice=pause subscription=2" }),
+      step(4, "ticket_auto_closed", "2026-01-01T00:50:00"),
+    ]);
+    const c = await open(T({
+      reopen_note: "Still not connecting after the reset", reopened_at: "2026-01-01T00:30:00",
+      replies: [
+        { id: 3, status: "pending", source: null, draft: "Please try holding the button for 10 seconds.", reviewer: null, decided_at: null },
+        { id: 2, status: "sent", source: "ai_edited", draft: "I have reset your pairing.", reviewer: "anita.ops", reviewer_name: "Anita Rao", decided_at: "2026-01-01T00:40:00" },
+        { id: 1, status: "sent", source: "ai", draft: "Try restarting the glasses.", reviewer: "auto_reply", reviewer_name: null, decided_at: "2026-01-01T00:05:00" },
+        { id: 0, status: "rejected", source: null, draft: "A rejected draft", reviewer: "anita.ops", decided_at: "2026-01-01T00:01:00" }],
+    }));
+    const order = [...document.querySelectorAll(".convo > li")].map((li) => li.textContent);
+    const find = (re) => order.findIndex((x) => re.test(x));
+    const seq = [/My glasses do not connect/, /AI auto-reply.*Try restarting/, /Customer paused their plan/, /Customer confirmed it is solved/, /Customer asked for more help/,
+      /Customer note.*Still not connecting/, /Anita Rao · approved and sent.*reset your pairing/, /Closed automatically/].map(find);
+    expect(seq.every((i) => i >= 0)).toBe(true);
+    expect([...seq].sort((a, b) => a - b)).toEqual(seq);
+    expect(c.queryByText(/A rejected draft/)).toBeNull();
+    const draft = c.getByText("Draft, not sent");
+    expect(draft.compareDocumentPosition(c.getByText(/reset your pairing/)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(c.getByLabelText("Draft reply").value).toBe("Please try holding the button for 10 seconds.");
+    for (const name of [/Approve/, /Reject/, /Regenerate/]) expect(c.getByRole("button", { name })).toBeTruthy();
+  });
+
+  it("is read-only apart from Edit ticket and the draft's own buttons, and has no draft box when nothing is pending", async () => {
+    const c = await open(T({ replies: [{ id: 1, status: "sent", source: "ai", draft: "Hello", reviewer: "auto_reply", decided_at: "2026-01-01T00:05:00" }] }));
+    expect(c.getAllByRole("button").map((b) => b.textContent)).toEqual(["Edit ticket"]);
+    expect(c.queryByText("Draft, not sent")).toBeNull();
+    fireEvent.click(c.getByRole("button", { name: "Edit ticket" }));
+    expect(await screen.findByText(/Save/)).toBeTruthy();
+  });
+
+  it("says there is no draft yet on a ticket with no reply", async () => {
+    const c = await open(T());
+    expect(c.getByText(/No drafts yet/)).toBeTruthy();
+    expect(c.getByText("My glasses do not connect")).toBeTruthy();
+  });
+});
+
+describe("the draft after the customer asked for more help", () => {
+  const PENDING = { id: 5, status: "pending", source: null, draft: "Thanks for the details; here is what to try next.", reviewer: null, decided_at: null };
+
+  it("labels the draft as prepared after the request, and names the step in words", async () => {
+    api.steps.mockResolvedValue([step(1, "auto_draft_after_reopen", "2026-01-01T00:31:00")]);
+    const c = await open(T({ reopened_at: "2026-01-01T00:30:00", reopen_note: "Still broken", auto_draft_state: "drafted", auto_draft_reply_id: 5, replies: [PENDING] }));
+    expect(c.getByText("Draft, not sent")).toBeTruthy();
+    expect(c.getByText("Draft prepared after the customer asked for more help, waiting for your approval")).toBeTruthy();
+    expect((await screen.findAllByText("Draft prepared after the customer asked for more help")).length).toBeGreaterThan(0);
+  });
+
+  it("shows the current state instead of the stale automatic-reply line", async () => {
+    await open(T({ reopened_at: "2026-01-01T00:30:00", auto_draft_state: "drafting" }));
+    expect(screen.getByText("Preparing a draft after the customer asked for more help…")).toBeTruthy();
+    expect(screen.queryByText(/an AI reply is being sent automatically/)).toBeNull();
+  });
+});

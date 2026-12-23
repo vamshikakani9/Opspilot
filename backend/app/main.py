@@ -260,7 +260,7 @@ def get_ticket(tid: int, user: dict = OPS_USER):
                     "LEFT JOIN users u ON u.id = t.assigned_to WHERE t.id=?", (tid,))
     if not rows:
         raise HTTPException(404, "ticket not found")
-    return {**rows[0], "can_decide": team.may_decide(user, rows[0]), "can_reassign": team.may_reassign(user, rows[0]), "replies": db.query("SELECT * FROM replies WHERE ticket_id=? ORDER BY id DESC", (tid,)),
+    return {**rows[0], "can_decide": team.may_decide(user, rows[0]), "can_reassign": team.may_reassign(user, rows[0]), "replies": db.query("SELECT r.*, u.display_name AS reviewer_name FROM replies r LEFT JOIN users u ON u.username = r.reviewer WHERE r.ticket_id=? ORDER BY r.id DESC", (tid,)),
             "attachments": attachments.for_ticket(tid),
             # hints for the reviewer only: phrasing that looks like an attempt to instruct the AI
             "security_flags": untrusted.warnings(f"{rows[0]['subject']}\n{rows[0]['body']}")}

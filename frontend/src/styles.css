@@ -431,3 +431,12 @@ main.tk-page { max-width: 1440px; }
 .set-switch[aria-checked="true"] { background: var(--chip-low-bg); color: var(--chip-low-fg); border-color: var(--chip-low-fg); }
 .set-switch[aria-checked="false"] { background: var(--chip-neutral-bg); color: var(--chip-neutral-fg); }
 .set-facts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: var(--sp-3) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--muted); }
+
+/* ticket page conversation (ops, read-only) */
+.convo { list-style: none; margin: 8px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.convo-msg { border: 1px solid var(--line, #e3e0d8); border-radius: 12px; padding: 10px 14px; }
+.convo-msg.from-customer { background: #faf9f6; }
+.convo-msg.from-ai { background: #eef6ff; }
+.convo-msg.from-person { background: #f1f8ee; }
+.convo-msg .body { margin: 6px 0 0; white-space: pre-wrap; }
+.convo-event { text-align: center; color: #8a8a8a; font-size: 12px; }

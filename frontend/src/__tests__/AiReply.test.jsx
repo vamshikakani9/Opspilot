@@ -156,7 +156,7 @@ describe("the AI reply card", () => {
     expect(within(card).getByText(/Japanese, French and Hindi/)).toBeTruthy();
     expect(within(card).queryByRole("button", { name: "Cancel reply" })).toBeNull();
     expect(document.querySelector(".detail-title .chip-ai")).toBeTruthy();
-    expect(screen.getAllByText(/Japanese, French and Hindi/)).toHaveLength(1);   // not repeated in the Replies list
+    expect(screen.getAllByText(/Japanese, French and Hindi/)).toHaveLength(2);   // the AI reply card and the conversation
   });
 
   it("shows Not sent automatically with the reason for a blocked ticket, and the checks behind it", async () => {

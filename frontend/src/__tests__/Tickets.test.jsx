@@ -33,7 +33,7 @@ beforeEach(() => {
 
 const open = async (title = "Refund please") => {
   fireEvent.click(await screen.findByText(title));
-  await screen.findByText("Replies");
+  await screen.findByText("Conversation");
 };
 const stat = (label) => {
   const tile = [...document.querySelectorAll(".tk-kpi")].find((el) => el.querySelector(".tk-kpi-label").textContent === label);
@@ -195,7 +195,7 @@ describe("Tickets page", () => {
     const onOpened = vi.fn();
     api.ticket.mockResolvedValue(detail([PENDING]));
     render(<Tickets user={LEAD} openId={1} onOpened={onOpened} />);
-    expect(await screen.findByText("Replies")).toBeTruthy();
+    expect(await screen.findByText("Conversation")).toBeTruthy();
     expect(api.ticket).toHaveBeenCalledWith(1);
     expect(onOpened).toHaveBeenCalledTimes(1);
   });
@@ -348,7 +348,7 @@ describe("Tickets page", () => {
     expect(screen.getByText(/Not analysed yet/)).toBeTruthy();
     fireEvent.click(screen.getByText("← All tickets"));
     expect(await screen.findByLabelText("Search tickets")).toBeTruthy();
-    expect(screen.queryByText("Replies")).toBeNull();
+    expect(screen.queryByText("Conversation")).toBeNull();
   });
 
   it("shows a load error on the detail page with a way back", async () => {
@@ -618,12 +618,12 @@ describe("Tickets page", () => {
     expect(screen.getByDisplayValue("Hello Ann")).toBeTruthy();
   });
 
-  it("shows decided replies read-only with the reviewer", async () => {
+  it("shows decided replies read-only with the person who sent them", async () => {
     api.ticket.mockResolvedValue(detail([{ id: 6, status: "sent", draft: "Sent text", reviewer: "Pat" }]));
     render(<Tickets user={LEAD} />);
     await open();
     expect(screen.getByText("Sent text")).toBeTruthy();
-    expect(screen.getByText(/by Pat/)).toBeTruthy();
+    expect(screen.getByText(/Pat · approved and sent/)).toBeTruthy();
     expect(screen.queryByText("Approve & send")).toBeNull();
   });
 

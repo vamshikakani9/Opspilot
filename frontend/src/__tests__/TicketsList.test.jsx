@@ -97,7 +97,7 @@ describe("Tickets list design", () => {
     expect(within(row).getByText("High")).toBeTruthy();
     expect(within(row).getByText("Analysed")).toBeTruthy();
     fireEvent.click(within(row).getByRole("button", { name: "Draft a reply" }));
-    expect(await screen.findByText("Replies")).toBeTruthy();   // the ticket page opened
+    expect(await screen.findByText("Conversation")).toBeTruthy();   // the ticket page opened
   });
 
   it("finds a ticket by its number, with or without #", async () => {

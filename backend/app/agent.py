@@ -78,7 +78,7 @@ AGENT_TOOLS = [
 def _ticket_for_claude(ticket_id: int) -> str:
     """The ticket as data: card numbers, keys, emails and phone numbers masked, wrapped so it cannot pose as
     instructions. Possible injection phrasing is noted in the audit log (the UI warns the reviewer separately)."""
-    t = db.query("SELECT subject, body, reopen_note FROM tickets WHERE id=?", (ticket_id,))[0]
+    t = db.query("SELECT subject, body, reopen_note, reopened_at FROM tickets WHERE id=?", (ticket_id,))[0]
     note = (t["reopen_note"] or "").strip()  # what the customer said is still not working after a reply (BR-32); data like the body
     files = attachments.readable(ticket_id)
     pdfs = attachments.pdf_texts(files)
@@ -89,6 +89,10 @@ def _ticket_for_claude(ticket_id: int) -> str:
     if files:
         db.audit("agent", "attachments_sent", f"ticket={ticket_id} files={len(files)}", ticket_id=ticket_id, outcome=attachments.summary(files))
     body = redaction.redact_pii(t["body"])
+    if t["reopened_at"]:  # a reopened ticket: the reply the customer got before asking again, so the draft answers what is still missing
+        sent = db.query("SELECT TOP 1 draft FROM replies WHERE ticket_id=? AND status='sent' ORDER BY id DESC", (ticket_id,))
+        if sent:
+            body += "\n\nThe reply the customer received before asking for more help:\n" + redaction.redact_pii(sent[0]["draft"])
     if note:
         body += "\n\nThe customer's note when they asked for more help:\n" + redaction.redact_pii(note)
     return untrusted.wrap_ticket(redaction.redact_pii(t["subject"]), body, pdfs)
