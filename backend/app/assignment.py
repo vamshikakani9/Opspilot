@@ -79,8 +79,8 @@ class Result:
 
 
 def covers(person: Person, category: str) -> bool:
-    """Tells whether the category is the person's main expertise or in their also-handles list."""
-    return category in person.main or category in person.also
+    """Tells whether the category is the person's main expertise or in their also-handles list; every specialist covers "other"."""
+    return category in person.main or category in person.also or (category == "other" and person.role == "ops_specialist")
 
 
 def can_work(person: Person) -> bool:
@@ -89,8 +89,12 @@ def can_work(person: Person) -> bool:
 
 
 def eligible(people: list, category: str) -> list:
-    """Returns the people who pass the hard rules: active ops user, covers the category, has a free slot."""
-    return [p for p in people if can_work(p) and covers(p, category) and p.free > 0]
+    """Returns the people who pass the hard rules: active ops user, covers the category, has a free slot.
+    An "other" ticket goes to a specialist; the lead is considered only when no specialist has a free slot."""
+    pool = [p for p in people if can_work(p) and covers(p, category) and p.free > 0]
+    if category == "other" and any(p.role == "ops_specialist" for p in pool):
+        pool = [p for p in pool if p.role == "ops_specialist"]
+    return pool
 
 
 def expert_available(people: list, category: str) -> bool:
@@ -146,6 +150,8 @@ def validate(people: list, username: str, category: str) -> Result:
         return Result(False, f"{username} does not cover {category}")
     if person.free <= 0:
         return Result(False, f"{username} is at capacity ({person.open_count}/{person.max_open})")
+    if category == "other" and person.role == "ops_lead" and any(p.role == "ops_specialist" for p in eligible(people, category)):
+        return Result(False, "other tickets go to a specialist while one has a free slot")
     return Result(True)
 
 
@@ -214,7 +220,8 @@ def assign(ticket_id: int, user_id: int, source: str, reason: str, actor: str, s
             return _refuse(c, "a resolved ticket is not assigned", "resolved")
         if not t.category:
             return _refuse(c, "the ticket has no category yet", "category")
-        if not cur.execute("SELECT 1 FROM dbo.ops_expertise WHERE user_id = ? AND category = ?", (user_id, t.category)).fetchone():
+        if not (t.category == "other" and prof.role == "ops_specialist") and not cur.execute(
+                "SELECT 1 FROM dbo.ops_expertise WHERE user_id = ? AND category = ?", (user_id, t.category)).fetchone():
             return _refuse(c, f"{prof.username} does not cover {t.category}", "expertise")
         opened = cur.execute("SELECT COUNT(*) FROM dbo.tickets WHERE assigned_to = ? AND status NOT IN ('resolved', 'waiting_customer') AND id <> ?",
                              (user_id, ticket_id)).fetchone()[0]

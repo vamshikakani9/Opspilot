@@ -34,10 +34,12 @@ from . import (
     cost_cap,
     db,
     extract,
+    graceful,
     lifecycle,
     outbox,
     portal,
     reopen_flow,
+    reply_checks,
     team,
 )
 from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
@@ -188,6 +190,7 @@ def _auto_triage(tid: int) -> None:
             assignment.mark_needs_lead(tid, "daily automatic analysis cost cap reached", "agent")
         else:
             agent.triage(tid, task="auto_triage")
+            graceful.consider(tid)    # off-topic and test messages get a fixed reply, rude ones go to a person (code only, no AI call)
             auto_reply.consider(tid)  # BR-24: decides once and never raises
             auto_send.hold(tid)       # an eligible ticket's reply is held; only auto_send can send it, after the hold
             auto_draft.consider(tid)  # BR-24 2b: a pending draft for a ticket a person must answer; decides once, never raises
@@ -264,6 +267,7 @@ def get_ticket(tid: int, user: dict = OPS_USER):
         raise HTTPException(404, "ticket not found")
     return {**rows[0], "can_decide": team.may_decide(user, rows[0]), "can_reassign": team.may_reassign(user, rows[0]), "replies": db.query("SELECT r.*, u.display_name AS reviewer_name FROM replies r LEFT JOIN users u ON u.username = r.reviewer WHERE r.ticket_id=? ORDER BY r.id DESC", (tid,)),
             "attachments": attachments.for_ticket(tid),
+            "notes": db.query("SELECT note AS text, created_at AS at FROM ticket_notes WHERE ticket_id=? ORDER BY id", (tid,)),
             # hints for the reviewer only: phrasing that looks like an attempt to instruct the AI
             "security_flags": untrusted.warnings(f"{rows[0]['subject']}\n{rows[0]['body']}")}
 
@@ -391,6 +395,9 @@ def _decide(rid: int, status: str, d: Decision, user: dict, note: str = ""):
         raise HTTPException(409, f"reply already {reply['status']}")
 
     if status == "approved":
+        if reply_checks.signed_by_staff(d.edited_draft if d.edited_draft is not None else reply["draft"]):
+            db.audit(reviewer, "reply_blocked", f"reply={rid}", ticket_id=reply["ticket_id"], outcome=reply_checks.STAFF_SIGNOFF)
+            raise HTTPException(422, reply_checks.STAFF_SIGNOFF)
         if d.edited_draft is not None:
             reply["draft"] = d.edited_draft
             db.execute("UPDATE replies SET draft=? WHERE id=?", (d.edited_draft, rid))

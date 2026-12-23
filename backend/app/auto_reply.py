@@ -84,7 +84,7 @@ def run_checks(t: dict) -> list[dict]:
         _check("intent", intent_ok, "Read as a plain question", intent_fail),
         _check("english", t["is_english"] is True, "Written in English", "Not sent automatically: not in English"),
         _check("priority", t["priority"] not in ("high", "urgent"), "Priority is not high", f"Not sent automatically: {t['priority']} priority"),
-        _check("sentiment", t["sentiment"] != "negative", "Sentiment is not negative", "Not sent automatically: negative sentiment"),
+        _check("sentiment", t["sentiment"] != "negative", "The customer does not sound upset", "Not sent automatically: customer sounds upset"),
         _check("category", t["category"] not in ("billing", "account"), "Not a billing or account ticket",
                f"Not sent automatically: {t['category']} tickets are always handled by a person"),
         _check("attachments", files == 0, "No attachments", "Not sent automatically: the ticket has attachments"),

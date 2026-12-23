@@ -11,7 +11,7 @@ from llm import client as claude
 from llm.errors import AIError
 from security import redaction, untrusted
 
-from . import assignment, attachments, auto_assign, db, history, search
+from . import assignment, attachments, auto_assign, db, history, reply_checks, search
 from .prompts import render
 
 # Static on purpose: the cache prefix is tools, then system, then messages, so a schema that changed per request
@@ -78,8 +78,11 @@ AGENT_TOOLS = [
 def _ticket_for_claude(ticket_id: int) -> str:
     """The ticket as data: card numbers, keys, emails and phone numbers masked, wrapped so it cannot pose as
     instructions. Possible injection phrasing is noted in the audit log (the UI warns the reviewer separately)."""
-    t = db.query("SELECT subject, body, reopen_note, reopened_at FROM tickets WHERE id=?", (ticket_id,))[0]
-    note = (t["reopen_note"] or "").strip()  # what the customer said is still not working after a reply (BR-32); data like the body
+    t = db.query("SELECT subject, body, reopen_note, reopened_at, category_hint FROM tickets WHERE id=?", (ticket_id,))[0]
+    notes = [n["note"].strip() for n in db.query("SELECT note FROM ticket_notes WHERE ticket_id=? ORDER BY id", (ticket_id,)) if n["note"].strip()]
+    if not notes and (t["reopen_note"] or "").strip():
+        notes = [t["reopen_note"].strip()]
+    note = "\n".join(notes)  # every note the customer wrote when saying they still need help (BR-32), oldest first; data like the body
     files = attachments.readable(ticket_id)
     pdfs = attachments.pdf_texts(files)
     flags = untrusted.scan("\n".join([t["subject"], t["body"], note, *(p["text"] for p in pdfs)]))
@@ -93,8 +96,11 @@ def _ticket_for_claude(ticket_id: int) -> str:
         sent = db.query("SELECT TOP 1 draft FROM replies WHERE ticket_id=? AND status='sent' ORDER BY id DESC", (ticket_id,))
         if sent:
             body += "\n\nThe reply the customer received before asking for more help:\n" + redaction.redact_pii(sent[0]["draft"])
+    if t["category_hint"]:  # the category the customer picked on the form: a hint only, like the "Topic" line it replaces
+        body += f"\n\nTopic: {t['category_hint']}"
     if note:
-        body += "\n\nThe customer's note when they asked for more help:\n" + redaction.redact_pii(note)
+        body += ("\n\nThe customer's notes when they asked for more help (oldest first):\n" if len(notes) > 1
+                 else "\n\nThe customer's note when they asked for more help:\n") + redaction.redact_pii(note)
     return untrusted.wrap_ticket(redaction.redact_pii(t["subject"]), body, pdfs)
 
 
@@ -174,7 +180,7 @@ def apply_triage(ticket_id: int, content: list, pv: str) -> dict:
                "is_english=?, injection_suspected=? WHERE id=?",
                (result["category"], result["priority"], result["sentiment"], summary, intent, confidence, english, injection, ticket_id))
     db.audit("agent", "triage", json.dumps({"ticket_id": ticket_id, "prompt_version": pv, **result}), ticket_id=ticket_id,
-             outcome=f"{result['category']} · {result['priority']} · {result['sentiment']}")
+             outcome=f"{result['category']} · {result['priority']}")
     auto_assign.settle(ticket_id, result, pv)
     return {**result, "summary": summary}
 
@@ -192,7 +198,7 @@ def _dispatch(name: str, i: dict, ticket_id: int, sv: str, uv: str):
         return history.past_ticket(i["ticket_id"])  # the validate_get_ticket hook already checked it is this customer's
     if name == "draft_reply":
         rid = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)",
-                         (ticket_id, i["draft"], json.dumps(i.get("source_doc_ids", []))))
+                         (ticket_id, reply_checks.normalise(i["draft"]), json.dumps(i.get("source_doc_ids", []))))
         db.execute("UPDATE tickets SET status='drafted' WHERE id=?", (ticket_id,))
         db.audit("agent", "draft_reply", f"ticket={ticket_id} reply={rid} prompts=draft_system:{sv},draft_user:{uv}",
                  ticket_id=ticket_id)

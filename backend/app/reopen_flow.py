@@ -85,7 +85,7 @@ def _reanalyse(tid: int) -> str | None:
         return reason
     moved = _reassign_if_category_changed(tid, before)
     after = db.query("SELECT category, priority, sentiment FROM tickets WHERE id=?", (tid,))[0]
-    changes = [f"{k} {before[k]} to {after[k]}" for k in ("category", "priority", "sentiment") if before[k] != after[k]]
+    changes = [f"{k} {before[k]} to {after[k]}" for k in ("category", "priority") if before[k] != after[k]]
     db.audit("agent", "reopen_reanalysed", f"ticket={tid}", ticket_id=tid,
              outcome=("Changed: " + ", ".join(changes) if changes else "Nothing changed") + f"; {moved}")
     return None

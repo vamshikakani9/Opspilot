@@ -147,8 +147,8 @@ def test_a_failed_check_goes_to_a_person_with_the_reason(waiting, customer_api, 
     _install(monkeypatch, _triage(sentiment="negative"), DRAFT)
     _reopen(customer_api, waiting)
     row = _row(waiting)
-    assert row["auto_reply_state"] == "blocked" and "negative sentiment" in row["auto_reply_reason"]
-    _person_with_draft(waiting, "negative sentiment")
+    assert row["auto_reply_state"] == "blocked" and "customer sounds upset" in row["auto_reply_reason"]
+    _person_with_draft(waiting, "customer sounds upset")
 
 
 def test_a_missing_help_document_goes_to_a_person(waiting, customer_api, monkeypatch):

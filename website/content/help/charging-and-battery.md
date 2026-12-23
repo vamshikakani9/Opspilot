@@ -3,9 +3,9 @@ title: Charging and battery
 topic: Getting started
 order: 2
 minutes: 2
-summary: Charge the glasses in their pocket case. A full charge covers a day of normal use, and the case tops the glasses up on the go.
+summary: Charge the glasses in their pocket case. A full charge gives about 8 hours of use, and the case tops the glasses up on the go.
 ---
-Charge the glasses in their pocket case. A full charge covers a day of normal use, and the case tops the glasses up on the go.
+Charge the glasses in their pocket case. A full charge gives about 8 hours of use, and the case tops the glasses up on the go.
 
 1. **Put the glasses in the case** Fold the arms and place them in the case so the contacts touch.
 2. **Plug in the case** Use the cable from the box. A light on the case shows the charge level.

@@ -20,6 +20,7 @@ router = APIRouter(prefix="/api", tags=["auto-draft"])
 LEAD_USER = Depends(auth.require_lead)
 ACTOR = "system"
 PREFIX = "No automatic draft: "
+NEEDED = "No draft needed"   # a reason that starts like this is shown as it is, without the "No automatic draft:" prefix
 
 
 class SettingIn(BaseModel):
@@ -41,12 +42,16 @@ def _claim(tid: int) -> bool:
 
 def _skip_reason(t: dict) -> str | None:
     """Gives the first reason this ticket gets no automatic draft, or None when it should get one."""
+    if t["auto_reply_state"] == "sent":
+        return "No draft needed: the AI replied"
+    if t["auto_reply_state"] in ("held", "eligible"):
+        return "No draft needed: the AI is replying"
     if t["status"] == "resolved":
         return "the ticket is already resolved"
+    if t["status"] == "waiting_customer":
+        return "No draft needed: a reply was already sent"
     if t["status"] != "triaged" or not t["category"]:
         return "the analysis did not finish"
-    if t["auto_reply_state"] in ("held", "eligible", "sent"):
-        return "an AI reply is being sent automatically"
     if db.query("SELECT 1 AS x FROM replies WHERE ticket_id=? AND status IN ('pending', 'held', 'sending')", (t["id"],)):
         return "the ticket already has a draft"
     if not is_enabled():
@@ -73,8 +78,9 @@ def consider(tid: int, reopened: bool = False, why: str | None = None) -> None:
         t = db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]
         skip = _skip_reason(t)
         if skip:
-            _record(tid, "skipped", PREFIX + skip)
-            db.audit(ACTOR, "auto_draft_skipped", f"ticket={tid}", ticket_id=tid, outcome=PREFIX + skip)
+            said = skip if skip.startswith(NEEDED) else PREFIX + skip
+            _record(tid, "skipped", said)
+            db.audit(ACTOR, "auto_draft_skipped", f"ticket={tid}", ticket_id=tid, outcome=said)
             return
         models = {"model": config.MODEL, "prompts": f"draft_system:{active_version('draft_system')},draft_user:{active_version('draft_user')}"}
         try:

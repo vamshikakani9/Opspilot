@@ -20,13 +20,14 @@ DAILY_LIMIT = 10          # tickets a customer may raise per UTC day
 MAX_SUBJECT = 120
 MIN_BODY, MAX_BODY = 10, 4000
 STAGES = ("Received", "With our team", "Replied", "Solved")
+CATEGORY_CHOICES = ("Getting started", "Using Lumo AI", "Orders & shipping", "Billing & plans", "Account & privacy")   # the Lumo form's options
 TEAMS = {"billing": "Billing team", "account": "Account team", "shipping": "Shipping team", "technical": "Technical team"}
 
 CUSTOMER = Depends(auth.require_customer)
 router = APIRouter(prefix="/api/portal", tags=["portal"])
 ops_router = APIRouter(prefix="/api/customers", tags=["portal"], dependencies=[Depends(auth.require_ops)])
 
-_TICKET = ("SELECT t.id, t.subject, t.category, t.created_at, t.assigned_at, t.resolved_at, t.status AS raw_status, t.resolved_by, t.waiting_since, t.reopen_note, "
+_TICKET = ("SELECT t.id, t.subject, t.category, t.created_at, t.assigned_at, t.resolved_at, t.status AS raw_status, t.resolved_by, t.waiting_since, t.reopen_note, t.is_english, t.auto_reply_state, "
            f"{lifecycle.CLOSE_SECONDS_SQL}, "
            "(SELECT MAX(r.decided_at) FROM replies r WHERE r.ticket_id = t.id AND r.status = 'sent') AS replied_at FROM tickets t ")
 
@@ -97,16 +98,21 @@ def _detail(ticket_id: int, user_id: int) -> dict:
     if not rows:
         raise HTTPException(404, "ticket not found")
     row = rows[0]
-    replies = db.query("SELECT draft, decided_at, source FROM replies WHERE ticket_id = ? AND status = 'sent' ORDER BY id", (ticket_id,))
+    replies = db.query("SELECT draft, decided_at, source, fixed FROM replies WHERE ticket_id = ? AND status = 'sent' ORDER BY id", (ticket_id,))
     files = db.query("SELECT id, filename, kind, size_bytes FROM ticket_attachments WHERE ticket_id = ? ORDER BY id", (ticket_id,))
     at = [row["created_at"], row["assigned_at"], row["replied_at"], row["resolved_at"]]
     return {**_summary(row), "body": row["body"],
             "timeline": [{"label": label, "at": _iso(when)} for label, when in zip(STAGES, at, strict=True)],
             # only replies with status 'sent' are ever shown; by_ai marks one the AI sent by itself (never an edited, person-approved one)
-            "replies": [{"text": r["draft"], "sent_at": _iso(r["decided_at"]), "by_ai": r["source"] == "ai"} for r in replies],
+            # ai_note: show "Answered instantly by our AI assistant" (AI-written replies only, never a fixed reply; SHOW_AI_REPLY_NOTE can turn it off)
+            "replies": [{"text": r["draft"], "sent_at": _iso(r["decided_at"]), "by_ai": r["source"] == "ai" and not r["fixed"],
+                         "ai_note": bool(config.SHOW_AI_REPLY_NOTE and r["source"] == "ai" and not r["fixed"])} for r in replies],
             "can_reopen": _can_reopen(row),
-            # the customer's own "still need help" note, shown back to them only while the team is working on it again
-            "reopen_note": row["reopen_note"] if row["raw_status"] not in ("waiting_customer", "resolved") else None,
+            # shown while a person is going to reply (another language, or the automatic reply was ruled out), so the customer is never left wondering
+            "pending_message": "Thanks, our team will reply." if row["raw_status"] not in ("waiting_customer", "resolved") and not replies
+            and (row["is_english"] is False or row["auto_reply_state"] == "blocked") else None,
+            # every "still need help" note the customer wrote, oldest first, so the thread can show them in order
+            "notes": [{"text": n["note"], "at": _iso(n["created_at"])} for n in db.query("SELECT note, created_at FROM ticket_notes WHERE ticket_id = ? ORDER BY id", (ticket_id,))],
             # seconds until a waiting ticket closes by itself, and how long a closed one waited (both null otherwise)
             "closes_in_seconds": row["auto_close_seconds_left"],
             "closed_after_seconds": int((row["resolved_at"] - row["waiting_since"]).total_seconds())
@@ -224,6 +230,8 @@ def reopen(tid: int, background: BackgroundTasks, body: ReopenIn | None = None, 
     if moved[0]["assigned_to"] is None:
         assignment.mark_needs_lead(tid, "customer asked for more help", "portal")
     first = db.query("SELECT COUNT(*) AS n FROM audit_log WHERE ticket_id=? AND action='ticket_reopened'", (tid,))[0]["n"] == 0
+    if note:
+        db.execute("INSERT ticket_notes (ticket_id, note) VALUES (?, ?)", (tid, note))
     db.audit(user["username"], "ticket_reopened", f"ticket={tid} note_chars={len(note or '')}", ticket_id=tid,
              outcome="The customer said they still need help" + (" and left a note" if note else ""))
     if config.AUTO_TRIAGE and config.HAS_API_KEY:   # the same gate as the automatic analysis: no key or automatic AI off means no call
@@ -239,7 +247,7 @@ def my_limit(user: dict = CUSTOMER):
     return {"limit": DAILY_LIMIT, "remaining": max(0, DAILY_LIMIT - used), "resets_at": _resets_at()}
 
 
-def _insert_if_under_limit(user: dict, email: str, subject: str, body: str) -> int | None:
+def _insert_if_under_limit(user: dict, email: str, subject: str, body: str, category_hint: str | None = None) -> int | None:
     """Counts today's portal tickets and inserts the new one in one transaction that locks the customer's row, so parallel
     requests cannot pass the limit. Returns the new id, or None when the limit is reached (nothing is saved)."""
     c = db.conn()
@@ -251,8 +259,8 @@ def _insert_if_under_limit(user: dict, email: str, subject: str, body: str) -> i
         if used >= DAILY_LIMIT:
             c.rollback()
             return None
-        tid = cur.execute("INSERT dbo.tickets (customer_email, subject, body, customer_user_id, created_via) OUTPUT INSERTED.id "
-                          "VALUES (?,?,?,?, 'portal')", (email, subject, body, user["id"])).fetchone()[0]
+        tid = cur.execute("INSERT dbo.tickets (customer_email, subject, body, customer_user_id, created_via, category_hint) OUTPUT INSERTED.id "
+                          "VALUES (?,?,?,?, 'portal', ?)", (email, subject, body, user["id"], category_hint)).fetchone()[0]
         cur.execute("INSERT dbo.audit_log (actor, action, detail, ticket_id) VALUES (?,?,?,?)",
                     (user["username"], "ticket_created", redaction.redact(f"ticket={tid} via=portal"), tid))
         c.commit()
@@ -265,7 +273,7 @@ def _insert_if_under_limit(user: dict, email: str, subject: str, body: str) -> i
 
 
 @router.post("/tickets", status_code=201)
-async def raise_ticket(background: BackgroundTasks, subject: str = Form(...), body: str = Form(...), allow_ai: bool = Form(False),
+async def raise_ticket(background: BackgroundTasks, subject: str = Form(...), body: str = Form(...), allow_ai: bool = Form(False), category: str = Form(""),
                        files: list[UploadFile] = File(default=[]), user: dict = CUSTOMER):
     """Raises a ticket for the signed-in customer: their own email, up to 5 files (read by Claude only if they ticked the box),
     at most 10 a day. Everything is checked before anything is saved; then the automatic analysis and assignment are queued."""
@@ -286,7 +294,7 @@ async def raise_ticket(background: BackgroundTasks, subject: str = Form(...), bo
     rows = db.query("SELECT email FROM users WHERE id = ?", (user["id"],))
     if not rows or not rows[0]["email"]:
         raise HTTPException(409, "Your account has no email address, so a ticket cannot be raised. Please contact support.")
-    tid = _insert_if_under_limit(user, rows[0]["email"], subject, body)
+    tid = _insert_if_under_limit(user, rows[0]["email"], subject, body, category.strip() if category.strip() in CATEGORY_CHOICES else None)
     if tid is None:
         return JSONResponse(status_code=429, content={
             "detail": f"You've reached today's limit of {DAILY_LIMIT} tickets. You can raise more after midnight UTC.", "resets_at": _resets_at()})

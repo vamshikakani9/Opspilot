@@ -4,13 +4,13 @@ import { api } from "../api.js";
 import { suggest, TOPICS } from "../content.js";
 import Shell from "../Shell.jsx";
 
-/** Builds the ticket text from the description plus the optional order number and topic, so the support team sees them. */
-export function composeBody(description, orderNumber, topic) {
-  const extra = [orderNumber.trim() && `Order number: ${orderNumber.trim()}`, topic && `Topic: ${topic}`].filter(Boolean);
+/** Builds the ticket text from the description plus the optional order number, so the support team sees it (the category is sent as its own field). */
+export function composeBody(description, orderNumber) {
+  const extra = [orderNumber.trim() && `Order number: ${orderNumber.trim()}`].filter(Boolean);
   return extra.length ? `${description.trim()}\n\n${extra.join("\n")}` : description.trim();
 }
 
-/** The ticket form (sign-in required): subject, description, optional order number and topic; then a confirmation with the number. */
+/** The ticket form (sign-in required): subject, description, optional order number and category; then a confirmation with the number. */
 export default function RaiseTicket() {
   const [f, setF] = useState({ subject: "", description: "", order: "", topic: "" });
   const [error, setError] = useState("");
@@ -32,7 +32,7 @@ export default function RaiseTicket() {
     if (f.description.trim().length < 10) return setError("Tell us a little more (at least 10 characters).");
     setBusy(true);
     try {
-      setDone(await api.createTicket({ subject: f.subject.trim(), body: composeBody(f.description, f.order, f.topic) }));
+      setDone(await api.createTicket({ subject: f.subject.trim(), body: composeBody(f.description, f.order), category: f.topic }));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -72,15 +72,15 @@ export default function RaiseTicket() {
               <p className="hint">Didn't find it? Carry on and send your ticket.</p>
             </aside>
           )}
+          <label htmlFor="rt">Category <span className="opt">(optional)</span></label>
+          <select id="rt" value={f.topic} onChange={set("topic")}>
+            <option value="">Choose a category</option>
+            {TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
           <label htmlFor="rd">Describe what's happening</label>
           <textarea id="rd" rows={6} maxLength={4000} value={f.description} onChange={set("description")} required />
           <label htmlFor="ro">Order number <span className="opt">(optional)</span></label>
           <input id="ro" value={f.order} onChange={set("order")} />
-          <label htmlFor="rt">Topic <span className="opt">(optional)</span></label>
-          <select id="rt" value={f.topic} onChange={set("topic")}>
-            <option value="">Choose a topic</option>
-            {TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
           {error && <p role="alert" className="err">{error}</p>}
           <button className="pill p-ink" type="submit" disabled={busy}>{busy ? "Sending…" : "Send ticket"}</button>
         </form>

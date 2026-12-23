@@ -83,9 +83,10 @@ describe("waiting on the customer, on the ticket page", () => {
     expect(screen.getByText("They did not add a note.")).toBeTruthy();
   });
 
-  it("does not show the old reopen note on a ticket that waits again", async () => {
+  it("keeps an old reopen note in the conversation but drops the Customer reopened banner on a ticket that waits again", async () => {
     await open(T(10, { status: "waiting_customer", reopened_at: "2026-01-02T00:00:00", reopen_note: "old note", auto_close_seconds_left: 30 }));
-    expect(screen.queryByText(/old note/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Customer reopened" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Conversation" })).getByText("old note")).toBeTruthy();
   });
 
   it("describes the new steps in words and shows (AI) for old assignment rows", async () => {

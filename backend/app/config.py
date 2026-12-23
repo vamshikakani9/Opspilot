@@ -100,6 +100,9 @@ REOPEN_DAYS = parse_reopen_days(os.getenv("REOPEN_DAYS"))
 # How long an AI reply waits before it is sent, during which the assignee or the lead can Cancel or Edit it. 0 sends straight after the checks. Demos use 1.
 AUTO_REPLY_HOLD_MINUTES = parse_hold_minutes(os.getenv("AUTO_REPLY_HOLD_MINUTES"))
 
+# Shows the small grey "Answered instantly by our AI assistant" line under AI-written replies on Lumo (on unless set to 0, false, no or off).
+SHOW_AI_REPLY_NOTE = os.getenv("SHOW_AI_REPLY_NOTE", "1").strip().lower() not in ("0", "false", "no", "off")
+
 
 def parse_signup_per_hour(raw: str | None) -> int:
     """Reads how many sign-up attempts one address may make per hour: 1 to 10000, else the default 30 (a blank, non-numeric or out-of-range value never means unlimited)."""

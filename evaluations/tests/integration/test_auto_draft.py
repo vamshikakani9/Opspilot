@@ -102,8 +102,8 @@ def test_the_claim_is_atomic():
 
 
 @pytest.mark.parametrize("cols,reason", [
-    ({"auto_reply_state": "held"}, "an AI reply is being sent automatically"),
-    ({"auto_reply_state": "sent"}, "an AI reply is being sent automatically"),
+    ({"auto_reply_state": "held"}, "No draft needed: the AI is replying"),
+    ({"auto_reply_state": "sent"}, "No draft needed: the AI replied"),
     ({"status": "resolved"}, "the ticket is already resolved"),
     ({"status": "new", "category": None}, "the analysis did not finish"),
     ({"injection_suspected": True}, "the text looks like instructions to the AI"),
@@ -115,7 +115,7 @@ def test_skip_rules_make_no_ai_call_and_show_the_reason(ticket, monkeypatch, col
     tid = ticket(**cols)
     auto_draft.consider(tid)
     row = _row(tid)
-    assert fake.calls == [] and row["auto_draft_state"] == "skipped" and row["auto_draft_reason"] == "No automatic draft: " + reason
+    assert fake.calls == [] and row["auto_draft_state"] == "skipped" and row["auto_draft_reason"] == (reason if reason.startswith("No draft needed") else "No automatic draft: " + reason)
     assert len(_audits(tid, "auto_draft_skipped")) == 1
     assert db.query("SELECT COUNT(*) AS n FROM replies WHERE ticket_id=?", (tid,))[0]["n"] == 0
 

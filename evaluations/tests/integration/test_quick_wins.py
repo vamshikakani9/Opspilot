@@ -87,7 +87,7 @@ def test_steps_show_triage_then_each_tool_call_in_order_with_what_it_did(api, ma
         assert api.post(f"/api/tickets/{tid}/draft").status_code == 200
         steps = [s for s in _steps(api, tid) if s["action"] != "ticket_assigned"]  # the assignment has its own tests
         assert [s["action"] for s in steps] == ["triage", "tool:search_docs", "tool:draft_reply"]
-        assert steps[0]["outcome"] == "billing · high · negative"
+        assert steps[0]["outcome"] == "billing · high"
         assert steps[1]["outcome"] == "1 document(s) found: EVAL Refund Policy" and "zzstep" in steps[1]["detail"]
         assert steps[2]["outcome"] == "Saved as pending, waiting for a human"
         assert [s["id"] for s in steps] == sorted(s["id"] for s in steps)

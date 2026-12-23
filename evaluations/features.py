@@ -77,6 +77,7 @@ FILE_FEATURE = {
     "test_signup.py": "portal",
     "test_lifecycle.py": "portal",
     "test_reopen_flow.py": "portal",
+    "test_demo_ready.py": "portal",
     "test_help_articles.py": "documents",
     "test_team.py": "assignment",
     "test_mcp_tools.py": "analytics",

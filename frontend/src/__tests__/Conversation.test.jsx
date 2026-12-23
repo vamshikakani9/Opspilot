@@ -106,3 +106,24 @@ describe("the reopen outcomes", () => {
     expect(screen.queryByText(/an AI reply is being sent automatically/)).toBeNull();
   });
 });
+
+describe("every note and the plain step names", () => {
+  it("shows every customer note in time order between the replies", async () => {
+    const c = await open(T({ reopened_at: "2026-01-01T00:50:00", notes: [{ text: "First note", at: "2026-01-01T00:20:00" }, { text: "Second note", at: "2026-01-01T00:50:00" }],
+      replies: [{ id: 1, status: "sent", source: "ai_edited", draft: "Reply one", reviewer: "a", reviewer_name: "Anita Rao", decided_at: "2026-01-01T00:30:00" }] }));
+    const order = [...document.querySelectorAll(".convo > li")].map((li) => li.textContent);
+    const at = (re) => order.findIndex((x) => re.test(x));
+    expect([at(/First note/), at(/Reply one/), at(/Second note/)].every((i) => i >= 0)).toBe(true);
+    expect(at(/First note/)).toBeLessThan(at(/Reply one/));
+    expect(at(/Reply one/)).toBeLessThan(at(/Second note/));
+    expect(c.getAllByText("Customer note")).toHaveLength(2);
+  });
+
+  it("names the agent's tool steps in plain words", async () => {
+    api.steps.mockResolvedValue([step(1, "tool:search_docs", "2026-01-01T00:01:00", { detail: "{}" }), step(2, "tool:get_customer_history", "2026-01-01T00:02:00", { detail: "{}" }),
+      step(3, "tool:draft_reply", "2026-01-01T00:03:00", { detail: "{}" })]);
+    await open(T());
+    for (const name of ["Help articles searched", "Customer history checked", "Draft written"]) expect((await screen.findAllByText(name)).length).toBeGreaterThan(0);
+    expect(screen.queryByText("search_docs")).toBeNull();
+  });
+});

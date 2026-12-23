@@ -11,7 +11,7 @@ import threading
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import auth, auto_reply, config, db, lifecycle, outbox, team
+from . import auth, auto_reply, config, db, lifecycle, outbox, reply_checks, team
 
 log = logging.getLogger("opspilot")
 router = APIRouter(prefix="/api", tags=["auto-reply"])
@@ -37,11 +37,11 @@ def hold(tid: int) -> int | None:
     except Exception:  # noqa: BLE001
         return None
     try:
-        t = db.query("SELECT auto_reply_text, auto_reply_sources FROM tickets WHERE id=?", (tid,))[0]
+        t = db.query("SELECT auto_reply_text, auto_reply_sources, auto_reply_model FROM tickets WHERE id=?", (tid,))[0]
         ids = [s["id"] for s in json.loads(t["auto_reply_sources"] or "[]")]
-        rid = db.execute("INSERT replies (ticket_id, draft, sources, status, source, send_after) "
-                         "VALUES (?,?,?, 'held', 'ai', DATEADD(MINUTE, ?, SYSUTCDATETIME()))",
-                         (tid, t["auto_reply_text"], json.dumps(ids), config.AUTO_REPLY_HOLD_MINUTES))
+        rid = db.execute("INSERT replies (ticket_id, draft, sources, status, source, send_after, fixed) "
+                         "VALUES (?,?,?, 'held', 'ai', DATEADD(MINUTE, ?, SYSUTCDATETIME()), ?)",
+                         (tid, t["auto_reply_text"], json.dumps(ids), config.AUTO_REPLY_HOLD_MINUTES, t["auto_reply_model"] == "fixed"))
         if config.AUTO_REPLY_HOLD_MINUTES == 0:   # no hold set: no held step, the same atomic claim sends it right now
             send_due(only=rid)
             return rid
@@ -94,6 +94,9 @@ def _send_one(reply_id: int) -> bool:
     ticket = db.query("SELECT * FROM tickets WHERE id=?", (reply["ticket_id"],))[0]
     if not auto_reply.is_enabled():
         _cancel_row(reply_id, ticket["id"], ACTOR, "Auto-reply was switched off before this was sent")
+        return False
+    if reply_checks.signed_by_staff(reply["draft"]):
+        _fail(reply, ticket["id"], "Not sent automatically: " + reply_checks.STAFF_SIGNOFF)
         return False
     try:
         outbox.deliver(reply, ticket)

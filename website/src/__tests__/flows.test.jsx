@@ -37,9 +37,9 @@ describe("helpers", () => {
     expect(safeNext(null)).toBe("/tickets");
   });
 
-  it("adds the order number and topic to the ticket text only when given", () => {
-    expect(composeBody("  I need help  ", "", "")).toBe("I need help");
-    expect(composeBody("I need help", " A-1 ", "Orders & shipping")).toBe("I need help\n\nOrder number: A-1\nTopic: Orders & shipping");
+  it("adds the order number to the ticket text only when given, and never the category", () => {
+    expect(composeBody("  I need help  ", "")).toBe("I need help");
+    expect(composeBody("I need help", " A-1 ", "Orders & shipping")).toBe("I need help\n\nOrder number: A-1");
   });
 });
 
@@ -80,12 +80,15 @@ describe("raising a ticket", () => {
     api.createTicket.mockResolvedValue({ id: 41, subject: "Languages" });
     site("/tickets/new");
     await userEvent.type(await screen.findByLabelText("Subject"), "Languages");
+    expect(screen.queryByLabelText(/Topic/)).toBeNull();
+    const order = [...document.querySelectorAll("form label")].map((l) => l.textContent.replace(/\s*\(optional\)/, ""));
+    expect(order.slice(0, 3)).toEqual(["Subject", "Category", "Describe what's happening"]);
     await userEvent.type(screen.getByLabelText("Describe what's happening"), "Which languages does live translation support?");
     await userEvent.type(screen.getByLabelText(/Order number/), "L-77");
-    await userEvent.selectOptions(screen.getByLabelText(/Topic/), "Using Lumo AI");
+    await userEvent.selectOptions(screen.getByLabelText(/Category/), "Using Lumo AI");
     await userEvent.click(screen.getByRole("button", { name: "Send ticket" }));
     expect(await screen.findByText("Ticket #41")).toBeTruthy();
-    expect(api.createTicket).toHaveBeenCalledWith({ subject: "Languages", body: "Which languages does live translation support?\n\nOrder number: L-77\nTopic: Using Lumo AI" });
+    expect(api.createTicket).toHaveBeenCalledWith({ subject: "Languages", body: "Which languages does live translation support?\n\nOrder number: L-77", category: "Using Lumo AI" });
     expect(screen.getByRole("link", { name: "Go to My tickets" }).getAttribute("href")).toBe("/tickets");
   });
 
@@ -127,7 +130,8 @@ describe("my tickets", () => {
     api.confirm.mockResolvedValue({ ...base, can_confirm: false, can_reopen: true, replies: WAIT.replies });
     site("/tickets/9");
     expect(await screen.findByText(/Live translation supports English/)).toBeTruthy();
-    expect(screen.getByText(/Lumo AI support · /)).toBeTruthy();
+    expect(screen.getByText(/Lumo Support team · /)).toBeTruthy();
+    expect(screen.queryByText(/Lumo AI support/)).toBeNull();
     expect(screen.getByText(/closes automatically in 1:\d\d/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Still need help?" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Yes, solved" }));
@@ -205,20 +209,38 @@ describe("the home page", () => {
 
 describe("the finished look", () => {
   const WAIT = { id: 9, subject: "Charged twice", body: "I was charged twice.", stage: 3, status: "Replied: waiting for you", team: "Billing team", created_at: "2026-01-01T10:00:00Z", updated_at: "2026-01-01T10:06:00Z",
-    has_reply: true, attachments: [], can_confirm: true, can_reopen: true, closes_in_seconds: 60, closed_after_seconds: null, reopen_note: null,
+    has_reply: true, attachments: [], can_confirm: true, can_reopen: true, closes_in_seconds: 60, closed_after_seconds: null, notes: [],
     timeline: [{ label: "Received", at: "2026-01-01T10:00:00Z" }, { label: "With our team", at: "2026-01-01T10:00:20Z" }, { label: "Replied", at: "2026-01-01T10:06:00Z" }, { label: "Solved", at: null }],
     replies: [{ text: "Hi, I have refunded the extra payment.\n\nNot quite right? Use the buttons below your reply.", sent_at: "2026-01-01T10:06:00Z", by_ai: false }] };
 
   it("shows the conversation in time order: your message, our reply, then your note, with the card last", async () => {
     api.me.mockResolvedValue(CUSTOMER);
-    api.ticket.mockResolvedValue({ ...WAIT, status: "With our team", stage: 2, can_confirm: false, can_reopen: false, reopen_note: "Still charged" });
+    api.ticket.mockResolvedValue({ ...WAIT, status: "With our team", stage: 2, can_confirm: false, can_reopen: false, notes: [{ text: "Which languages?", at: "2026-01-01T10:10:00Z" }, { text: "Still charged", at: "2026-01-01T10:20:00Z" }] });
     site("/tickets/9");
     await screen.findByText(/I have refunded/);
     const log = screen.getByRole("log", { name: "Conversation" });
     const order = [...log.querySelectorAll(".bubble")].map((b) => b.className.includes("me") ? "me" : "them");
-    expect(order).toEqual(["me", "them", "me"]);
-    expect(within(log).getByText("You wrote: Still charged")).toBeTruthy();
-    expect(within(log).getByText(/Lumo Billing team/)).toBeTruthy();
+    expect(order).toEqual(["me", "them", "me", "me"]);
+    expect([...log.querySelectorAll(".msg-b")].map((p) => p.textContent).slice(2)).toEqual(["You wrote: Which languages?", "You wrote: Still charged"]);
+    expect(within(log).getByText(/Lumo Support team/)).toBeTruthy();
+    expect(within(log).queryByText(/Lumo Billing team/)).toBeNull();
+  });
+
+  it("shows the small grey AI line under AI-written replies only, and not when the server turns it off", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.ticket.mockResolvedValue({ ...WAIT, replies: [{ text: "Hello from the AI.", sent_at: "2026-01-01T10:06:00Z", by_ai: true, ai_note: true },
+      { text: "Hello from a person.", sent_at: "2026-01-01T10:07:00Z", by_ai: false, ai_note: false }] });
+    site("/tickets/9");
+    await screen.findByText(/Hello from the AI/);
+    expect(screen.getAllByText("Answered instantly by our AI assistant")).toHaveLength(1);
+    expect(screen.getAllByText(/Lumo Support team/).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("shows the polite wait message while a person will reply", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.ticket.mockResolvedValue({ ...WAIT, status: "With our team", stage: 2, can_confirm: false, replies: [], pending_message: "Thanks, our team will reply." });
+    site("/tickets/9");
+    expect(await screen.findByText("Thanks, our team will reply.")).toBeTruthy();
   });
 
   it("puts the Did this solve your problem card after the thread while waiting", async () => {

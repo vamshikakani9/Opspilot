@@ -370,7 +370,7 @@ function Inbox({ onOpen, user }) {
                         ? <span className="tk-owner"><span className="tk-av" aria-hidden="true">{initials(t.assignee_name)}</span>{t.assignee_name}</span>
                         : isOpen(t) ? <span className="tk-needs" title={unassignedReason(t)}>Needs a lead</span> : "—"}</td>
                       <td className="c-pri">{t.priority ? <span className={`tk-chip chip-${t.priority}`}>{cap(t.priority)}</span> : "—"}
-                        {t.sentiment && <div className={`tk-sub s-${t.sentiment}`}>{cap(t.sentiment)}</div>}</td>
+</td>
                       <td className="c-st"><span className={`tk-chip chip-${STATUS_CHIP[t.status] || "neutral"}`}>{LABELS[t.status] || t.status}</span>
                         {aiAnswered(t) && <span className="tk-chip chip-ai">Answered by AI</span>}</td>
                       <td className="c-next">{next.action
@@ -393,10 +393,10 @@ function describeStep(s) {
   const input = (() => { try { return JSON.parse(s.detail || "{}"); } catch { return {}; } })();
   switch (s.action) {
     case "triage": return { title: "Ticket analysed", note: s.outcome };
-    case "tool:search_docs": return { title: "search_docs", mono: true, note: [input.query && `“${input.query}”`, s.outcome].filter(Boolean).join(" → ") };
-    case "tool:get_customer_history": return { title: "get_customer_history", mono: true, note: s.outcome };
-    case "tool:get_ticket": return { title: "get_ticket", mono: true, note: s.outcome || (input.ticket_id && `Ticket #${input.ticket_id}`) };
-    case "tool:draft_reply": return { title: "draft_reply", mono: true, note: s.outcome || "Saved as pending" };
+    case "tool:search_docs": return { title: "Help articles searched", note: [input.query && `“${input.query}”`, s.outcome].filter(Boolean).join(" → ") };
+    case "tool:get_customer_history": return { title: "Customer history checked", note: s.outcome };
+    case "tool:get_ticket": return { title: "Earlier ticket read", note: s.outcome || (input.ticket_id && `Ticket #${input.ticket_id}`) };
+    case "tool:draft_reply": return { title: "Draft written", note: s.outcome || "Saved as pending" };
     case "security_flag": return { title: "Flagged", note: s.outcome };
     case "auto_triage_failed": return { title: "Automatic analysis failed", note: `${s.outcome || "Unknown error"}. Press Analyse ticket to try again.` };
     case "ticket_created": return { title: "Ticket created", note: "" };
@@ -695,6 +695,7 @@ function TicketDetail({ id, onBack, isLead }) {
         <section className="card tk-reopened" aria-label="Customer reopened">
           <h3>Customer asked for more help</h3>
           {t.reopen_note ? <p>Customer says: “{t.reopen_note}”</p> : <p className="meta">They did not add a note.</p>}
+          {(t.notes || []).length > 1 && <p className="meta">{t.notes.length} notes so far; all are shown in the Conversation.</p>}
         </section>
       )}
       <div className="detail-grid">
@@ -760,11 +761,10 @@ function TicketDetail({ id, onBack, isLead }) {
           <AssignmentCard t={t} isLead={isLead} onChanged={reload} />
           <div className="card">
             <strong>AI analysis</strong>
-            {t.category || t.priority || t.sentiment ? (
+            {t.category || t.priority ? (
               <dl className="facts">
                 <div><dt>Category</dt><dd>{cap(t.category) || "—"}</dd></div>
                 <div><dt>Priority</dt><dd className={isHigh(t) ? "warn" : ""}>{cap(t.priority) || "—"}</dd></div>
-                <div><dt>Sentiment</dt><dd>{cap(t.sentiment) || "—"}</dd></div>
                 <div><dt>Status</dt><dd>{LABELS[t.status] || t.status}</dd></div>
               </dl>
             ) : <p className="meta">{waiting ? "Analysis is running automatically…" : (autoTriage ? "Not analysed yet. Press “Analyse ticket” to classify it." : "Not analysed yet. Automatic analysis is off: press “Analyse ticket” to classify it.")}</p>}

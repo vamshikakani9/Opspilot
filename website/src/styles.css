@@ -275,3 +275,5 @@ a { color: inherit; }
 .bubble.them .msg-h { color: var(--muted-cream); }
 .b-battery .big-num { font-size: 64px; line-height: 1; color: var(--ink); }
 .b-battery .big-num span { font-size: 24px; font-weight: 600; color: var(--muted-cream); }
+
+.ai-note { margin: 6px 0 0; font-size: 12px; color: #8a8a8a; }

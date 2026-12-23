@@ -14,7 +14,7 @@
     {"id": "few-shot 4: two issues in one ticket", "set": "few-shot", "category": "account", "priority": "high", "resolver": null,
      "expected": "meera.ops", "scores": {"meera.ops": 4.0, "anita.ops": 2.25, "sara.lead": 1.75}},
     {"id": "few-shot 5: low priority, nobody ideal", "set": "few-shot", "category": "other", "priority": "low", "resolver": null,
-     "expected": "sara.lead", "scores": {"sara.lead": 3.75}},
+     "expected": "anita.ops", "scores": {"anita.ops": 1.25, "meera.ops": 1.0, "vikram.ops": -0.5}},
     {"id": "H1: follow-up goes back to who handled it", "set": "held-out", "category": "account", "priority": "high", "resolver": "anita.ops",
      "expected": "anita.ops", "scores": {"anita.ops": 3.25, "rahul.ops": 2.5, "sara.lead": 1.25}},
     {"id": "H2: best expert full, high but not urgent", "set": "held-out", "category": "account", "priority": "high", "resolver": null,

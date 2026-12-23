@@ -48,10 +48,11 @@ export const api = {
   signup: (fields) => call("/api/portal/signup", { method: "POST", json: fields }),
   tickets: () => call("/api/portal/tickets"),
   ticket: (id) => call(`/api/portal/tickets/${id}`),
-  createTicket: ({ subject, body }) => {
+  createTicket: ({ subject, body, category }) => {
     const form = new FormData();
     form.append("subject", subject);
     form.append("body", body);
+    if (category) form.append("category", category);
     return call("/api/portal/tickets", { method: "POST", form });
   },
   confirm: (id) => call(`/api/portal/tickets/${id}/confirm`, { method: "POST" }),

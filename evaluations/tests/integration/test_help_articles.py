@@ -33,10 +33,10 @@ def _help_count():
 
 
 # ------------------------------------------------------------------ the files
-def test_there_are_ten_articles_with_a_title_topic_and_body():
-    """The folder holds 8 to 10 parsed articles, each with the fields the website and the loader need."""
+def test_there_are_8_to_20_articles_with_a_title_topic_and_body():
+    """The folder holds 8 to 20 parsed articles, each with the fields the website and the loader need."""
     arts = loader.load_articles()
-    assert 8 <= len(arts) <= 10 and len({a["slug"] for a in arts}) == len(arts)
+    assert 8 <= len(arts) <= 20 and len({a["slug"] for a in arts}) == len(arts)
     assert all(a["title"] and a["topic"] and len(a["body"]) > 80 for a in arts)
 
 

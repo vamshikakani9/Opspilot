@@ -35,7 +35,7 @@ Points rank the people who pass the hard rules. The highest score wins.
 
 Two details:
 
-- The lead’s urgent bonus is not “urgent means lead”. It applies only when every specialist who is a main expert for the category is full. If a category has no specialist as main expert (“other”), the condition is true, and the lead is the main expert anyway.
+- The lead’s urgent bonus is not “urgent means lead”. It applies only when every specialist who is a main expert for the category is full. If a category has no specialist as main expert (“other”), the condition is true, and the lead is the main expert anyway. **“Other” tickets go to a specialist:** every specialist covers “other”, and the lead is ranked for it only when no specialist has a free slot (the ranking and the assignee check both enforce this), so an “other” ticket goes to the specialist with the most free slots by the usual scoring.
 - Continuity (+2) is the same size as the gap between main expertise (+3) and “also handles” (+1). So continuity can lift someone who only “also handles” a category past other “also handles” people, but on its own it can only match a main expert, never beat one.
 
 ## Tie-break
@@ -117,7 +117,7 @@ The numbers below are checked by tests, so they cannot drift from the code. The 
 | Few-shot 2: best expert is full | technical, urgent | Sara 3.75, Meera 2.0 | Sara (Rahul is full, so the urgent bonus applies) |
 | Few-shot 3: continuity | shipping, medium, Vikram solved the earlier ticket | Vikram 5.5, Sara 1.75 | Vikram |
 | Few-shot 4: two issues in one ticket | account, high | Meera 4.0, Anita 2.25, Sara 1.75 | Meera |
-| Few-shot 5: low priority, nobody ideal | other, low | Sara 3.75 | Sara |
+| Few-shot 5: low priority, other | other, low | Anita 1.25, Meera 1.0, Vikram -0.5 | Anita (an "other" ticket goes to a specialist; the prompt example still shows Sara, which the code overrules) |
 | H1: follow-up goes back to who handled it | account, high, Anita solved the earlier ticket | Anita 3.25, Rahul 2.5, Sara 1.25 | Anita (Meera is full) |
 | H2: best expert full, high but not urgent | account, high | Rahul 2.5, Anita 1.25, Sara 1.25 | Rahul (no urgent bonus) |
 | H3: urgent, a main expert is available (Rahul 6/8, Sara 1/5) | technical, urgent | Rahul 3.5, Sara 2.0 | Rahul; the old rule gave Sara 4.0 |

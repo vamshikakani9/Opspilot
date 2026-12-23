@@ -34,20 +34,19 @@ function sender(r, t) {
   return r.source === "ai" ? (followup ? "AI auto-reply (follow-up)" : "AI auto-reply") : `${r.reviewer_name || r.reviewer || "A team member"} · approved and sent`;
 }
 
-/** Builds the time-ordered conversation items from the ticket, its steps and the customer's note. Only the latest note is stored, so only it can appear. */
+/** Builds the time-ordered conversation items from the ticket, its steps and every note the customer wrote. */
 export function conversationItems(t, steps) {
   const items = [{ kind: "customer", who: t.customer_email, text: t.body, at: t.created_at, key: "first" }];
   for (const r of t.replies || []) {
     if (r.status === "sent") items.push({ kind: "reply", who: sender(r, t), ai: r.source === "ai", text: r.draft, at: r.decided_at, key: `r${r.id}` });
   }
-  const reopens = (steps || []).filter((s) => s.action === "ticket_reopened");
   for (const s of steps || []) {
     const text = eventLine(s);
     if (text) items.push({ kind: "event", text, at: s.created_at, key: `s${s.id}` });
-    if (s.action === "ticket_reopened" && t.reopen_note && s === reopens[reopens.length - 1]) {
-      items.push({ kind: "customer", who: "Customer note", text: t.reopen_note, at: s.created_at, key: `note${s.id}`, after: true });
-    }
   }
+  // Every note the customer wrote is stored in order; a ticket from before that has only the latest one on the ticket itself.
+  const notes = (t.notes || []).length ? t.notes : (t.reopen_note ? [{ text: t.reopen_note, at: t.reopened_at }] : []);
+  notes.forEach((n, i) => items.push({ kind: "customer", who: "Customer note", text: n.text, at: n.at, key: `note${i}`, after: true }));
   return items.map((it, i) => ({ ...it, i })).sort((a, b) => ms(a.at) - ms(b.at) || (a.after ? 1 : 0) - (b.after ? 1 : 0) || a.i - b.i);
 }
 

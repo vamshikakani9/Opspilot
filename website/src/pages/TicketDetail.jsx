@@ -8,17 +8,18 @@ const POLL_MS = 5000;
 
 const REPLY_FOOTER = /\s*Not quite right\? Use the buttons below your reply\.\s*$/;
 
-/** Orders the conversation: the customer's message, each reply we sent, then the note they wrote when asking for more help.
+/** Orders the conversation by time: the customer's message, each reply we sent and each note they wrote when asking for more help.
  *  The "buttons below your reply" line is dropped once the ticket is solved or closed, because the buttons are gone. */
 export function thread(t) {
   const done = t.status === "Solved" || t.status === "Closed";
   const items = [{ key: "msg", mine: true, text: t.body, at: t.created_at }];
   t.replies.forEach((r, i) => items.push({
-    key: `r${i}`, mine: false, who: r.by_ai ? "Lumo AI support" : `Lumo ${t.team}`,
+    key: `r${i}`, mine: false, who: "Lumo Support team", aiNote: r.ai_note,
     text: done ? r.text.replace(REPLY_FOOTER, "") : r.text, at: r.sent_at,
   }));
-  if (t.reopen_note) items.push({ key: "note", mine: true, text: t.reopen_note, at: null });
-  return items;
+  (t.notes || []).forEach((n, i) => items.push({ key: `note${i}`, mine: true, text: n.text, at: n.at }));
+  const time = (x) => (x.at ? new Date(x.at).getTime() : Infinity);
+  return items.map((x, i) => ({ ...x, i })).sort((a, b) => time(a) - time(b) || a.i - b.i);
 }
 
 /** Formats a length of time in seconds as "N minutes", "N hours" or "N days" for the closed message. */
@@ -100,11 +101,12 @@ export default function TicketDetail() {
               {thread(t).map((m) => (
                 <section key={m.key} className={`bubble ${m.mine ? "me" : "them"}`} aria-label={m.mine ? "You" : m.who}>
                   <p className="msg-h">{m.mine ? "You" : m.who}{m.at ? ` · ${when(m.at)}` : ""}</p>
-                  <p className="msg-b">{m.mine && m.key === "note" ? `You wrote: ${m.text}` : m.text}</p>
+                  <p className="msg-b">{m.mine && m.key.startsWith("note") ? `You wrote: ${m.text}` : m.text}</p>
+                  {m.aiNote && <p className="ai-note">Answered instantly by our AI assistant</p>}
                 </section>
               ))}
             </div>
-            {t.replies.length === 0 && t.stage < 4 && <p className="hint" role="status">We're on it. A reply will appear here.</p>}
+            {t.replies.length === 0 && t.stage < 4 && <p className="hint" role="status">{t.pending_message || "We're on it. A reply will appear here."}</p>}
             {t.can_confirm && (
               <section className="confirm-card" aria-label="Did this solve your problem?">
                 <h2>Did this solve your problem?</h2>

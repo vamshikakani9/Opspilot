@@ -117,7 +117,7 @@ BLOCKERS = [
     ("english", {"is_english": None}, {}, "not in English"),
     ("priority", {"priority": "high"}, {}, "high priority"),
     ("priority", {"priority": "urgent"}, {}, "urgent priority"),
-    ("sentiment", {"sentiment": "negative"}, {}, "negative sentiment"),
+    ("sentiment", {"sentiment": "negative"}, {}, "customer sounds upset"),
     ("category", {"category": "billing"}, {}, "billing tickets are always handled by a person"),
     ("category", {"category": "account"}, {}, "account tickets are always handled by a person"),
     ("injection", {"injection_suspected": 1}, {}, "trying to instruct the AI"),

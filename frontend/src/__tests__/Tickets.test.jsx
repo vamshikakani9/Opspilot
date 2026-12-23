@@ -47,7 +47,7 @@ describe("Tickets page", () => {
     expect(screen.getByText("Login broken")).toBeTruthy();
     expect(screen.getByText("High")).toBeTruthy();
     expect(within(screen.getByRole("table")).getByText("Account")).toBeTruthy();   // the Category filter also lists it
-    expect(screen.getByText("Negative")).toBeTruthy();
+    expect(screen.queryByText("Negative")).toBeNull();   // sentiment is no longer shown on any screen
     expect(screen.getByText("Analysed")).toBeTruthy();
     expect(screen.getByText(/#2 ·/)).toBeTruthy();
   });
@@ -231,7 +231,8 @@ describe("Tickets page", () => {
     api.ticket.mockResolvedValue({ ...detail([]), category: "billing", priority: "urgent", sentiment: "negative", status: "triaged" });
     render(<Tickets user={LEAD} />);
     await open();
-    expect(screen.getByText("AI analysis").parentElement.textContent).toMatch(/BillingUrgentNegativeAnalysed|Category.*Billing.*Priority.*Urgent/);
+    expect(screen.getByText("AI analysis").parentElement.textContent).toMatch(/Category.*Billing.*Priority.*Urgent/);
+    expect(screen.queryByText("Sentiment")).toBeNull();
     expect(screen.getByText(/emails, phone numbers and card numbers are masked before text reaches the AI/)).toBeTruthy();
     expect(screen.getByText(/No drafts yet/)).toBeTruthy();
   });
@@ -261,7 +262,7 @@ describe("Tickets page", () => {
     expect(steps).toHaveLength(4);
     expect(steps[0]).toContain("Ticket analysed");
     expect(steps[0]).toContain("billing · high · negative");
-    expect(steps[1]).toContain("search_docs");
+    expect(steps[1]).toContain("Help articles searched");
     expect(steps[1]).toContain("“refund duplicate” → 1 document(s) found: Refund Policy");
     expect(steps[2]).toContain("Saved as pending, waiting for a human");
     expect(steps[3]).toContain("Approved");
@@ -586,9 +587,9 @@ describe("Tickets page", () => {
       api.ticket.mockResolvedValue(detail([]));
       render(<Tickets user={LEAD} />);
       await open();
-      expect(await screen.findByText("get_customer_history")).toBeTruthy();
+      expect(await screen.findByText("Customer history checked")).toBeTruthy();
       expect(screen.getByText("2 earlier ticket(s) found")).toBeTruthy();
-      expect(screen.getByText("get_ticket")).toBeTruthy();
+      expect(screen.getByText("Earlier ticket read")).toBeTruthy();
       expect(screen.getByText("Read earlier ticket #4")).toBeTruthy();
     });
 

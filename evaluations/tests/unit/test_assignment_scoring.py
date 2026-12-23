@@ -237,4 +237,7 @@ def test_the_prompt_examples_agree_with_the_code(block):
     answer = json.loads(re.search(r"Answer: (\{.*\})", block).group(1))
     resolver = next((p.id for p in people if resolver_name and p.username == resolver_name.group(1)), None)
     d = a.decide(people, a.TicketFacts(answer["category"], answer["priority"], resolver))
+    if answer["category"] == "other":   # this example predates "Other goes to a specialist": the code overrules the lead's pick (see decisions.md)
+        assert d.assignee.role == "ops_specialist" and not a.validate(people, answer["assignee"], "other").ok
+        return
     assert d.assignee.username == answer["assignee"]
