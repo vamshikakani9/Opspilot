@@ -64,17 +64,17 @@ def _record(tid: int, state: str, reason: str | None, reply_id: int | None = Non
                (state, reason, reply_id, tid))
 
 
-def consider(tid: int, reopened: bool = False) -> None:
+def consider(tid: int, reopened: bool = False, why: str | None = None) -> None:
     """Drafts a reply for the ticket unless a skip rule applies, once per ticket (once per reopen: the reopen route clears the state); never raises.
-    A failure leaves the manual Draft reply button and is audited as auto_draft_failed; a draft after a reopen is audited as auto_draft_after_reopen."""
+    A failure leaves the manual Draft reply button and is audited as auto_draft_failed; a draft after a reopen is audited as auto_draft_after_reopen, with `why` (the reason a person takes over) shown with it."""
     try:
         if not _claim(tid):
             return
         t = db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]
-        why = _skip_reason(t)
-        if why:
-            _record(tid, "skipped", PREFIX + why)
-            db.audit(ACTOR, "auto_draft_skipped", f"ticket={tid}", ticket_id=tid, outcome=PREFIX + why)
+        skip = _skip_reason(t)
+        if skip:
+            _record(tid, "skipped", PREFIX + skip)
+            db.audit(ACTOR, "auto_draft_skipped", f"ticket={tid}", ticket_id=tid, outcome=PREFIX + skip)
             return
         models = {"model": config.MODEL, "prompts": f"draft_system:{active_version('draft_system')},draft_user:{active_version('draft_user')}"}
         try:
@@ -86,9 +86,9 @@ def consider(tid: int, reopened: bool = False) -> None:
             db.audit(ACTOR, "auto_draft_failed", json.dumps({"ticket_id": tid, "error": type(e).__name__, **models}), ticket_id=tid,
                      outcome=PREFIX + reason + ". Use Draft reply to try again.")
             return
-        _record(tid, "drafted", None, rid)
+        _record(tid, "drafted", why if reopened else None, rid)
         db.audit(ACTOR, "auto_draft_after_reopen" if reopened else "auto_draft_created", json.dumps({"ticket_id": tid, "reply_id": rid, **models}), ticket_id=tid,
-                 outcome="Draft prepared after the customer asked for more help, waiting for approval by the assignee or the ops lead" if reopened
+                 outcome=f"Draft prepared for the customer's note, waiting for approval by the assignee or the ops lead. {why or ''}".strip() if reopened
                  else "Drafted by AI, waiting for approval by the assignee or the ops lead")
     except Exception:  # noqa: BLE001
         log.warning("auto-draft of ticket %s: database problem", tid)  # nothing more can be recorded; the manual Draft reply button still works

@@ -23,6 +23,7 @@ export function SettingSwitch({ id, title, children, on, busy, onToggle, facts }
 export default function Settings() {
   const { data: s, error, reload } = useLoad(() => api.autoReplySettings(), [], 15000);
   const { data: d, reload: reloadDraft } = useLoad(() => api.autoDraftSettings(), [], 15000);
+  const { data: f, reload: reloadFollow } = useLoad(() => api.reopenFollowupSettings(), [], 15000);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
@@ -46,6 +47,9 @@ export default function Settings() {
   // Flips auto-draft; drafts that already exist stay.
   const toggleDraft = () => change(() => api.setAutoDraft(!d.enabled), d.enabled ? "Auto-draft is off." : "Auto-draft is on.", reloadDraft);
 
+  // Flips the AI follow-up after a reopen; replies already held or sent stay.
+  const toggleFollow = () => change(() => api.setReopenFollowup(!f.enabled), f.enabled ? "AI follow-up after a reopen is off." : "AI follow-up after a reopen is on.", reloadFollow);
+
   return (
     <main>
       <PageHeader title="Settings" subtitle="Switches only the ops lead can change. Every change is written to the audit log." />
@@ -64,6 +68,13 @@ export default function Settings() {
           facts={["Only for tickets a person must answer", "Never sent: the assignee or you approve it", "Skipped when the daily AI cost limit is reached"]}>
           When on, the AI writes a draft reply for every new ticket that needs a person, so it is ready when the assignee opens it.
           Nothing is sent until the assignee or you press Approve. When off, drafts are made only with the Draft reply button.
+        </SettingSwitch>
+      )}
+      {f && (
+        <SettingSwitch id="reopen-followup" title="AI follow-up after a reopen" on={f.enabled} busy={busy} onToggle={toggleFollow}
+          facts={["Only the first reopen of a ticket", "Only a new plain question, through every auto-reply check", "At most one follow-up per ticket"]}>
+          When on, a customer who says "No, I still need help" and asks a new plain question can get one more AI reply, held and sent like any auto-reply.
+          When off, or for a second reopen or any failed check, a person takes over with a draft that never sends itself.
         </SettingSwitch>
       )}
       {problem && <p className="error" role="alert">{problem}</p>}

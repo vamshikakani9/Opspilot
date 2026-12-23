@@ -9,7 +9,7 @@ vi.mock("../api.js", () => ({
   api: {
     customers: vi.fn(), team: vi.fn(), portalTickets: vi.fn(), portalTicket: vi.fn(), portalCreate: vi.fn(), health: vi.fn(), backlogStatus: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), documents: vi.fn(), askDocs: vi.fn(), addReply: vi.fn(), steps: vi.fn(), createDocument: vi.fn(),
     deleteDocument: vi.fn(), uploadDocument: vi.fn(), outbox: vi.fn(), audit: vi.fn(), usage: vi.fn(), ask: vi.fn(),
-    me: vi.fn(), login: vi.fn(), logout: vi.fn(), autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(),
+    me: vi.fn(), login: vi.fn(), logout: vi.fn(), autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn(),
   },
   setUnauthorizedHandler: vi.fn(),
 }));

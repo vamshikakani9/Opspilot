@@ -15,7 +15,8 @@ BAD = "Username or password is incorrect"
 LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DELETE", "/api/documents/{did}"),
              ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
              ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply"),
-             ("GET", "/api/settings/auto-draft"), ("PUT", "/api/settings/auto-draft")}
+             ("GET", "/api/settings/auto-draft"), ("PUT", "/api/settings/auto-draft"),
+             ("GET", "/api/settings/reopen-followup"), ("PUT", "/api/settings/reopen-followup")}
 PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("POST", "/api/portal/signup")}
 ANY_SIGNED_IN = {("GET", "/api/auth/me")}
 # The customer portal: customers only. Ops users (specialist and lead) get 403 here.

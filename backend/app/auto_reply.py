@@ -163,9 +163,10 @@ def _blocked(tid: int, checks: list[dict], reason: str, audited: bool, confidenc
         db.audit(ACTOR, "auto_reply_blocked", f"ticket={tid} confidence={confidence}", ticket_id=tid, outcome=reason)
 
 
-def consider(tid: int) -> None:
+def consider(tid: int, followup: dict | None = None) -> None:
     """Decides once whether a freshly analysed ticket is eligible for an automatic reply, and stores the outcome. Never raises.
-    With the switch off it stores the state and reason only (no audit row, no other check); nothing is ever sent from here."""
+    With the switch off it stores the state and reason only (no audit row, no other check); nothing is ever sent from here.
+    `followup` ({"note", "earlier"}) is the one AI follow-up after a reopen: the checks and the reply use the customer's note, with the earlier reply as context."""
     try:
         if not is_enabled():
             db.execute("UPDATE tickets SET auto_reply_state='blocked', auto_reply_reason=?, auto_reply_checks=?, auto_reply_at=SYSUTCDATETIME() "
@@ -178,7 +179,8 @@ def consider(tid: int) -> None:
     checks: list[dict] = [_check("switch", True, "Auto-reply is switched on", "")]
     try:
         t = db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]
-        checks += run_checks(t)
+        note_ticket = {**t, "body": followup["note"] or ""} if followup else t
+        checks += run_checks(note_ticket)
         failed = next((c for c in checks if not c["passed"]), None)
         if failed:
             return _blocked(tid, checks, failed["text"], True, t["intent_confidence"])
@@ -186,12 +188,15 @@ def consider(tid: int) -> None:
             checks.append(_check("cost_cap", False, "", "Not sent automatically: the daily automatic cost cap is reached"))
             return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
         checks.append(_check("cost_cap", True, "Under the daily cost cap", ""))
-        docs = search.search(f"{t['subject']} {t['body']}", limit=ask_docs.MAX_DOCS)
+        docs = search.search(f"{t['subject']} {note_ticket['body']}", limit=ask_docs.MAX_DOCS)
         if not docs:
             checks.append(_check("documents", False, "", "Not sent automatically: no document matches the question"))
             return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
         checks.append(_check("documents", True, f"{len(docs)} matching documents found", ""))
-        raw, prompts = write_reply(t, docs)
+        if followup:   # the AI answers the note, and sees the original question and the reply the customer already got as context
+            note_ticket["body"] = (f"{followup['note']}\n\nThe customer's original question was: {t['body']}\n"
+                                   f"The reply they already received: {followup['earlier']}")
+        raw, prompts = write_reply(note_ticket, docs)
         text, cited, problem = check_reply(raw, docs, t["customer_email"])
         if problem:
             checks.append(_check("reply", False, "", f"Not sent automatically: {problem}"))

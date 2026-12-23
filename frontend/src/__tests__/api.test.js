@@ -244,6 +244,14 @@ describe("api client", () => {
     ]);
   });
 
+  it("calls the AI follow-up settings routes", async () => {
+    fetch.mockResolvedValue(ok({}));
+    await api.reopenFollowupSettings();
+    await api.setReopenFollowup(false);
+    const calls = fetch.mock.calls.map(([url, o]) => [url, o.method || "GET", o.body && JSON.parse(o.body)]);
+    expect(calls).toEqual([["/api/settings/reopen-followup", "GET", undefined], ["/api/settings/reopen-followup", "PUT", { enabled: false }]]);
+  });
+
   it("calls the auto-draft settings routes", async () => {
     fetch.mockResolvedValue(ok({}));
     await api.autoDraftSettings();

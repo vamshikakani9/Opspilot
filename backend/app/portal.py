@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from security import redaction
 
-from . import assignment, attachments, auth, auto_draft, config, db, lifecycle
+from . import assignment, attachments, auth, config, db, lifecycle, reopen_flow
 from .config import COOKIE_SECURE
 
 DAILY_LIMIT = 10          # tickets a customer may raise per UTC day
@@ -210,8 +210,8 @@ def confirm(tid: int, user: dict = CUSTOMER):
 def reopen(tid: int, background: BackgroundTasks, body: ReopenIn | None = None, user: dict = CUSTOMER):
     """Reopens the customer's own ticket ("No, I still need help"): back to the team, same assignee or Needs a lead. Allowed while the
     ticket waits for them or for REOPEN_DAYS after it was resolved. The optional note is stored for ops (masked before any AI sees it).
-    The ticket is never auto-replied again. Audited with the note's length, never its text.
-    Once per reopen the auto-draft runs in the background (same switch, cost cap and claim): a pending draft a person must approve, never sent."""
+    Audited with the note's length, never its text.
+    Once per reopen, in the background: re-analysis, then one AI follow-up (first reopen only) or a pending draft a person approves (see reopen_flow)."""
     if not db.query("SELECT 1 AS x FROM tickets WHERE id = ? AND customer_user_id = ?", (tid, user["id"])):
         raise HTTPException(404, "ticket not found")
     note = ((body.note if body else None) or "").strip() or None
@@ -223,10 +223,11 @@ def reopen(tid: int, background: BackgroundTasks, body: ReopenIn | None = None, 
         raise HTTPException(409, "This ticket can't be reopened.")
     if moved[0]["assigned_to"] is None:
         assignment.mark_needs_lead(tid, "customer asked for more help", "portal")
+    first = db.query("SELECT COUNT(*) AS n FROM audit_log WHERE ticket_id=? AND action='ticket_reopened'", (tid,))[0]["n"] == 0
     db.audit(user["username"], "ticket_reopened", f"ticket={tid} note_chars={len(note or '')}", ticket_id=tid,
              outcome="The customer said they still need help" + (" and left a note" if note else ""))
     if config.AUTO_TRIAGE and config.HAS_API_KEY:   # the same gate as the automatic analysis: no key or automatic AI off means no call
-        background.add_task(auto_draft.consider, tid, True)
+        background.add_task(reopen_flow.run, tid, first)
     return _detail(tid, user["id"])
 
 

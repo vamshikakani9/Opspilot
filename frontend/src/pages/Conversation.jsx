@@ -29,15 +29,16 @@ function ms(iso) {
 }
 
 /** Who sent a reply, in words: the AI auto-reply, or the person who approved it. */
-function sender(r) {
-  return r.source === "ai" ? "AI auto-reply" : `${r.reviewer_name || r.reviewer || "A team member"} · approved and sent`;
+function sender(r, t) {
+  const followup = r.source === "ai" && t.reopened_at && ms(r.decided_at) >= ms(t.reopened_at);
+  return r.source === "ai" ? (followup ? "AI auto-reply (follow-up)" : "AI auto-reply") : `${r.reviewer_name || r.reviewer || "A team member"} · approved and sent`;
 }
 
 /** Builds the time-ordered conversation items from the ticket, its steps and the customer's note. Only the latest note is stored, so only it can appear. */
 export function conversationItems(t, steps) {
   const items = [{ kind: "customer", who: t.customer_email, text: t.body, at: t.created_at, key: "first" }];
   for (const r of t.replies || []) {
-    if (r.status === "sent") items.push({ kind: "reply", who: sender(r), ai: r.source === "ai", text: r.draft, at: r.decided_at, key: `r${r.id}` });
+    if (r.status === "sent") items.push({ kind: "reply", who: sender(r, t), ai: r.source === "ai", text: r.draft, at: r.decided_at, key: `r${r.id}` });
   }
   const reopens = (steps || []).filter((s) => s.action === "ticket_reopened");
   for (const s of steps || []) {

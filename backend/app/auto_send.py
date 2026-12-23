@@ -61,9 +61,10 @@ def _finish_sent(reply: dict, ticket: dict) -> None:
     db.execute("UPDATE replies SET status='sent', reviewer=?, decided_at=SYSUTCDATETIME() WHERE id=?", (ACTOR, reply["id"]))
     lifecycle.mark_replied(ticket["id"], ", auto_reply_state='sent'")
     docs = [s["id"] for s in json.loads(ticket["auto_reply_sources"] or "[]")]
-    db.audit(ACTOR, "auto_reply_sent", json.dumps({"ticket_id": ticket["id"], "reply": reply["id"], "documents": docs,
+    followup = bool(ticket.get("reopened_at"))   # only the one follow-up after a reopen is ever sent for a reopened ticket
+    db.audit(ACTOR, "auto_reply_followup_sent" if followup else "auto_reply_sent", json.dumps({"ticket_id": ticket["id"], "reply": reply["id"], "documents": docs,
              "confidence": ticket["auto_reply_confidence"], "model": ticket["auto_reply_model"], "prompts": ticket["auto_reply_prompt"]}),
-             ticket_id=ticket["id"], outcome="Answered by the AI after the hold; the ticket now waits for the customer")
+             ticket_id=ticket["id"], outcome=("Follow-up sent by the AI after the hold, answering the customer's note; " if followup else "Answered by the AI after the hold; ") + "the ticket now waits for the customer")
 
 
 def _fail(reply: dict, ticket_id: int, reason: str) -> None:

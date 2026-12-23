@@ -111,6 +111,8 @@ export const api = {
   },
   autoReplySettings: () => req("/settings/auto-reply"),
   autoDraftSettings: () => req("/settings/auto-draft"),
+  reopenFollowupSettings: () => req("/settings/reopen-followup"),
+  setReopenFollowup: (enabled) => req("/settings/reopen-followup", { method: "PUT", body: { enabled } }),
   setAutoDraft: (enabled) => req("/settings/auto-draft", { method: "PUT", body: { enabled } }),
   setAutoReply: (enabled) => req("/settings/auto-reply", { method: "PUT", body: { enabled } }),
   cancelAutoReply: (rid) => req(`/auto-replies/${rid}/cancel`, { method: "POST", body: {} }),

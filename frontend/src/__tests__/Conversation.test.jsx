@@ -74,20 +74,35 @@ describe("the Conversation section", () => {
   });
 });
 
-describe("the draft after the customer asked for more help", () => {
+describe("the reopen outcomes", () => {
   const PENDING = { id: 5, status: "pending", source: null, draft: "Thanks for the details; here is what to try next.", reviewer: null, decided_at: null };
 
-  it("labels the draft as prepared after the request, and names the step in words", async () => {
-    api.steps.mockResolvedValue([step(1, "auto_draft_after_reopen", "2026-01-01T00:31:00")]);
-    const c = await open(T({ reopened_at: "2026-01-01T00:30:00", reopen_note: "Still broken", auto_draft_state: "drafted", auto_draft_reply_id: 5, replies: [PENDING] }));
+  it("labels the draft with the reason a person takes over, and names the steps in words", async () => {
+    api.steps.mockResolvedValue([
+      step(1, "reopen_reanalysed", "2026-01-01T00:30:30", { outcome: "Nothing changed; category unchanged, assignee kept" }),
+      step(2, "auto_draft_after_reopen", "2026-01-01T00:31:00", { outcome: "Draft prepared for the customer's note. Second request for help: a person takes over" })]);
+    const c = await open(T({ reopened_at: "2026-01-01T00:30:00", reopen_note: "Still broken", auto_draft_state: "drafted", auto_draft_reply_id: 5,
+      auto_draft_reason: "Second request for help: a person takes over", replies: [PENDING] }));
     expect(c.getByText("Draft, not sent")).toBeTruthy();
-    expect(c.getByText("Draft prepared after the customer asked for more help, waiting for your approval")).toBeTruthy();
-    expect((await screen.findAllByText("Draft prepared after the customer asked for more help")).length).toBeGreaterThan(0);
+    expect(c.getByText("Draft prepared for the customer's note, waiting for your approval")).toBeTruthy();
+    expect(c.getByText("Second request for help: a person takes over")).toBeTruthy();
+    expect((await screen.findAllByText("Draft prepared for the customer's note")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Re-analysed after the customer asked for more help")).length).toBeGreaterThan(0);
+  });
+
+  it("shows the one AI follow-up as 'AI auto-reply (follow-up)' and its step as 'AI follow-up sent'", async () => {
+    api.steps.mockResolvedValue([step(1, "auto_reply_followup_sent", "2026-01-01T00:36:00", { outcome: "Follow-up sent by the AI after the hold" })]);
+    const c = await open(T({ reopened_at: "2026-01-01T00:30:00", reopen_note: "Does it work on Android?",
+      replies: [{ id: 2, status: "sent", source: "ai", draft: "Yes, it works on Android.", reviewer: "auto_reply", decided_at: "2026-01-01T00:36:00" },
+        { id: 1, status: "sent", source: "ai", draft: "Try restarting.", reviewer: "auto_reply", decided_at: "2026-01-01T00:05:00" }] }));
+    expect(c.getByText("AI auto-reply (follow-up)")).toBeTruthy();
+    expect(c.getAllByText("AI auto-reply")).toHaveLength(1);
+    expect((await screen.findAllByText("AI follow-up sent")).length).toBeGreaterThan(0);
   });
 
   it("shows the current state instead of the stale automatic-reply line", async () => {
     await open(T({ reopened_at: "2026-01-01T00:30:00", auto_draft_state: "drafting" }));
-    expect(screen.getByText("Preparing a draft after the customer asked for more help…")).toBeTruthy();
+    expect(screen.getByText("Preparing a draft for the customer's note…")).toBeTruthy();
     expect(screen.queryByText(/an AI reply is being sent automatically/)).toBeNull();
   });
 });

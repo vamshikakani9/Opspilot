@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Settings from "../pages/Settings.jsx";
 
-vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn() } }));
+vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn() } }));
 
 const VIEW = { enabled: false, threshold: 0.85, hold_minutes: 5, per_customer_limit: 3, today: { eligible: 2, held: 1, sent: 4, held_now: 0 } };
 
@@ -11,6 +11,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
+  api.reopenFollowupSettings.mockResolvedValue({ enabled: true });
 });
 
 describe("Settings page", () => {
@@ -66,6 +67,17 @@ describe("Settings page", () => {
     api.autoReplySettings.mockRejectedValue(new Error("Cannot reach the backend."));
     render(<Settings />);
     expect((await screen.findByRole("alert")).textContent).toBe("Cannot reach the backend.");
+  });
+
+  it("shows the AI follow-up switch and turns it off through the API", async () => {
+    api.setReopenFollowup.mockImplementation(async () => { api.reopenFollowupSettings.mockResolvedValue({ enabled: false }); return {}; });
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "AI follow-up after a reopen" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/At most one follow-up per ticket/)).toBeTruthy();
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.setReopenFollowup).toHaveBeenCalledWith(false));
+    expect(await screen.findByText("AI follow-up after a reopen is off.")).toBeTruthy();
   });
 
   it("shows the auto-draft switch on by default and turns it off through the API without a question", async () => {

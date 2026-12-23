@@ -37,6 +37,7 @@ from . import (
     lifecycle,
     outbox,
     portal,
+    reopen_flow,
     team,
 )
 from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
@@ -103,6 +104,7 @@ app.include_router(portal.router)      # the customer portal: customers only, it
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(auto_draft.router)   # BR-24 2b: the lead's auto-draft switch
+app.include_router(reopen_flow.router)   # the lead's AI follow-up switch
 app.include_router(auto_send.router)    # BR-24: cancel or edit a held AI reply, and the lead's auto-reply switch
 app.include_router(usage_router, dependencies=[Depends(auth.require_lead)])  # usage and cost: ops lead only
 app.middleware("http")(auth.origin_guard)
