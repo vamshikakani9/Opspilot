@@ -48,6 +48,7 @@ export default function Settings() {
   const { data: s, error, reload } = useLoad(() => api.autoReplySettings(), [], 15000);
   const { data: d, reload: reloadDraft } = useLoad(() => api.autoDraftSettings(), [], 15000);
   const { data: f, reload: reloadFollow } = useLoad(() => api.reopenFollowupSettings(), [], 15000);
+  const { data: rv, reload: reloadReviewer } = useLoad(() => api.reviewerSettings(), [], 15000);
   const { data: actions, reload: reloadActions } = useLoad(() => api.actionSettings(), [], 15000);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -72,6 +73,9 @@ export default function Settings() {
   // Flips auto-draft; drafts that already exist stay.
   const toggleDraft = () => change(() => api.setAutoDraft(!d.enabled), d.enabled ? "Auto-draft is off." : "Auto-draft is on.", reloadDraft);
 
+  // Flips the AI reviewer; it applies from the next reply, replies already held or sent stay.
+  const toggleReviewer = () => change(() => api.setReviewer(!rv.enabled), rv.enabled ? "AI reviewer is off." : "AI reviewer is on.", reloadReviewer);
+
   // Flips the AI follow-up after a reopen; replies already held or sent stay.
   const toggleFollow = () => change(() => api.setReopenFollowup(!f.enabled), f.enabled ? "AI follow-up after a reopen is off." : "AI follow-up after a reopen is on.", reloadFollow);
   // Flips one customer action switch (it controls only what the AI may do; the customer's own pages stay available).
@@ -89,6 +93,13 @@ export default function Settings() {
           When on, a simple question from a customer (nothing about money, accounts or complaints) is answered by the AI from the help documents.{" "}
           {s.hold_minutes === 0 ? "Once every check passes, the reply is sent straight away. When off, a person writes every reply."
             : "The reply waits a few minutes so the assignee or you can cancel or edit it, then it is sent automatically. When off, a person writes every reply."}
+        </SettingSwitch>
+      )}
+      {rv && (
+        <SettingSwitch id="reviewer" title="AI reviewer checks every auto-reply before it is sent" on={rv.enabled} busy={busy} onToggle={toggleReviewer}
+          facts={["A second, independent AI reads the reply before it goes out", "If it is not sure, a person gets the ticket with the draft ready", "Uses one extra short AI call per auto-reply"]}>
+          When on, every reply written by the AI is checked against the help documents and the rules (no promises, no internal details, a polite tone) before it is sent.
+          When off, auto-replies are sent after the usual checks only. Fixed replies (self-service requests and off-topic messages) are never reviewed.
         </SettingSwitch>
       )}
       {d && (

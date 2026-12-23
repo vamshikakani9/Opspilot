@@ -55,6 +55,12 @@ describe("chartFrom", () => {
 });
 
 describe("Analytics page", () => {
+  it("says the AI queries the database through a read-only connection, without naming Claude or MCP", () => {
+    render(<Analytics />);
+    expect(screen.getByText("Ask about your support data in plain English. The AI queries the database through a read-only connection.")).toBeTruthy();
+    expect(screen.queryByText(/Claude|MCP/)).toBeNull();
+  });
+
   it("shows the headline, a bar chart and the generated SQL button for a label and count result", async () => {
     // Matches the design: answer sentence, bars with values, then the SQL toggle.
     await ask({ answer: "Billing leads with 41.", queries: [{ sql: "SELECT 1", ok: true }], table: CATEGORIES });

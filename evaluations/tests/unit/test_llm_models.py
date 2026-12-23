@@ -3,7 +3,7 @@ import dataclasses
 
 import pytest
 
-from app.config import MODEL
+from app.config import MODEL, REVIEWER_MODEL
 from llm import models
 from usage_tracking.cost_calculator import PRICING
 
@@ -14,8 +14,9 @@ def test_every_task_has_a_model_with_known_pricing():
 
 
 def test_every_task_uses_the_configured_model():
-    assert set(models.TASKS) == {"triage", "auto_triage", "auto_reply", "auto_draft", "draft", "analytics", "ask_docs"}
-    assert {s.model for s in models.TASKS.values()} == {MODEL}
+    assert set(models.TASKS) == {"triage", "auto_triage", "auto_reply", "auto_draft", "draft", "analytics", "ask_docs", "reviewer"}
+    assert {s.model for t, s in models.TASKS.items() if t != "reviewer"} == {MODEL}   # the reviewer has its own model setting
+    assert models.TASKS["reviewer"].model == REVIEWER_MODEL
 
 
 def test_triage_settings_leave_room_for_thinking_at_low_effort():

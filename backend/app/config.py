@@ -101,6 +101,11 @@ REOPEN_DAYS = parse_reopen_days(os.getenv("REOPEN_DAYS"))
 AUTO_REPLY_HOLD_MINUTES = parse_hold_minutes(os.getenv("AUTO_REPLY_HOLD_MINUTES"))
 
 # Shows the small grey "Answered instantly by our AI assistant" line under AI-written replies on Lumo (on unless set to 0, false, no or off).
+# Reviewer agent (maker-checker): the model and time limit of the second AI that checks an auto-reply before it is sent. The on/off switch is in Settings.
+REVIEWER_MODEL = os.getenv("REVIEWER_MODEL", "claude-sonnet-5-5").strip() or "claude-sonnet-5-5"
+REVIEWER_TIMEOUT_S = 10.0   # per attempt; with one retry the worst case is about 20 seconds
+REVIEWER_MAX_RETRIES = 1
+
 SHOW_AI_REPLY_NOTE = os.getenv("SHOW_AI_REPLY_NOTE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 

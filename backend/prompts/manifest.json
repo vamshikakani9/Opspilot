@@ -9,5 +9,7 @@
   "triage_system": "v2",
   "auto_reply_system": "v2",
   "auto_reply_user": "v1",
-  "auto_reply_order_system": "v1"
+  "auto_reply_order_system": "v1",
+  "reviewer_system": "v1",
+  "reviewer_user": "v1"
 }

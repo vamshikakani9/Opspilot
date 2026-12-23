@@ -22,7 +22,7 @@ QUERY_TIMEOUT_S = 15
 
 
 def _run(sql: str):
-    """Run one query as the database user `opspilot_ro` (SELECT on tickets/replies/documents only).
+    """Run one query as the database user `opspilot_ro` (SELECT on tickets/replies/documents and the team_members view only).
 
     The regex checks in run_select are a first filter; this is the real guarantee, enforced by SQL
     Server. It fails closed: if the user is missing, nothing runs. Create it with `python db/migrate.py` (migration 004_readonly_user).
@@ -51,16 +51,18 @@ def _run(sql: str):
 
 @mcp.tool()
 def get_schema() -> str:
-    """List the tables and columns available for analytics queries."""
+    """List the tables and columns available for analytics queries, with a note on how to show team member names."""
     cols, rows = _run("SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS "
-                      "WHERE TABLE_NAME IN ('tickets','replies','documents') ORDER BY TABLE_NAME, ORDINAL_POSITION")
-    return "\n".join(f"{r[0]}.{r[1]} ({r[2]})" for r in rows)
+                      "WHERE TABLE_NAME IN ('tickets','replies','documents','team_members') ORDER BY TABLE_NAME, ORDINAL_POSITION")
+    names = ("\n\nteam_members is a view of the support team (user_id, display_name, role). To show a person's name instead of an id, "
+             "join it: tickets.assigned_to = team_members.user_id (LEFT JOIN when unassigned tickets matter), and select display_name.")
+    return "\n".join(f"{r[0]}.{r[1]} ({r[2]})" for r in rows) + names
 
 
 @mcp.tool()
 def run_select(sql: str) -> str:
-    """Run ONE read-only T-SQL SELECT against tickets/replies/documents (T-SQL: use TOP, not LIMIT).
-    Returns up to 200 rows as pipe-separated text."""
+    """Run ONE read-only T-SQL SELECT against tickets/replies/documents/team_members (T-SQL: use TOP, not LIMIT).
+    Join team_members on tickets.assigned_to = team_members.user_id to show names. Returns up to 200 rows as pipe-separated text."""
     s = sql.strip().rstrip(";")
     if ";" in s or not re.match(r"(?is)^\s*(select|with)\b", s) or FORBIDDEN.search(s):
         raise ValueError("Only a single read-only SELECT is allowed.")

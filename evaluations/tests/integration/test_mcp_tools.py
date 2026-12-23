@@ -34,3 +34,17 @@ def test_audit_log_is_hidden():
 
 def test_cte_select_is_allowed():
     assert server.run_select("WITH t AS (SELECT id FROM tickets) SELECT COUNT(*) AS n FROM t")
+
+
+def test_get_schema_describes_team_members_and_how_to_join_for_names():
+    """The schema the AI sees lists the names view and says to join it on assigned_to; no secret columns appear."""
+    out = server.get_schema()
+    assert "team_members.display_name" in out and "tickets.assigned_to = team_members.user_id" in out
+    lines = [ln for ln in out.splitlines() if ln.startswith("team_members.")]
+    assert len(lines) == 3 and not any(w in ln.lower() for ln in lines for w in ("email", "password", "hash", "token"))
+
+
+def test_names_can_be_selected_by_joining_tickets_to_the_view():
+    """A join of tickets to team_members returns display names, not just ids."""
+    out = server.run_select("SELECT TOP 5 t.id, m.display_name FROM tickets t JOIN team_members m ON m.user_id = t.assigned_to")
+    assert out.splitlines()[0] == "id | display_name"

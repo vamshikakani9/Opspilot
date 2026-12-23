@@ -584,6 +584,20 @@ describe("Tickets page", () => {
       expect(screen.getByText(/so Claude was asked again/)).toBeTruthy();
     });
 
+    it("shows the reviewer agent's step in plain words", async () => {
+      const step = (id, action, outcome) => ({ id, actor: "reviewer", action, detail: "{}", outcome, created_at: "2026-01-01T00:00:00" });
+      api.steps.mockResolvedValue([
+        step(1, "reviewer_approved", "Reviewer agent: approved – the answer matches the warranty document"),
+        step(2, "reviewer_held", "Reviewer agent: held – reply mentions a refund. Sent to Anita with the draft."),
+      ]);
+      api.ticket.mockResolvedValue(detail([]));
+      render(<Tickets user={LEAD} />);
+      await open();
+      expect(await screen.findByText("Reviewer agent: approved – the answer matches the warranty document")).toBeTruthy();
+      expect(screen.getByText("Reviewer agent: held – reply mentions a refund. Sent to Anita with the draft.")).toBeTruthy();
+      expect(screen.queryByText(/reviewer_held|Claude/)).toBeNull();
+    });
+
     it("shows the history tools in the agent steps with what they found", async () => {
       // The reviewer can see that the agent looked at the customer's earlier tickets, and which one it read.
       const step = (id, action, detail, outcome) => ({ id, actor: "agent", action, detail, outcome, created_at: "2026-01-01T00:00:00" });

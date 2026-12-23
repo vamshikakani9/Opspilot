@@ -208,7 +208,15 @@ def test_no_key_or_automatic_ai_off_makes_no_call(waiting, customer_api, monkeyp
 @pytest.mark.parametrize("note,original,expected", [
     ("", "anything", True), ("That did not help", "pair glasses", True), ("it doesn't work", "pair glasses", True),
     ("What are the zzquokka desk opening hours?", "Glasses will not pair They do not connect", False),
-    ("My glasses do not connect", "Glasses will not pair. My glasses do not connect.", True)])
+    ("My glasses do not connect", "Glasses will not pair. My glasses do not connect.", True),
+    ("And how long does it take to charge?", "Battery life How long does the battery last?", False),
+    ("That didn't help", "Battery life How long does the battery last?", True),
+    ("How long does the battery last, really?", "Battery life How long does the battery last?", True),
+    ("How long does the battery take to charge?", "Battery life How long does the battery last?", False),
+    ("And how long does it take to charge?", "Battery life How long does the battery last on a full charge?", False),
+    ("Does it work with an iPhone?", "Battery life How long does the battery last on a full charge?", False),
+    ("That didn't help", "Battery life How long does the battery last on a full charge?", True),
+    ("How long does the battery last, really?", "Battery life How long does the battery last on a full charge?", True)])
 def test_repeats_recognises_empty_it_did_not_help_and_repeated_questions(note, original, expected):
     """The note check is plain code: empty, a short 'did not help', or mostly the original's words count as no new question."""
     assert reopen_flow.repeats(note, original) is expected

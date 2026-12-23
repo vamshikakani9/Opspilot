@@ -30,9 +30,10 @@ client = anthropic.Anthropic(**_options())
 aclient = anthropic.AsyncAnthropic(**_options())
 
 
-def create(task: str, **request):
-    """Messages call for `task`. `request` carries messages and, optionally, system and tools."""
-    resp = tracked_create(client, task, **models.request_kwargs(task), **request)
+def create(task: str, max_retries: int | None = None, **request):
+    """Messages call for `task`. `request` carries messages and, optionally, system and tools; `max_retries` overrides the SDK retry count for this call only."""
+    sdk = client.with_options(max_retries=max_retries) if max_retries is not None and hasattr(client, "with_options") else client
+    resp = tracked_create(sdk, task, **models.request_kwargs(task), **request)
     check_response(resp)
     return resp
 

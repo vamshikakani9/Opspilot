@@ -15,6 +15,7 @@ BAD = "Username or password is incorrect"
 LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DELETE", "/api/documents/{did}"),
              ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
              ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply"),
+             ("GET", "/api/settings/reviewer"), ("PUT", "/api/settings/reviewer"),
              ("GET", "/api/settings/auto-draft"), ("PUT", "/api/settings/auto-draft"),
              ("GET", "/api/settings/reopen-followup"), ("PUT", "/api/settings/reopen-followup"),
              ("GET", "/api/settings/actions"), ("PUT", "/api/settings/actions/{action}"), ("GET", "/api/outbox/notices")}

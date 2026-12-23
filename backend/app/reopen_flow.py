@@ -24,7 +24,8 @@ OFF = "AI follow-up after a reopen is switched off: a person takes over"
 REPEAT = "The note repeats the original question or only says the answer did not help: a person takes over"
 _NO_HELP = re.compile(r"\b(?:did not|didn't|didnt|does not|doesn't|doesnt|not|no|never)\b.{0,30}\b(?:help|helped|helpful|work|worked|solve|solved|fix|fixed|answer|answered)\b", re.I)
 _STOP = {"the", "and", "for", "you", "your", "are", "was", "with", "that", "this", "have", "has", "but", "not", "can", "how", "what", "when",
-         "why", "where", "would", "could", "please", "still", "need", "help", "from", "about", "there", "they", "them", "its", "it's", "any", "can't"}
+         "why", "where", "would", "could", "please", "still", "need", "help", "from", "about", "there", "they", "them", "its", "it's", "any", "can't",
+         "long", "does", "take", "takes", "much", "many", "really", "actually", "just", "tell", "know", "then", "also", "well"}   # question filler, so "how long does it take" is not shared content
 
 
 class SettingIn(BaseModel):
@@ -44,14 +45,18 @@ def _words(text: str) -> set[str]:
 
 
 def repeats(note: str | None, original: str) -> bool:
-    """Tells whether the note adds nothing new: empty, a short "that did not help", or mostly the words of the original question."""
+    """Tells whether the note adds nothing new: empty, a short "that did not help", or a reuse of the original question's topic words.
+    A different question on the same topic (battery life, then charging time) is new."""
     mine = _words(note or "")
     if not mine:
         return True
     if len((note or "").split()) <= 15 and _NO_HELP.search((note or "").replace("\u2019", "'")):
         return True
     theirs = _words(original)
-    return bool(theirs) and len(mine & theirs) / min(len(mine), len(theirs)) >= 0.6
+    shared = mine & theirs
+    # A repeat reuses at least half of the original's topic words, or is two or more topic words that all come from the original;
+    # one shared word in a short note (a new question on the same topic) is not a repeat.
+    return bool(theirs) and (len(shared) / len(theirs) >= 0.5 or (len(mine) >= 2 and mine <= theirs))
 
 
 def _reassign_if_category_changed(tid: int, before: dict) -> str:
@@ -93,13 +98,13 @@ def _reanalyse(tid: int) -> str | None:
 
 
 def _follow_up(tid: int, ticket: dict) -> str | None:
-    """Tries the one AI follow-up through the existing auto-reply checks and the hold; returns why a person must take over, or None when it is held."""
+    """Tries the one AI follow-up through the existing auto-reply checks and the hold; returns why a person must take over, or None when it is held or already sent."""
     db.execute("UPDATE tickets SET auto_reply_state=NULL WHERE id=? AND auto_reply_state='reopened'", (tid,))
     earlier = db.query("SELECT TOP 1 draft FROM replies WHERE ticket_id=? AND status='sent' ORDER BY id DESC", (tid,))
     auto_reply.consider(tid, followup={"note": ticket["reopen_note"], "earlier": earlier[0]["draft"] if earlier else ""})
     auto_send.hold(tid)
     row = db.query("SELECT auto_reply_state, auto_reply_reason FROM tickets WHERE id=?", (tid,))[0]
-    if row["auto_reply_state"] == "held":
+    if row["auto_reply_state"] in ("held", "sent"):   # "sent" is the follow-up going out at once when no hold is set
         return None
     reason = (row["auto_reply_reason"] or "the checks did not pass").removeprefix("Not sent automatically: ")
     return f"AI follow-up not possible ({reason}): a person takes over"

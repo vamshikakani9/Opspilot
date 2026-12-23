@@ -420,6 +420,8 @@ function describeStep(s) {
     case "auto_reply_followup_sent": return { title: "AI follow-up sent", note: s.outcome };
     case "auto_draft_skipped": return { title: "No automatic draft", note: s.outcome };
     case "auto_draft_failed": return { title: "Automatic draft failed", note: s.outcome };
+    case "reviewer_approved": return { title: s.outcome || "Reviewer agent: approved", note: "" };
+    case "reviewer_held": return { title: s.outcome || "Reviewer agent: held", note: "" };
     case "auto_reply_eligible": return { title: "AI reply ready", note: s.outcome };
     case "auto_reply_held": return { title: "AI reply held before sending", note: s.outcome };
     case "auto_reply_sent": return { title: "AI reply sent", note: s.outcome };
