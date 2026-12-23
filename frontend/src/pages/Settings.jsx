@@ -19,11 +19,36 @@ export function SettingSwitch({ id, title, children, on, busy, onToggle, facts }
   );
 }
 
+// What each customer action switch controls, in plain words (the facts under the title, then the paragraph).
+const ACTION_TEXT = {
+  order_status: {
+    facts: ["The AI writes a short reply from the customer's own order only", "Delayed, lost or returned orders and refund wording go to a person", "Counts toward the customer's daily AI reply limit"],
+    about: "When on, a customer who asks where their order is gets an automatic reply built from their own order's status, carrier, tracking number and expected date. The reply goes through the same checks, hold and cancel as any AI reply.",
+  },
+  password_reset: {
+    facts: ["A fixed message that points to the Forgot password page", "The AI writes none of it and no email is sent from a ticket", "Goes through the same checks, hold and cancel as any AI reply"],
+    about: "When on, a customer who asks to reset their password gets a short reply that tells them to use Forgot password on the Lumo sign-in page. The Forgot password page itself is always available to customers, whatever this switch says.",
+  },
+  plan_change: {
+    facts: ["A fixed message; the customer confirms on Lumo, never the AI", "Only for one active AI Pro plan; refunds and complaints go to a person", "The customer can undo for 24 hours; the Account page works whatever this switch says"],
+    about: "When on, a customer who asks to pause or cancel Lumo AI Pro gets a reply with a card on their ticket where they choose Pause for one month or Cancel at end of period and confirm. Nothing changes until they confirm. Customers can always do this themselves from the Account page.",
+  },
+  address_change: {
+    facts: ["A fixed message; the customer types the address on Lumo with their password", "Only for an order that has not shipped; the address never reaches the AI or this screen", "The customer can undo for 24 hours; the Orders page works whatever this switch says"],
+    about: "When on, a customer who asks to change the delivery address of an order that has not shipped gets a reply that points to a form on Lumo. Nothing changes until they type the address and confirm with their password. Customers can always do this themselves from the Orders page.",
+  },
+  invoice_resend: {
+    facts: ["A fixed message; the customer confirms on Lumo and nothing is sent until then", "The copy goes only to the email on the customer's account, never to one typed in a ticket", "Amount, tax or detail questions, refunds and disputes go to a person; the Account page works whatever this switch says"],
+    about: "When on, a customer who asks for a copy of one of their invoices gets a reply that points to a Send me a copy button on Lumo. The invoice is found by code from the customer's own invoices. Customers can always ask for a copy themselves from the Account page.",
+  },
+};
+
 /** The ops lead's Settings page: the AI auto-reply and auto-draft switches. Changes are audited by the server. */
 export default function Settings() {
   const { data: s, error, reload } = useLoad(() => api.autoReplySettings(), [], 15000);
   const { data: d, reload: reloadDraft } = useLoad(() => api.autoDraftSettings(), [], 15000);
   const { data: f, reload: reloadFollow } = useLoad(() => api.reopenFollowupSettings(), [], 15000);
+  const { data: actions, reload: reloadActions } = useLoad(() => api.actionSettings(), [], 15000);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
@@ -49,6 +74,8 @@ export default function Settings() {
 
   // Flips the AI follow-up after a reopen; replies already held or sent stay.
   const toggleFollow = () => change(() => api.setReopenFollowup(!f.enabled), f.enabled ? "AI follow-up after a reopen is off." : "AI follow-up after a reopen is on.", reloadFollow);
+  // Flips one customer action switch (it controls only what the AI may do; the customer's own pages stay available).
+  const toggleAction = (name, a) => change(() => api.setActionSwitch(name, !a.enabled), `${a.title} is ${a.enabled ? "off" : "on"}.`, reloadActions);
 
   return (
     <main>
@@ -77,6 +104,12 @@ export default function Settings() {
           When off, or for a second reopen or any failed check, a person takes over with a draft that never sends itself.
         </SettingSwitch>
       )}
+      {actions && Object.entries(actions).map(([name, a]) => (
+        <SettingSwitch key={name} id={`action-${name}`} title={a.title} on={a.enabled} busy={busy} onToggle={() => toggleAction(name, a)}
+          facts={(ACTION_TEXT[name] || {}).facts}>
+          {(ACTION_TEXT[name] || {}).about}
+        </SettingSwitch>
+      ))}
       {problem && <p className="error" role="alert">{problem}</p>}
       {note && <p className="meta" role="status">{note}</p>}
     </main>

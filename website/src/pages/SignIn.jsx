@@ -48,6 +48,7 @@ export default function SignIn() {
           {error && <p role="alert" className="err">{error}</p>}
           <button className="pill p-ink" type="submit" disabled={busy || !username || !password}>{busy ? "Signing in…" : "Sign in"}</button>
         </form>
+        <p className="aside"><Link to="/forgot-password">Forgot password?</Link></p>
         <p className="aside">New to Lumo? <Link to={`/signup?next=${encodeURIComponent(next)}`}>Create an account</Link></p>
       </main>
     </Shell>

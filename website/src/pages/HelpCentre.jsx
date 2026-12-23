@@ -8,7 +8,7 @@ export default function HelpCentre() {
     <Shell theme="light">
       <main className="wrap">
         <h1 className="h-page">Help <span className="ser">centre</span></h1>
-        <p className="art-lead">Quick answers come straight from our guides. Anything about your order, payment or account goes to a person on our team.</p>
+        <p className="art-lead">Quick answers come straight from our guides, and common requests are handled straight away. Anything else, including payments and refunds, goes to our team.</p>
         <div className="topic-grid">
           {TOPICS.map((t) => {
             const items = articlesIn(t);
@@ -21,7 +21,7 @@ export default function HelpCentre() {
           })}
         </div>
         <div className="cta-dark">
-          <div><h2>Still need help?</h2><p>Raise a ticket. Quick questions are answered from our guides, and anything about your order or account goes to a person on our team.</p></div>
+          <div><h2>Still need help?</h2><p>Raise a ticket. Common requests such as order status, password, plan changes, address and invoices are handled straight away, and anything else goes to our team.</p></div>
           <Link to="/tickets/new" className="pill p-lime">Raise a ticket</Link>
         </div>
       </main>

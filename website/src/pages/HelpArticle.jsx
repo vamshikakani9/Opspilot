@@ -52,7 +52,7 @@ export default function HelpArticle() {
               )}
             </div>
             <div className="cta-dark">
-              <div><h2>Still need help?</h2><p>Raise a ticket. Quick questions are answered from our guides, and anything about your order or account goes to a person on our team.</p></div>
+              <div><h2>Still need help?</h2><p>Raise a ticket. Common requests such as order status, password, plan changes, address and invoices are handled straight away, and anything else goes to our team.</p></div>
               <Link to="/tickets/new" className="pill p-lime">Raise a ticket</Link>
             </div>
             <section aria-labelledby="rel">

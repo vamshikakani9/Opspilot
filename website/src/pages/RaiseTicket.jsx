@@ -48,7 +48,7 @@ export default function RaiseTicket() {
           <div className="card confirm" role="status">
             <p className="ticket-no">Ticket #{done.id}</p>
             <p>{done.subject}</p>
-            <p className="hint">Quick questions are answered from our guides. Anything about your order or account goes to a person on our team. You can follow it in My tickets.</p>
+            <p className="hint">Common requests such as order status, password, plan changes, address and invoices are handled straight away. Anything else goes to our team. You can follow it in My tickets.</p>
             <Link to={`/tickets/${done.id}`} className="pill p-ink self-start">View your ticket</Link>
           </div>
           <p className="aside"><Link to="/tickets">Go to My tickets</Link></p>

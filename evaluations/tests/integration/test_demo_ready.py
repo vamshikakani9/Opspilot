@@ -252,3 +252,33 @@ def test_the_fixed_reply_passes_the_same_send_checks_as_any_reply():
 def test_portal_module_lists_the_five_form_categories():
     """The server accepts exactly the five options the Lumo form offers."""
     assert portal.CATEGORY_CHOICES == ("Getting started", "Using Lumo AI", "Orders & shipping", "Billing & plans", "Account & privacy")
+
+
+def test_a_fixed_action_reply_is_held_signed_as_the_team_exempt_from_the_ai_limit_and_has_no_ai_note(make_ticket, test_users, customer_api, monkeypatch):
+    """An action reply (password reset) goes out instantly with hold 0, signed 'Lumo Support team', counts as fixed, and shows no AI note."""
+    monkeypatch.setattr(config, "AUTO_REPLY_HOLD_MINUTES", 0)
+    db.execute("UPDATE app_settings SET setting_value='1' WHERE setting_key='auto_reply_enabled'")
+    db.execute("DELETE FROM app_settings WHERE setting_key='action_password_reset_enabled'")
+    try:
+        tid = make_ticket("Cannot sign in", "I forgot my password. How do I reset it?", "zz_demo_fixed@example.com")
+        db.execute("UPDATE tickets SET created_via='portal', status='triaged', category='account', priority='low', sentiment='neutral', intent='needs_action', "
+                   "intent_confidence=0.95, action_intent='password_reset', is_english=1, injection_suspected=0, customer_user_id=? WHERE id=?",
+                   (test_users["customer"]["id"], tid))
+        monkeypatch.setattr(llm_client, "client", FakeClient(message(tool_use("x", {}), stop_reason="tool_use")))
+        auto_reply.consider(tid)
+        auto_send.hold(tid)
+        r = db.query("SELECT * FROM replies WHERE ticket_id=?", (tid,))[0]
+        assert r["status"] == "sent" and r["fixed"] and reply_checks.TEAM_SIGNOFF in r["draft"] and not reply_checks.signed_by_staff(r["draft"])
+        assert auto_reply._customer_count_today(db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]) == 0   # a fixed reply never uses the AI limit
+    finally:
+        db.execute("UPDATE app_settings SET setting_value='0' WHERE setting_key='auto_reply_enabled'")
+        db.execute("DELETE FROM outbox WHERE kind <> 'reply'")
+
+
+def test_reopening_an_action_ticket_goes_to_a_person_with_a_draft_not_an_ai_follow_up(mine):
+    """A ticket whose intent is an action (order, password, plan, address, invoice) is never given the one AI follow-up after a reopen."""
+    tid = mine
+    db.execute("UPDATE tickets SET action_intent='plan_change' WHERE id=?", (tid,))
+    assert auto_reply.is_action(db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0])
+    db.execute("UPDATE tickets SET action_intent='none' WHERE id=?", (tid,))
+    assert not auto_reply.is_action(db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0])

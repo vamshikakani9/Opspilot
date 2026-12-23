@@ -45,6 +45,8 @@ export const api = {
   me: () => call("/api/auth/me"),
   login: (username, password) => call("/api/auth/login", { method: "POST", json: { username, password } }),
   logout: () => call("/api/auth/logout", { method: "POST" }),
+  forgotPassword: (identifier) => call("/api/auth/forgot-password", { method: "POST", json: { identifier } }),
+  resetPassword: (token, password) => call("/api/auth/reset-password", { method: "POST", json: { token, password } }),
   signup: (fields) => call("/api/portal/signup", { method: "POST", json: fields }),
   tickets: () => call("/api/portal/tickets"),
   ticket: (id) => call(`/api/portal/tickets/${id}`),
@@ -55,6 +57,19 @@ export const api = {
     if (category) form.append("category", category);
     return call("/api/portal/tickets", { method: "POST", form });
   },
+  orders: () => call("/api/portal/orders"),
+  account: () => call("/api/portal/account"),
+  changePlan: (choice) => call("/api/portal/plan/change", { method: "POST", json: { choice } }),
+  confirmAction: (id, choice) => call(`/api/portal/actions/${id}/confirm`, { method: "POST", json: { choice } }),
+  declineAction: (id) => call(`/api/portal/actions/${id}/decline`, { method: "POST" }),
+  undoAction: (id) => call(`/api/portal/actions/${id}/undo`, { method: "POST" }),
+  changeAddress: (order, body) => call(`/api/portal/orders/${order}/address`, { method: "POST", json: body }),
+  confirmAddress: (id, body) => call(`/api/portal/address-actions/${id}/confirm`, { method: "POST", json: body }),
+  declineAddress: (id) => call(`/api/portal/address-actions/${id}/decline`, { method: "POST" }),
+  undoAddress: (id) => call(`/api/portal/address-actions/${id}/undo`, { method: "POST" }),
+  sendInvoice: (number) => call(`/api/portal/invoices/${number}/send`, { method: "POST" }),
+  confirmInvoice: (id) => call(`/api/portal/invoice-actions/${id}/confirm`, { method: "POST" }),
+  declineInvoice: (id) => call(`/api/portal/invoice-actions/${id}/decline`, { method: "POST" }),
   confirm: (id) => call(`/api/portal/tickets/${id}/confirm`, { method: "POST" }),
   reopen: (id, note) => call(`/api/portal/tickets/${id}/reopen`, { method: "POST", json: { note: note || "" } }),
 };

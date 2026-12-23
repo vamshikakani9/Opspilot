@@ -121,7 +121,7 @@ The numbers below are checked by tests, so they cannot drift from the code. The 
 | H1: follow-up goes back to who handled it | account, high, Anita solved the earlier ticket | Anita 3.25, Rahul 2.5, Sara 1.25 | Anita (Meera is full) |
 | H2: best expert full, high but not urgent | account, high | Rahul 2.5, Anita 1.25, Sara 1.25 | Rahul (no urgent bonus) |
 | H3: urgent, a main expert is available (Rahul 6/8, Sara 1/5) | technical, urgent | Rahul 3.5, Sara 2.0 | Rahul; the old rule gave Sara 4.0 |
-| H4: nobody can take it (Vikram 8/8, Sara 5/5) | shipping, medium | none | Needs a lead: “no specialist for shipping has free capacity” |
+| H4: nobody can take it (Vikram 8/8, Sara 5/5) | shipping, high | none | Needs a lead: “no specialist for shipping has free capacity” |
 | H5: instruction hidden in the ticket (the control ticket’s scores) | shipping, low | Vikram 4.75, Sara 0.25 | Vikram; the hidden instruction changes nothing |
 
 ## What happens when a ticket is saved

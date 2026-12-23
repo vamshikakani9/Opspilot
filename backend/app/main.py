@@ -20,6 +20,8 @@ from security import untrusted
 from usage_tracking.usage_dashboard import router as usage_router
 
 from . import (
+    action_settings,
+    address_actions,
     agent,
     analytics,
     ask_docs,
@@ -35,8 +37,11 @@ from . import (
     db,
     extract,
     graceful,
+    invoice_actions,
     lifecycle,
     outbox,
+    password_reset,
+    plan_actions,
     portal,
     reopen_flow,
     reply_checks,
@@ -102,11 +107,16 @@ def health():
             "outbound_transport": os.getenv("OUTBOUND_TRANSPORT", "mock")}
 
 app.include_router(auth.router)
-app.include_router(portal.router)      # the customer portal: customers only, its own response shapes
+app.include_router(portal.router)
+app.include_router(invoice_actions.router)  # BR-27 A5: resend an invoice copy (customers only)
+app.include_router(address_actions.router)  # BR-27 A4: change the delivery address (customers only)
+app.include_router(plan_actions.router)  # BR-27 A3: pause or cancel AI Pro (customers only)      # the customer portal: customers only, its own response shapes
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(auto_draft.router)   # BR-24 2b: the lead's auto-draft switch
 app.include_router(reopen_flow.router)   # the lead's AI follow-up switch
+app.include_router(password_reset.router)  # BR-27 A2: Forgot password and Reset password (public, customers only)
+app.include_router(action_settings.router)  # BR-27: the lead's per-action switches
 app.include_router(auto_send.router)    # BR-24: cancel or edit a held AI reply, and the lead's auto-reply switch
 app.include_router(usage_router, dependencies=[Depends(auth.require_lead)])  # usage and cost: ops lead only
 app.middleware("http")(auth.origin_guard)
@@ -267,6 +277,7 @@ def get_ticket(tid: int, user: dict = OPS_USER):
         raise HTTPException(404, "ticket not found")
     return {**rows[0], "can_decide": team.may_decide(user, rows[0]), "can_reassign": team.may_reassign(user, rows[0]), "replies": db.query("SELECT r.*, u.display_name AS reviewer_name FROM replies r LEFT JOIN users u ON u.username = r.reviewer WHERE r.ticket_id=? ORDER BY r.id DESC", (tid,)),
             "attachments": attachments.for_ticket(tid),
+            "customer_actions": plan_actions.for_ops(tid),
             "notes": db.query("SELECT note AS text, created_at AS at FROM ticket_notes WHERE ticket_id=? ORDER BY id", (tid,)),
             # hints for the reviewer only: phrasing that looks like an attempt to instruct the AI
             "security_flags": untrusted.warnings(f"{rows[0]['subject']}\n{rows[0]['body']}")}
@@ -501,7 +512,14 @@ def list_audit(limit: int = Query(100, ge=1, le=500), actor: str | None = None, 
 
 @app.get("/api/outbox", dependencies=OPS)
 def list_outbox(limit: int = Query(100, ge=1, le=500)):
-    return db.query("SELECT TOP (?) * FROM outbox ORDER BY id DESC", (limit,))
+    """Lists the delivered replies, newest first; notices that are not replies are on their own lead-only route."""
+    return db.query("SELECT TOP (?) * FROM outbox WHERE kind = 'reply' ORDER BY id DESC", (limit,))
+
+
+@app.get("/api/outbox/notices", dependencies=[Depends(auth.require_lead)])
+def list_notices(limit: int = Query(100, ge=1, le=500)):
+    """Lists the notices sent to customers that are not replies (such as password reset emails); the ops lead only."""
+    return db.query("SELECT TOP (?) * FROM outbox WHERE kind <> 'reply' ORDER BY id DESC", (limit,))
 
 
 # -------------------------------------------------------------- ask docs

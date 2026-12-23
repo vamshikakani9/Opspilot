@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Settings from "../pages/Settings.jsx";
 
-vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn() } }));
+vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), actionSettings: vi.fn(), setActionSwitch: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn() } }));
 
 const VIEW = { enabled: false, threshold: 0.85, hold_minutes: 5, per_customer_limit: 3, today: { eligible: 2, held: 1, sent: 4, held_now: 0 } };
 
@@ -12,6 +12,72 @@ beforeEach(() => {
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
   api.reopenFollowupSettings.mockResolvedValue({ enabled: true });
+  api.actionSettings.mockResolvedValue({ order_status: { title: "AI order status reply", enabled: true }, password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false }, address_change: { title: "AI address change proposal", enabled: true }, invoice_resend: { title: "AI invoice resend proposal", enabled: true } });
+});
+
+describe("customer action switches", () => {
+  it("shows the password reset switch with what it does and does not control", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "AI password reset reply" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/The Forgot password page itself is always available/)).toBeTruthy();
+    expect(screen.getByText(/no email is sent from a ticket/)).toBeTruthy();
+  });
+
+  it("turns it off through the API and says so", async () => {
+    api.setActionSwitch.mockImplementation(async () => { api.actionSettings.mockResolvedValue({ password_reset: { title: "AI password reset reply", enabled: false } }); return {}; });
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "AI password reset reply" }));
+    await waitFor(() => expect(api.setActionSwitch).toHaveBeenCalledWith("password_reset", false));
+    expect(await screen.findByText("AI password reset reply is off.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "AI password reset reply" }).getAttribute("aria-checked")).toBe("false"));
+  });
+});
+
+describe("plan change switch", () => {
+  it("shows what it controls and what it does not", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "AI plan change proposal" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/Customers can always do this themselves from the Account page/)).toBeTruthy();
+    expect(screen.getByText(/the customer confirms on Lumo, never the AI/)).toBeTruthy();
+  });
+
+  it("turns it on through the API", async () => {
+    api.setActionSwitch.mockResolvedValue({});
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "AI plan change proposal" }));
+    await waitFor(() => expect(api.setActionSwitch).toHaveBeenCalledWith("plan_change", true));
+  });
+});
+
+describe("address change switch", () => {
+  it("says the address is typed by the customer and the Orders page is unaffected", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "AI address change proposal" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/Customers can always do this themselves from the Orders page/)).toBeTruthy();
+    expect(screen.getByText(/the address never reaches the AI or this screen/)).toBeTruthy();
+  });
+});
+
+describe("invoice resend switch", () => {
+  it("says the copy goes only to the account email and the Account page is unaffected", async () => {
+    render(<Settings />);
+    expect(await screen.findByRole("switch", { name: "AI invoice resend proposal" })).toBeTruthy();
+    expect(screen.getByText(/only to the email on the customer's account/)).toBeTruthy();
+    expect(screen.getByText(/Customers can always ask for a copy themselves from the Account page/)).toBeTruthy();
+  });
+});
+
+describe("all action switches", () => {
+  it("lists the order status, password reset, plan change, address change and invoice resend switches, each with a description", async () => {
+    render(<Settings />);
+    for (const name of ["AI order status reply", "AI password reset reply", "AI plan change proposal", "AI address change proposal", "AI invoice resend proposal"]) {
+      expect(await screen.findByRole("switch", { name })).toBeTruthy();
+    }
+    expect(screen.getByText(/gets an automatic reply built from their own order/)).toBeTruthy();
+  });
 });
 
 describe("Settings page", () => {

@@ -129,3 +129,7 @@ def parse_origins(raw: str | None) -> tuple[str, ...]:
 # Other sites allowed to send data-changing requests with the session cookie. The Lumo website runs on 5174; set
 # WEBSITE_ORIGINS (comma separated) to change it, or to "" to allow none.
 WEBSITE_ORIGINS = parse_origins(os.getenv("WEBSITE_ORIGINS", "http://localhost:5174,http://127.0.0.1:5174"))
+# How long a password reset link works, in minutes.
+RESET_TOKEN_MINUTES = 30
+# Where links in emails to customers point (the first allowed website origin; empty when none is allowed).
+WEBSITE_URL = WEBSITE_ORIGINS[0] if WEBSITE_ORIGINS else ""

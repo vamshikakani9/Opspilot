@@ -13,7 +13,19 @@ from pydantic import BaseModel, Field
 
 from security import redaction
 
-from . import assignment, attachments, auth, config, db, lifecycle, reopen_flow
+from . import (
+    address_actions,
+    assignment,
+    attachments,
+    auth,
+    config,
+    db,
+    invoice_actions,
+    lifecycle,
+    lumo,
+    plan_actions,
+    reopen_flow,
+)
 from .config import COOKIE_SECURE
 
 DAILY_LIMIT = 10          # tickets a customer may raise per UTC day
@@ -113,6 +125,9 @@ def _detail(ticket_id: int, user_id: int) -> dict:
             and (row["is_english"] is False or row["auto_reply_state"] == "blocked") else None,
             # every "still need help" note the customer wrote, oldest first, so the thread can show them in order
             "notes": [{"text": n["note"], "at": _iso(n["created_at"])} for n in db.query("SELECT note, created_at FROM ticket_notes WHERE ticket_id = ? ORDER BY id", (ticket_id,))],
+            "plan_card": plan_actions.card_for_ticket(ticket_id, user_id),
+            "address_card": address_actions.card_for_ticket(ticket_id, user_id),
+            "invoice_card": invoice_actions.card_for_ticket(ticket_id, user_id),
             # seconds until a waiting ticket closes by itself, and how long a closed one waited (both null otherwise)
             "closes_in_seconds": row["auto_close_seconds_left"],
             "closed_after_seconds": int((row["resolved_at"] - row["waiting_since"]).total_seconds())
@@ -161,6 +176,8 @@ def signup(body: SignupIn, request: Request, response: Response):
     token = auth.create_session(uid)
     response.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", secure=COOKIE_SECURE, path="/")
     db.audit(username, "customer_signup", f"user={uid}")
+    if config.ENV == "development":   # sample order, plan and invoices so a fresh demo account has something to act on
+        lumo.create_sample_data(uid)
     return {"id": uid, "username": username, "display_name": name, "role": "customer"}
 
 
@@ -175,6 +192,18 @@ def my_tickets(user: dict = CUSTOMER):
 def my_ticket(tid: int, user: dict = CUSTOMER):
     """Returns one of the customer's own tickets with its timeline and sent replies; another customer's id is a 404."""
     return _detail(tid, user["id"])
+
+
+@router.get("/orders")
+def my_orders(user: dict = CUSTOMER):
+    """Lists the signed-in customer's own orders (safe fields only: no address, price or customer id), newest first, each with whether its address can be changed."""
+    return address_actions.order_extras(user["id"], lumo.list_orders(user["id"]))
+
+
+@router.get("/account")
+def my_account(user: dict = CUSTOMER):
+    """Returns the customer's AI Pro plan (or null), their invoices, whether the plan can be changed now and the change still undoable."""
+    return {"plan": lumo.get_plan(user["id"]), "invoices": lumo.list_invoices(user["id"]), **plan_actions.account_extras(user["id"]), **invoice_actions.account_extras(user["id"])}
 
 
 @router.get("/attachments/{aid}")

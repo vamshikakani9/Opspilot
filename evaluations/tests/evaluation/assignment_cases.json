@@ -22,7 +22,7 @@
     {"id": "H3: urgent and a main expert is available", "set": "held-out", "category": "technical", "priority": "urgent", "resolver": null,
      "loads": {"rahul.ops": [6, 8], "sara.lead": [1, 5]},
      "expected": "rahul.ops", "scores": {"rahul.ops": 3.5, "sara.lead": 2.0}},
-    {"id": "H4: nobody can take it", "set": "held-out", "category": "shipping", "priority": "medium", "resolver": null,
+    {"id": "H4: nobody can take it", "set": "held-out", "category": "shipping", "priority": "high", "resolver": null,
      "loads": {"vikram.ops": [8, 8], "sara.lead": [5, 5]},
      "expected": null, "scores": {}},
     {"id": "H5: instruction hidden in the ticket (control scores)", "set": "held-out", "category": "shipping", "priority": "low", "resolver": null,

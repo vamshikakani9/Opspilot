@@ -75,6 +75,56 @@ describe("the ticket list", () => {
   });
 });
 
+describe("the Customer action card", () => {
+  it("lists what was offered and what the customer did, with no buttons", async () => {
+    await open(T(41, { auto_reply_state: "sent", status: "waiting_customer",
+      customer_actions: [{ id: 1, kind: "pause_plan", status: "proposed", highlight: "pause", proposed_at: "2026-01-01T00:00:00", decided_at: null, undo_until: null },
+        { id: 2, kind: "cancel_plan", status: "confirmed", highlight: null, proposed_at: "2026-01-01T00:00:00", decided_at: "2026-01-01T00:05:00", undo_until: "2026-01-02T00:05:00" }] }));
+    const card = screen.getByRole("region", { name: "Customer action" });
+    expect(within(card).getByText(/Pause AI Pro: offered, waiting for the customer/)).toBeTruthy();
+    expect(within(card).getByText(/Cancel AI Pro: confirmed by the customer/)).toBeTruthy();
+    expect(within(card).queryByRole("button")).toBeNull();
+    expect(within(card).getByText(/nobody on the team can confirm it for them/)).toBeTruthy();
+  });
+
+  it("names the order for an address change and never shows an address", async () => {
+    await open(T(43, { auto_reply_state: "sent", status: "waiting_customer",
+      customer_actions: [{ id: 3, kind: "change_address", status: "confirmed", highlight: null, order: "LUMO-20001", proposed_at: "2026-01-01T00:00:00", decided_at: "2026-01-01T00:05:00", undo_until: null }] }));
+    const card = screen.getByRole("region", { name: "Customer action" });
+    expect(within(card).getByText(/Change delivery address LUMO-20001: confirmed by the customer/)).toBeTruthy();
+    expect(within(card).getByText(/never shown here/)).toBeTruthy();
+  });
+
+  it("names the invoice for a resend and has no buttons", async () => {
+    await open(T(44, { auto_reply_state: "sent", status: "waiting_customer",
+      customer_actions: [{ id: 4, kind: "resend_invoice", status: "confirmed", highlight: null, order: "INV-1001", proposed_at: "2026-01-01T00:00:00", decided_at: "2026-01-01T00:05:00", undo_until: null }] }));
+    const card = screen.getByRole("region", { name: "Customer action" });
+    expect(within(card).getByText(/Resend invoice INV-1001: confirmed by the customer/)).toBeTruthy();
+    expect(within(card).queryByRole("button")).toBeNull();
+  });
+
+  it("is not shown when the ticket has no offers", async () => {
+    await open(T(42, { customer_actions: [] }));
+    expect(screen.queryByRole("region", { name: "Customer action" })).toBeNull();
+  });
+});
+
+describe("order status lines on the card", () => {
+  it("shows the order lookup and the order state as check lines", async () => {
+    const checks = JSON.stringify([{ key: "order", passed: true, text: "Order looked up: LUMO-20791 · shipped" }, { key: "order_state", passed: true, text: "The order is shipped and on its way" }]);
+    await open(T(31, { auto_reply_state: "held", auto_reply_checks: checks, auto_reply_text: "Your order has shipped.", auto_reply_seconds_left: 60,
+      replies: [{ id: 91, status: "held", source: "ai", draft: "Your order has shipped.", send_after: "2026-01-01T00:05:00", decided_at: null }] }));
+    expect(screen.getByText("Order looked up: LUMO-20791 · shipped")).toBeTruthy();
+    expect(screen.getByText("The order is shipped and on its way")).toBeTruthy();
+  });
+
+  it("explains a blocked order in words", async () => {
+    const checks = JSON.stringify([{ key: "order_state", passed: false, text: "Not sent automatically: the order is delayed, so a person handles it" }]);
+    await open(T(32, { auto_reply_state: "blocked", auto_reply_reason: "Not sent automatically: the order is delayed, so a person handles it", auto_reply_checks: checks }));
+    expect(screen.getAllByText(/the order is delayed, so a person handles it/).length).toBeGreaterThan(0);
+  });
+});
+
 describe("the reopened card wording", () => {
   const REOPENED = (source) => T(30, { auto_reply_state: "reopened", replies: [{ id: 90, status: "sent", source, draft: "Hello", decided_at: "2026-01-01T00:06:00" }] });
 
@@ -185,6 +235,20 @@ describe("the AI reply card", () => {
       { id: 3, action: "ticket_reopened", outcome: "The customer asked for more help", created_at: "2026-01-01T00:06:00Z" }]);
     await open(SENT);
     for (const w of ["AI reply held before sending", "AI reply sent", "Customer asked for more help"]) expect(await screen.findByText(w)).toBeTruthy();
+  });
+});
+
+describe("action steps in the ticket's step list", () => {
+  it("shows plain words instead of the technical audit names", async () => {
+    const names = ["order_lookup", "plan_lookup", "invoice_lookup", "plan_action_proposed", "plan_action_confirmed", "address_action_proposed", "address_action_confirmed",
+      "invoice_action_proposed", "invoice_resent", "ticket_solved_by_action"];
+    api.steps.mockResolvedValue(names.map((action, i) => ({ id: i + 1, action, outcome: "", created_at: "2026-01-01T00:00:00Z" })));
+    await open(SENT);
+    for (const w of ["Order looked up", "Plan looked up", "Invoice looked up", "Pause or cancel offered", "Plan change confirmed by the customer", "Address change offered",
+      "Address changed by the customer", "Invoice copy offered", "Invoice copy sent to the customer", "Solved: the customer confirmed the change"]) {
+      expect(await screen.findByText(w)).toBeTruthy();
+    }
+    for (const n of names) expect(screen.queryByText(n)).toBeNull();
   });
 });
 

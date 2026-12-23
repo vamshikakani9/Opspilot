@@ -37,11 +37,12 @@ function Header() {
           <Link to="/#plans">Lumo AI Pro</Link>
           <Link to="/#how">How it works</Link>
           <Link to="/help">Help</Link>
-          <Link to="/help/delivery-times-and-tracking">Track order</Link>
+          <Link to="/orders">Track order</Link>
         </nav>
         <div className="nav-end">
           {user ? (
             <>
+              <Link to="/account" className="nav-link-end">Account</Link>
               <Link to="/tickets" className="nav-link-end">My tickets{waiting && <span className="nav-dot" role="img" aria-label="a reply is waiting for you" />}</Link>
               <button type="button" className="nav-btn" onClick={async () => { await signOut(); go("/"); }}>Sign out</button>
             </>
@@ -62,7 +63,7 @@ function SmallFooter() {
       <div className="foot-inner">
         <span className="foot-logo">lumo.</span>
         <Link to="/help">Help centre</Link>
-        <Link to="/help/delivery-times-and-tracking">Track order</Link>
+        <Link to="/orders">Track order</Link>
         <Link to="/help/privacy-and-the-camera-light">Privacy</Link>
         <span className="foot-note">© 2026 Lumo, a fictional demo brand</span>
       </div>

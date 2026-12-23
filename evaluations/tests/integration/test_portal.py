@@ -16,7 +16,7 @@ from llm import client as llm_client
 
 A_EMAIL, B_EMAIL = "zz_portal_a@example.com", "zz_portal_b@example.com"
 LIST_KEYS = {"id", "subject", "stage", "status", "team", "has_reply", "can_confirm", "created_at", "updated_at"}
-DETAIL_KEYS = LIST_KEYS | {"body", "timeline", "replies", "attachments", "can_reopen", "notes", "pending_message", "closes_in_seconds", "closed_after_seconds"}
+DETAIL_KEYS = LIST_KEYS | {"body", "timeline", "replies", "attachments", "can_reopen", "notes", "pending_message", "closes_in_seconds", "closed_after_seconds", "plan_card", "address_card", "invoice_card"}
 HIDDEN_MARKERS = ["ZZAUTOREPLYTEXT", "ZZAUTOCHECKS", "ZZAUTOSOURCE", "ZZAUTOREASON", "ZZSUMMARYMARK", "ZZREASONMARK", "ZZPENDINGMARK", "ZZREJECTEDMARK", "anita.ops", "Anita Rao", "urgent", "negative"]
 HIDDEN_KEYS = ["priority", "category", "sentiment", "summary", "assigned_to", "assignment_reason", "assignment_source", "similar_ticket_id",
                "draft", "reviewer", "customer_email", "security_flags", "created_via", "customer_user_id", "steps",

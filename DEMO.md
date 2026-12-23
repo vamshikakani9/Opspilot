@@ -1,6 +1,8 @@
 # OpsPilot demo guide
 
-Two workflows, one customer site (Lumo smart glasses) and one support tool (OpsPilot). About 10 minutes in total.
+Five scenes, one customer site (Lumo smart glasses) and one support tool (OpsPilot). About 15 minutes in total.
+
+**Addresses (main folder only, never the `Opspilot-br27` worktree):** OpsPilot `http://localhost:5173` (Incognito window), Lumo `http://127.0.0.1:5174` (normal window), backend `http://localhost:8000`.
 
 ## Before you start (once, the evening before)
 
@@ -11,11 +13,11 @@ Two workflows, one customer site (Lumo smart glasses) and one support tool (OpsP
    | `ANTHROPIC_API_KEY` | your real key | without it nothing is analysed |
    | `ENV` | `development` | the demo users need it |
    | `AUTO_TRIAGE` | `1` | new tickets are analysed and assigned automatically |
-   | `AUTO_REPLY_HOLD_MINUTES` | `1` | the AI reply waits 1 minute, not 5 |
+   | `AUTO_REPLY_HOLD_MINUTES` | `0` for instant replies (scenes 3 to 5), or `1` to show the hold and Cancel button in scene 2 | `0` sends a reply the moment it is ready |
    | `AUTO_CLOSE_MINUTES` | `1` | a ticket the customer does not answer closes by itself after 1 minute (shows the auto-close) |
 | `DAILY_AUTO_COST_CAP_USD` | `2` | stops automatic AI spend for the day at 2 dollars |
 
-2. **Database and articles:** `.\.venv\Scripts\python db\migrate.py --status` must show `pending: -` (16 migrations). The 10 Lumo help articles must be in Documents (`.\.venv\Scripts\python db\load_help_articles.py --dry-run` shows what it would add; it needs `OPSPILOT_LEAD_PASSWORD` set to Sara's password).
+2. **Database and articles:** `.\.venv\Scripts\python db\migrate.py --status` must show `pending: -` (23 migrations). The Lumo help articles (about 20) must be in Documents (`.\.venv\Scripts\python db\load_help_articles.py --dry-run` shows what it would add; it needs `OPSPILOT_LEAD_PASSWORD` set to Sara's password).
 3. **Back up the database** (see "Back up and restore" below). Do this before every rehearsal and before the real demo.
 4. **Cost:** every ticket makes 1 to 3 paid AI calls (analysis, then a reply or a draft). Rough guess, not measured: 2 to 5 cents per ticket, so the whole demo is well under 1 dollar. The daily cap above is the safety net.
 
@@ -59,6 +61,8 @@ In OpsPilot (Incognito), sign in as **Sara Thomas**, open **System > Settings**:
 
 - **AI auto-reply:** press it to **On**. (Needed for workflow 2.)
 - **Auto-draft replies:** leave it **On** (the default). (Needed for workflow 1.)
+- **AI follow-up after a reopen:** leave it **On**. (Scene 4.)
+- **The five action switches** (order status, password reset, plan change, address change, invoice resend): turn **On** the ones you will show in scene 3.
 
 Both changes are in the Audit log.
 
@@ -97,10 +101,34 @@ In OpsPilot the ticket now shows **Waiting on customer** with an **Auto-closes i
    - the reply text, its **sources** (Lumo Help: Supported languages), the confidence and every safety check ticked;
    - **Cancel reply** and **Edit** buttons (to show the human stays in control; do not press them unless you want to show them).
 4. Wait for the countdown. Up to 15 seconds after 0:00 the reply is sent (the sender checks every 15 seconds). The card becomes **Answered by AI**, the list shows the **Answered by AI** chip, and the **AI replied** filter finds it.
-5. **Lumo site:** the ticket shows the reply, labelled as from Lumo AI support, with **Did this solve your problem?** and a countdown ("closes automatically in m:ss").
+5. **Lumo site:** the ticket shows the reply, labelled **Lumo Support team**, with **Did this solve your problem?** and a countdown ("closes automatically in m:ss").
 6. Click **Yes, solved**. The ticket becomes **Solved**. (To show the other path, click **No, I still need help**, add a note, and see "Customer says: …" at the top of the ticket in OpsPilot. If nobody answers, the ticket closes by itself after the minute and Lumo shows "Closed after 1 minute with no reply".)
 
 What to say: "Only informational tickets, only when the lead switched this on, and only after every safety check passed. A person can cancel it for a minute first."
+
+## Scene 3: self-service requests (Lumo does it, the customer confirms)
+
+**Story:** common requests are answered in seconds, and the customer, never the AI, makes the change.
+
+1. **Lumo site**, signed in as a customer with demo data (for example `priya`; see `db/seed_lumo_data.py`): raise a ticket, Category **Order or delivery**, Subject `Where is my order?`, message with the order number from **Track order**.
+2. With `AUTO_REPLY_HOLD_MINUTES=0` the reply appears at once, signed **Lumo Support team**, with no AI line (it is a fixed reply, or an order-status reply from the order facts).
+3. Try a plan request (`Please pause my AI Pro`): the reply points to the buttons and the ticket shows a **plan card** to confirm; the AI never changes the plan. In OpsPilot the ticket shows a read-only **Customer action** box.
+4. Address change and invoice copy work the same way (the address is typed by the customer on Lumo and never shown to the AI).
+
+What to say: "Fixed wording, no AI call, no send tool for the AI. Only the customer confirms."
+
+## Scene 4: instant replies and the reopen follow-up
+
+1. With `AUTO_REPLY_HOLD_MINUTES=0`, raise the informational ticket from workflow 2: the answer is on Lumo within seconds, labelled **Lumo Support team**, with the small grey line **Answered instantly by our AI assistant** (`SHOW_AI_REPLY_NOTE=0` hides it).
+2. Press **No, I still need help**, write a new question. Lumo says **Thanks, we're looking at your question.** The ticket is analysed again and the AI gets **one** follow-up; the OpsPilot **Conversation** thread shows every note and reply in order.
+3. Press it a second time (or reopen an action ticket from scene 3): no second AI reply. A person gets a ticket with a ready draft, and Lumo says **Thanks, our team will reply.**
+
+## Scene 5: off-topic and rude messages are handled politely
+
+- **Off-topic or gibberish** (`What is the capital of France?`, `test test`): one fixed reply, `We can help with Lumo glasses and Lumo AI Pro. What can we help you with?`, no AI call, ticket closed as answered.
+- **Another language:** a person takes over; Lumo shows **Thanks, our team will reply.**
+- **Rude or abusive:** no AI reply; a person gets it with a draft. OpsPilot shows no sentiment, only the reason, for example **Customer sounds upset**.
+- **A question no help article covers:** a person with a draft.
 
 ## If something goes wrong
 
@@ -111,7 +139,7 @@ What to say: "Only informational tickets, only when the lead switched this on, a
 
 ## Back up and restore the dev database
 
-**Before the demo:** stop the backend, restore `opspilot_demo_start.bak`, start the backend, check Settings (auto-reply ON, auto-draft ON).
+**Before the demo:** stop the backend, restore `opspilot_demo_start_v2.bak` (taken after the Phase A merge; `opspilot_demo_start.bak` is the older one), start the backend, check Settings (auto-reply ON, auto-draft ON).
 
 Take a backup before every rehearsal and before the demo (the file goes to SQL Server's Backup folder):
 
@@ -125,4 +153,4 @@ Restore it after a rehearsal (**stop the backend first**; this replaces every ti
 sqlcmd -S "lpc:.\SQLEXPRESS" -E -C -b -Q "ALTER DATABASE opspilot SET SINGLE_USER WITH ROLLBACK IMMEDIATE; RESTORE DATABASE opspilot FROM DISK = N'opspilot_demo_start.bak' WITH REPLACE; ALTER DATABASE opspilot SET MULTI_USER;"
 ```
 
-After restoring a backup taken before migration 016, run `.\.venv\Scripts\python db\migrate.py` before starting the backend (it adds the lifecycle columns). Then start the backend again. Rehearsal tickets, drafts, replies and audit rows are gone, and the switches go back to how they were when you took the backup. Check them in **Settings** afterwards.
+After restoring a backup taken before migration 023, run `.\.venv\Scripts\python db\migrate.py` before starting the backend (it adds the missing columns). Then start the backend again. Rehearsal tickets, drafts, replies and audit rows are gone, and the switches go back to how they were when you took the backup. Check them in **Settings** afterwards.

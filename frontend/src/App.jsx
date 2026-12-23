@@ -65,7 +65,7 @@ function Shell({ user, onSignOut }) {
   const current = allowed.has(tab) ? tab : "tickets";
   const page = {
     tickets: <Tickets user={user} openId={openTicket} onOpened={() => setOpenTicket(null)} />, documents: <Documents canEdit={isLead} />,
-    askdocs: <AskDocs go={setTab} canUpload={isLead} onOpenTicket={(id) => { setOpenTicket(id); setTab("tickets"); }} />, outbox: <Outbox />,
+    askdocs: <AskDocs go={setTab} canUpload={isLead} onOpenTicket={(id) => { setOpenTicket(id); setTab("tickets"); }} />, outbox: <Outbox isLead={isLead} />,
     audit: <Audit />, analytics: <Analytics />, usage: <Usage />, settings: <Settings />,
   }[current];
 

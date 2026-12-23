@@ -19,6 +19,7 @@ LEAD_USER = Depends(auth.require_lead)
 SETTING_KEY = "reopen_followup_enabled"
 ACTOR = "system"
 SECOND = "Second request for help: a person takes over"
+ACTION = "This ticket is about an order, password, plan, address or invoice action: a person takes over"
 OFF = "AI follow-up after a reopen is switched off: a person takes over"
 REPEAT = "The note repeats the original question or only says the answer did not help: a person takes over"
 _NO_HELP = re.compile(r"\b(?:did not|didn't|didnt|does not|doesn't|doesnt|not|no|never)\b.{0,30}\b(?:help|helped|helpful|work|worked|solve|solved|fix|fixed|answer|answered)\b", re.I)
@@ -115,6 +116,8 @@ def run(tid: int, first: bool) -> None:
                 why = SECOND
             elif not is_enabled():
                 why = OFF
+            elif auto_reply.is_action(ticket) or auto_reply.is_action(db.query("SELECT * FROM tickets WHERE id=?", (tid,))[0]):   # before or after the re-analysis
+                why = ACTION
             elif repeats(ticket["reopen_note"], f"{ticket['subject']} {ticket['body']}"):
                 why = REPEAT
             else:

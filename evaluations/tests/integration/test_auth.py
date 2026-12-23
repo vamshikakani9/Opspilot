@@ -16,13 +16,22 @@ LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DE
              ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
              ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply"),
              ("GET", "/api/settings/auto-draft"), ("PUT", "/api/settings/auto-draft"),
-             ("GET", "/api/settings/reopen-followup"), ("PUT", "/api/settings/reopen-followup")}
-PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("POST", "/api/portal/signup")}
+             ("GET", "/api/settings/reopen-followup"), ("PUT", "/api/settings/reopen-followup"),
+             ("GET", "/api/settings/actions"), ("PUT", "/api/settings/actions/{action}"), ("GET", "/api/outbox/notices")}
+PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("POST", "/api/portal/signup"),
+          ("POST", "/api/auth/forgot-password"), ("POST", "/api/auth/reset-password")}
 ANY_SIGNED_IN = {("GET", "/api/auth/me")}
 # The customer portal: customers only. Ops users (specialist and lead) get 403 here.
 CUSTOMER_ONLY = {("GET", "/api/portal/tickets"), ("GET", "/api/portal/tickets/{tid}"), ("POST", "/api/portal/tickets"),
                  ("GET", "/api/portal/attachments/{aid}"), ("GET", "/api/portal/limit"), ("POST", "/api/portal/tickets/{tid}/reopen"),
-                 ("POST", "/api/portal/tickets/{tid}/confirm")}
+                 ("POST", "/api/portal/tickets/{tid}/confirm"),
+                 ("GET", "/api/portal/orders"), ("GET", "/api/portal/account"),
+                 ("POST", "/api/portal/actions/{aid}/confirm"), ("POST", "/api/portal/actions/{aid}/decline"), ("POST", "/api/portal/actions/{aid}/undo"),
+                 ("POST", "/api/portal/plan/change"),
+                 ("POST", "/api/portal/address-actions/{aid}/confirm"), ("POST", "/api/portal/address-actions/{aid}/decline"),
+                 ("POST", "/api/portal/address-actions/{aid}/undo"), ("POST", "/api/portal/orders/{order_number}/address"),
+                 ("POST", "/api/portal/invoice-actions/{aid}/confirm"), ("POST", "/api/portal/invoice-actions/{aid}/decline"),
+                 ("POST", "/api/portal/invoices/{invoice_number}/send")}
 
 
 @pytest.fixture(autouse=True)

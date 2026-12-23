@@ -103,6 +103,7 @@ def run(directory: Path = MIGRATIONS, conn: str = DB_CONN, seed: bool = False) -
     if seed:
         import seed_demo_team
         import seed_demo_users  # refuses unless ENV=development; checked first so nothing is half seeded
+        import seed_lumo_data
         try:
             seed_demo_users.require_development()
         except RuntimeError as e:
@@ -129,6 +130,7 @@ def run(directory: Path = MIGRATIONS, conn: str = DB_CONN, seed: bool = False) -
             cur.execute(f"USE [{_db_name(conn)}]")
             seed_demo_users.seed(cur)
             seed_demo_team.seed(cur)
+            seed_lumo_data.seed(cur)
     return applied_now
 
 

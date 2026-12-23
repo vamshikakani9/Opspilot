@@ -13,7 +13,7 @@ import { safeNext } from "../pages/SignIn.jsx";
 
 vi.mock("../api.js", () => ({
   ApiError: class extends Error {},
-  api: { me: vi.fn(), login: vi.fn(), logout: vi.fn(), signup: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), createTicket: vi.fn(), confirm: vi.fn(), reopen: vi.fn() },
+  api: { me: vi.fn(), login: vi.fn(), logout: vi.fn(), signup: vi.fn(), tickets: vi.fn(), ticket: vi.fn(), createTicket: vi.fn(), confirm: vi.fn(), reopen: vi.fn(), orders: vi.fn(), account: vi.fn(), forgotPassword: vi.fn(), resetPassword: vi.fn() },
 }));
 
 const CUSTOMER = { id: 5, username: "pat", display_name: "Pat", role: "customer" };
@@ -348,5 +348,137 @@ describe("the battery tile", () => {
     const num = document.querySelector(".b-battery .big-num");
     expect(num.firstChild.textContent).toBe(String(PRODUCT.batteryHours));
     expect(num.querySelector("span").textContent.trim()).toBe("h");
+  });
+});
+
+describe("track order and account pages", () => {
+  const ORDER = { order_number: "LUMO-20791", items: "Lumo Glasses (clear lenses)", status: "shipped", carrier: "DHL", tracking_number: "DHL4471920038",
+    shipped_at: "2027-01-01T10:00:00Z", estimated_delivery: "2027-01-05", delivered_at: null, created_at: "2026-12-30T10:00:00Z" };
+
+  it("shows each order with its status, carrier, tracking number and expected date", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.orders.mockResolvedValue([ORDER, { ...ORDER, order_number: "LUMO-20792", status: "delayed", tracking_number: "1Z88" }]);
+    site("/orders");
+    expect(await screen.findByText("LUMO-20791")).toBeTruthy();
+    expect(screen.getByText("Shipped", { selector: ".t-status" })).toBeTruthy();
+    expect(screen.getByText("DHL4471920038")).toBeTruthy();
+    expect(screen.getByText("Delayed", { selector: ".t-status" })).toBeTruthy();
+    expect(screen.getByText(/taking longer than planned/)).toBeTruthy();
+    expect(screen.getAllByRole("list", { name: /Progress for/ })).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/shipping_address|Hidden Road/);
+  });
+
+  it("says so when there are no orders and sends a signed-out visitor to sign in", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.orders.mockResolvedValue([]);
+    const { unmount } = site("/orders");
+    expect(await screen.findByText("You haven't placed an order yet.")).toBeTruthy();
+    unmount();
+    api.me.mockRejectedValue(new Error("401"));
+    site("/orders");
+    expect(await screen.findByRole("heading", { name: /sign in/i })).toBeTruthy();
+  });
+
+  it("shows the plan and the invoices on the account page, with no action buttons yet", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.account.mockResolvedValue({ plan: { plan: "ai_pro_monthly", plan_label: "Lumo AI Pro, monthly", status: "active", renews_at: "2027-02-01", paused_until: null },
+      invoices: [{ invoice_number: "INV-30100", order_number: null, description: "Lumo AI Pro, monthly", amount: 9, issued_at: "2027-01-01T00:00:00Z" }] });
+    site("/account");
+    expect(await screen.findByText("Lumo AI Pro, monthly", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText(/Renews on/)).toBeTruthy();
+    expect(screen.getByText("INV-30100")).toBeTruthy();
+    expect(screen.getByText("$9.00")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /pause|cancel|email me/i })).toBeNull();
+  });
+
+  it("shows a friendly line when there is no plan", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.account.mockResolvedValue({ plan: null, invoices: [] });
+    site("/account");
+    expect(await screen.findByText(/You don't have Lumo AI Pro/)).toBeTruthy();
+    expect(screen.getByText("No invoices yet.")).toBeTruthy();
+  });
+
+  it("links Track order in the menu to the real page and shows Account only when signed in", async () => {
+    api.me.mockResolvedValue(CUSTOMER);
+    api.tickets.mockResolvedValue([]);
+    site("/help");
+    expect(await screen.findByRole("link", { name: "Account" })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "Track order" })[0].getAttribute("href")).toBe("/orders");
+  });
+});
+
+describe("forgot and reset password", () => {
+  it("links to Forgot password from the sign-in page", async () => {
+    site("/signin");
+    await userEvent.click(await screen.findByRole("link", { name: "Forgot password?" }));
+    expect(await screen.findByRole("heading", { name: /forgot your/i })).toBeTruthy();
+  });
+
+  it("shows the same sentence the API returns and no account details", async () => {
+    api.forgotPassword.mockResolvedValue({ message: "If that account exists, we have sent a link." });
+    site("/forgot-password");
+    await userEvent.type(screen.getByLabelText("Username or email"), "  pat@example.com ");
+    await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect((await screen.findByRole("status")).textContent).toContain("If that account exists");
+    expect(api.forgotPassword).toHaveBeenCalledWith("pat@example.com");
+    expect(screen.queryByText(/open the reset link/)).toBeNull();
+  });
+
+  it("offers the demo link only when the API sends one", async () => {
+    api.forgotPassword.mockResolvedValue({ message: "Sent.", demo_link: "/reset-password?token=abc" });
+    site("/forgot-password");
+    await userEvent.type(screen.getByLabelText("Username or email"), "pat");
+    await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    const link = await screen.findByRole("link", { name: "open the reset link" });
+    expect(link.getAttribute("href")).toBe("/reset-password?token=abc");
+  });
+
+  it("shows an error from the server on the forgot form", async () => {
+    api.forgotPassword.mockRejectedValue(new Error("Too many requests. Please try again in a few minutes."));
+    site("/forgot-password");
+    await userEvent.type(screen.getByLabelText("Username or email"), "pat");
+    await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Too many requests");
+  });
+
+  it("changes the password with the token from the link and sends the customer to sign in", async () => {
+    api.resetPassword.mockResolvedValue({ ok: true });
+    site("/reset-password?token=tok123");
+    await userEvent.type(screen.getByLabelText("New password"), "brand-new-1");
+    await userEvent.type(screen.getByLabelText("Type it again"), "brand-new-1");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Your password has been changed");
+    expect(api.resetPassword).toHaveBeenCalledWith("tok123", "brand-new-1");
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/signin");
+  });
+
+  it("checks length and matching before sending anything", async () => {
+    site("/reset-password?token=tok123");
+    await userEvent.type(screen.getByLabelText("New password"), "short");
+    await userEvent.type(screen.getByLabelText("Type it again"), "short");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("at least 8");
+    await userEvent.clear(screen.getByLabelText("New password"));
+    await userEvent.type(screen.getByLabelText("New password"), "longenough1");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("not the same");
+    expect(api.resetPassword).not.toHaveBeenCalled();
+  });
+
+  it("explains an expired link and offers a new one", async () => {
+    api.resetPassword.mockRejectedValue(new Error("This reset link is not valid or has expired. Ask for a new one."));
+    site("/reset-password?token=old");
+    await userEvent.type(screen.getByLabelText("New password"), "longenough1");
+    await userEvent.type(screen.getByLabelText("Type it again"), "longenough1");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("not valid or has expired");
+    expect(screen.getByRole("link", { name: "Ask for a new link" }).getAttribute("href")).toBe("/forgot-password");
+  });
+
+  it("shows a missing-code message when the link has no token", () => {
+    site("/reset-password");
+    expect(screen.getByText(/missing its code/)).toBeTruthy();
+    expect(screen.queryByLabelText("New password")).toBeNull();
   });
 });
