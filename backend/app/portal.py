@@ -32,8 +32,7 @@ _TICKET = ("SELECT t.id, t.subject, t.category, t.created_at, t.assigned_at, t.r
 
 
 SIGNUP_MIN_PASSWORD = 8
-SIGNUP_TRIES = 5          # sign-up attempts one address may make in the window, successful or not
-SIGNUP_WINDOW_MINUTES = 10
+SIGNUP_WINDOW_MINUTES = 10   # the sign-up limit is counted per address in windows of this length (the count comes from config.SIGNUP_RATE_LIMIT_PER_HOUR)
 SIGNUP_REFUSED = "We couldn't create that account. Try a different username or email, or sign in."
 _USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -115,13 +114,18 @@ def _detail(ticket_id: int, user_id: int) -> dict:
             "attachments": files}
 
 
+def signup_tries() -> int:
+    """Returns how many sign-up attempts one address may make in a window: the hourly setting split into 10-minute windows, rounded up (30 an hour is 5)."""
+    return max(1, -(-config.SIGNUP_RATE_LIMIT_PER_HOUR * SIGNUP_WINDOW_MINUTES // 60))
+
+
 def _signup_throttled(key: str) -> bool:
     """Records this sign-up attempt for the caller and says whether it already made too many in the window.
     Counted in login_attempts under a key no username can have (it contains a colon)."""
     used = db.query("SELECT COUNT(*) AS n FROM login_attempts WHERE username = ? AND created_at > DATEADD(MINUTE, ?, SYSUTCDATETIME())",
                     (key, -SIGNUP_WINDOW_MINUTES))[0]["n"]
     db.execute("INSERT login_attempts (username, succeeded) VALUES (?, 0)", (key,))
-    return used >= SIGNUP_TRIES
+    return used >= signup_tries()
 
 
 @router.post("/signup", status_code=201)

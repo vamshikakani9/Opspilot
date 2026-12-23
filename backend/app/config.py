@@ -99,6 +99,20 @@ AUTO_CLOSE_MINUTES = parse_close_minutes(os.getenv("AUTO_CLOSE_MINUTES"))
 REOPEN_DAYS = parse_reopen_days(os.getenv("REOPEN_DAYS"))
 # How long an AI reply waits before it is sent, during which the assignee or the lead can Cancel or Edit it. Demos use 1.
 AUTO_REPLY_HOLD_MINUTES = parse_hold_minutes(os.getenv("AUTO_REPLY_HOLD_MINUTES"))
+
+
+def parse_signup_per_hour(raw: str | None) -> int:
+    """Reads how many sign-up attempts one address may make per hour: 1 to 10000, else the default 30 (a blank, non-numeric or out-of-range value never means unlimited)."""
+    try:
+        value = int((raw or "").strip())
+    except ValueError:
+        return 30
+    return value if 1 <= value <= 10000 else 30
+
+
+# Sign-up attempts one client address may make per hour, successful or not. Counted in 10-minute windows (a sixth of it, rounded up), so the
+# default 30 is exactly 5 per 10 minutes, as before. Raise it only for development or demos, where every test sign-up comes from 127.0.0.1.
+SIGNUP_RATE_LIMIT_PER_HOUR = parse_signup_per_hour(os.getenv("SIGNUP_RATE_LIMIT_PER_HOUR"))
 AUTO_REPLY_POLL_SECONDS = 15
 # The background sender; the tests switch it off and call send_due() themselves.
 AUTO_REPLY_POLLER = os.getenv("AUTO_REPLY_POLLER", "1").strip().lower() not in ("0", "false", "no", "off", "")

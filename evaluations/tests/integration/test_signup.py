@@ -4,7 +4,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, config, db
+from app import auth, config, db, portal
 from app.main import app
 
 PASSWORD = "longenough1"
@@ -112,10 +112,23 @@ def test_too_many_attempts_from_one_address_are_refused_and_other_addresses_are_
     db.execute("DELETE FROM login_attempts WHERE username LIKE 'signup:%'")
 
 
+def test_the_signup_limit_comes_from_config_and_the_default_is_unchanged(monkeypatch):
+    """Default 30 an hour is 5 per 10 minutes (as before); a higher setting allows more attempts before the 429; bad values fall back to 30."""
+    assert config.SIGNUP_RATE_LIMIT_PER_HOUR == 30 and portal.signup_tries() == 5
+    assert [config.parse_signup_per_hour(v) for v in (None, "", "abc", "0", "-5", "10001", "120", " 60 ")] == [30, 30, 30, 30, 30, 30, 120, 60]
+    monkeypatch.setattr(config, "SIGNUP_RATE_LIMIT_PER_HOUR", 120)
+    assert portal.signup_tries() == 20
+    one = TestClient(app, client=("203.0.113.21", 5000))
+    codes = [one.post("/api/portal/signup", json=_body(password="x")).status_code for _ in range(21)]
+    assert codes == [422] * 20 + [429]
+    monkeypatch.setattr(config, "SIGNUP_RATE_LIMIT_PER_HOUR", 6)
+    assert portal.signup_tries() == 1
+    db.execute("DELETE FROM login_attempts WHERE username LIKE 'signup:%'")
+
+
 def test_the_rate_limit_key_cannot_be_a_username():
     """Attempts are stored under 'signup:<address>', which the username rule can never produce, so signing in cannot be locked out by it."""
     assert not auth.BAD_LOGIN == "" and ":" not in "zz_su_abc"
-    from app import portal
     assert not portal._USERNAME.match("signup:203.0.113.7")
 
 
