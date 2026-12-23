@@ -46,6 +46,7 @@ from . import (
     portal,
     reopen_flow,
     reply_checks,
+    reviewer_agent,
     team,
 )
 from .config import AUTO_TRIAGE, HAS_API_KEY, MODEL
@@ -115,6 +116,7 @@ app.include_router(plan_actions.router)  # BR-27 A3: pause or cancel AI Pro (cus
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(auto_draft.router)   # BR-24 2b: the lead's auto-draft switch
+app.include_router(reviewer_agent.router)   # the lead's AI reviewer switch
 app.include_router(reopen_flow.router)   # the lead's AI follow-up switch
 app.include_router(password_reset.router)  # BR-27 A2: Forgot password and Reset password (public, customers only)
 app.include_router(action_settings.router)  # BR-27: the lead's per-action switches

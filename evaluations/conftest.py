@@ -160,6 +160,18 @@ def make_ticket(side_effect_cleanup):
         db.execute("DELETE FROM tickets WHERE id=?", (tid,))
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _reviewer_off_for_older_tests():
+    """Switches the AI reviewer off for the whole run, so tests written before it existed see no extra AI call; its own tests switch it on."""
+    from app import db
+    if db.query("SELECT 1 AS x FROM app_settings WHERE setting_key='reviewer_enabled'"):
+        db.execute("UPDATE app_settings SET setting_value='0' WHERE setting_key='reviewer_enabled'")
+    else:
+        db.execute("INSERT app_settings (setting_key, setting_value, updated_by) VALUES ('reviewer_enabled', '0', 'tests')")
+    yield
+    db.execute("DELETE FROM app_settings WHERE setting_key='reviewer_enabled'")
+
+
 @pytest.fixture(scope="session")
 def test_users():
     """Creates one temporary user per role for the whole run and deletes them (and their sessions) at the end."""

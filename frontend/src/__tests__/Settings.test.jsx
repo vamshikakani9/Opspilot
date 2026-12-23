@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Settings from "../pages/Settings.jsx";
 
-vi.mock("../api.js", () => ({ api: { autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), actionSettings: vi.fn(), setActionSwitch: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn() } }));
+vi.mock("../api.js", () => ({ api: { reviewerSettings: vi.fn(), setReviewer: vi.fn(), autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), actionSettings: vi.fn(), setActionSwitch: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn() } }));
 
 const VIEW = { enabled: false, threshold: 0.85, hold_minutes: 5, per_customer_limit: 3, today: { eligible: 2, held: 1, sent: 4, held_now: 0 } };
 
@@ -11,6 +11,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
+  api.reviewerSettings.mockResolvedValue({ enabled: true });
   api.reopenFollowupSettings.mockResolvedValue({ enabled: true });
   api.actionSettings.mockResolvedValue({ order_status: { title: "AI order status reply", enabled: true }, password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false }, address_change: { title: "AI address change proposal", enabled: true }, invoice_resend: { title: "AI invoice resend proposal", enabled: true } });
 });
@@ -193,5 +194,22 @@ describe("auto-reply text spacing", () => {
   it("puts a space between the two sentences of the description", async () => {
     render(<Settings />);
     expect(await screen.findByText(/from the help documents\. The reply waits a few minutes/)).toBeTruthy();
+  });
+});
+
+describe("AI reviewer switch", () => {
+  it("shows the switch on by default with its plain explanation", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: "AI reviewer checks every auto-reply before it is sent" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/Fixed replies .* are never reviewed/)).toBeTruthy();
+  });
+
+  it("turns it off through the API and says so", async () => {
+    api.setReviewer.mockImplementation(async () => { api.reviewerSettings.mockResolvedValue({ enabled: false }); return { enabled: false }; });
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "AI reviewer checks every auto-reply before it is sent" }));
+    await waitFor(() => expect(api.setReviewer).toHaveBeenCalledWith(false));
+    expect(await screen.findByText("AI reviewer is off.")).toBeTruthy();
   });
 });

@@ -12,7 +12,7 @@ The model comes from CLAUDE_MODEL (config.MODEL). Prices for it must exist in us
 """
 from dataclasses import dataclass
 
-from app.config import MODEL
+from app.config import MODEL, REVIEWER_MODEL
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,8 @@ TASKS: dict[str, TaskSettings] = {
     "auto_reply": TaskSettings(MODEL, max_tokens=2000, effort="low"),  # BR-24: a short grounded reply that may be sent unreviewed
     "ask_docs": TaskSettings(MODEL, max_tokens=3000, effort="low"),  # a short grounded answer: low effort keeps the first words fast
     "auto_draft": TaskSettings(MODEL, max_tokens=4000),  # BR-24 2b: same as draft; its own name so the daily automatic cap counts it
+    # The reviewer agent: a short JSON verdict (about 100 tokens); the rest of the budget is room for thinking. Its model is REVIEWER_MODEL.
+    "reviewer": TaskSettings(REVIEWER_MODEL, max_tokens=2000, effort="low"),
 }
 
 

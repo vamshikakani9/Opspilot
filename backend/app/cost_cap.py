@@ -1,6 +1,6 @@
 """The daily spending limit on automatic Claude analysis, and the check that every model in use has a price.
 
-Only automatic analysis, batch, automatic replies and automatic drafts count (features auto_triage, auto_reply, auto_draft); a person's own clicks are not capped.
+Only automatic analysis, batch, automatic replies and automatic drafts count (features auto_triage, auto_reply, auto_draft, reviewer); a person's own clicks are not capped.
 The day is 00:00 to 24:00 UTC (05:30 to 05:30 IST).
 """
 from usage_tracking.cost_calculator import PRICING
@@ -14,7 +14,7 @@ RECENT = 20
 def spent_today() -> float:
     """Sums today's (UTC) cost of automatic analysis (batch results included), automatic replies and automatic drafts."""
     rows = db.query("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM api_usage "
-                    "WHERE feature IN ('auto_triage', 'auto_reply', 'auto_draft') AND created_at >= CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)")
+                    "WHERE feature IN ('auto_triage', 'auto_reply', 'auto_draft', 'reviewer') AND created_at >= CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)")
     return float(rows[0]["s"])
 
 

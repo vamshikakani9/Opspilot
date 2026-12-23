@@ -4,6 +4,7 @@ Step 2 only decides and records. Nothing here holds, queues, delivers or sends a
 Each ticket is decided once (an atomic claim on tickets.auto_reply_state), so it can never be considered twice.
 Cheap checks run first and are all listed in words; the paid steps run only when every cheap check passed."""
 import json
+import logging
 import re
 
 from llm import client as claude
@@ -29,6 +30,7 @@ from . import (
 )
 from .prompts import render
 
+log = logging.getLogger("opspilot")
 ACTOR = "auto_reply"
 OFF_REASON = "Not sent automatically: auto-reply is switched off"
 _CITATION = re.compile(r"\s*\[\d+\]")
@@ -309,6 +311,8 @@ def consider(tid: int, followup: dict | None = None) -> None:
             return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
         checks.append(_check("reply", True, "The reply is built from the order details and the documents and passed its checks" if order else "The reply is built from the documents and passed its checks", ""))
         sources = [{"id": docs[n - 1]["id"], "title": docs[n - 1]["title"]} for n in cited if docs[n - 1]["id"] is not None]
+        if _reviewer_holds(tid, note_ticket, docs, text, sources, checks):   # reviewer agent hook: a held reply is already with a person
+            return
         _finish(tid, "eligible", None, checks, auto_reply_text=text, auto_reply_sources=json.dumps(sources),
                 auto_reply_confidence=t["intent_confidence"], auto_reply_model=config.MODEL, auto_reply_prompt=prompts)
         db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "documents": [s["id"] for s in sources],
@@ -319,6 +323,25 @@ def consider(tid: int, followup: dict | None = None) -> None:
             _blocked(tid, checks, f"Not sent automatically: the AI reply could not be written ({translate(e).detail})"[:400], True)
         except Exception:  # noqa: BLE001
             pass  # the database itself is down: the claim goes stale and recover_interrupted closes it at the next start
+
+
+def _reviewer_holds(tid: int, ticket: dict, docs: list[dict], text: str, sources: list[dict], checks: list[dict]) -> bool:
+    """Runs the optional reviewer agent on a finished AI reply; True means it was held for a person, and with the switch off it does nothing.
+    A reviewer that cannot load or crashes while the switch is on holds the reply."""
+    try:
+        from . import reviewer_agent  # imported here so a broken plug-in can never affect the flow with the switch off
+        if not reviewer_agent.enabled():
+            return False
+        return reviewer_agent.holds(tid, ticket, docs, text, sources, checks, _blocked)
+    except Exception as e:  # noqa: BLE001
+        try:
+            if db.query("SELECT 1 AS x FROM app_settings WHERE setting_key='reviewer_enabled' AND setting_value='0'"):
+                return False
+            checks.append(_check("reviewer", False, "", "Held by reviewer: the reviewer could not check this reply"))
+            _blocked(tid, checks, checks[-1]["text"], True)
+            return True
+        finally:
+            log.warning("reviewer hook failed for ticket %s: %s: %s", tid, type(e).__name__, e)
 
 
 def recover_interrupted() -> int:
