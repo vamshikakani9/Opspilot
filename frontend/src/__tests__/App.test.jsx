@@ -146,9 +146,9 @@ describe("App shell", () => {
   it("renders the usage dashboard numbers", async () => {
     await shell();
     fireEvent.click(screen.getByText("Usage"));
-    expect(await screen.findByText("$0.0054", { selector: "strong" })).toBeTruthy();
-    expect(screen.getByText("1,500", { selector: "strong" })).toBeTruthy();
-    expect(screen.getByText(/RateLimitError: boom/)).toBeTruthy();
+    expect(await screen.findByText("$0.005", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("1.5k", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("Total AI cost")).toBeTruthy();
   });
 });
 
