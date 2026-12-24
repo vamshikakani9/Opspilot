@@ -25,6 +25,8 @@ LEAD_USER = Depends(auth.require_lead)
 ACTOR = "reviewer"
 SETTING_KEY = "reviewer_enabled"
 MAX_REASON = 200
+# Lines the system adds to a reply (the footer code appends; the portal shows the note). They are not the AI's claims, so the reviewer never sees them.
+FIXED_LINES = (config.AUTO_REPLY_FOOTER, "Answered instantly by our AI assistant")
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
 
 
@@ -92,6 +94,13 @@ def parse(raw: str) -> dict:
     return {"verdict": data["verdict"], "reason": reason, "issues": issues}
 
 
+def strip_fixed(draft: str) -> str:
+    """Removes the fixed system lines (the standard footer and the AI note) from a reply, so the reviewer judges only what the AI wrote."""
+    for line in FIXED_LINES:
+        draft = draft.replace(line, "")
+    return draft.strip()
+
+
 def review(ticket: dict, draft: str, snippets: list[dict]) -> dict:
     """Asks the independent reviewer whether the draft is safe to send; never raises, any failure is a hold.
     It sees only the masked customer message, the draft and the snippets, never the triage analysis."""
@@ -100,7 +109,7 @@ def review(ticket: dict, draft: str, snippets: list[dict]) -> dict:
         shown = [{"title": d["title"], "content": ask_docs.excerpt(d["content"], question)} for d in snippets]
         system, sv = render("reviewer_system")
         user, uv = render("reviewer_user", ticket=untrusted.wrap("ticket", redaction.redact_pii(question)),
-                          draft=untrusted.wrap("draft_reply", draft), sources=untrusted.wrap_sources(shown))
+                          draft=untrusted.wrap("draft_reply", strip_fixed(draft)), sources=untrusted.wrap_sources(shown))
         resp = claude.create("reviewer", system=system, messages=[{"role": "user", "content": user}], timeout=config.REVIEWER_TIMEOUT_S,
                             max_retries=config.REVIEWER_MAX_RETRIES)
         raw = "".join(b.text for b in resp.content if b.type == "text")
@@ -123,7 +132,8 @@ def _person(tid: int) -> str:
 def holds(tid: int, ticket: dict, docs: list[dict], text: str, sources: list[dict], checks: list[dict], blocked) -> bool:
     """Reviews a finished AI reply for the auto-reply hook; True means it was held and the ticket is already with a person.
     On approval it records a passed check and a step and returns False, so the reply continues as before."""
-    snippets = [d for d in docs if d.get("id") in {s["id"] for s in sources}] or docs
+    cited = {s["id"] for s in sources}
+    snippets = [d for d in docs if d.get("id") is None or d.get("id") in cited] or docs   # a looked-up record (the order) has no id and is always a source
     verdict = review(ticket, text, snippets)
     models = json.dumps({"ticket_id": tid, "model": config.REVIEWER_MODEL, "prompts": verdict.get("prompts"), "verdict": verdict["verdict"],
                          "issues": verdict["issues"]})

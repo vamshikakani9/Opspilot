@@ -80,6 +80,7 @@ FILE_FEATURE = {
     "test_reopen_flow.py": "portal",
     "test_demo_ready.py": "portal",
     "test_reviewer_agent.py": "auto_reply",
+    "test_reviewer_sources.py": "auto_reply",
     "test_billing_info.py": "auto_reply",
     "test_lumo_data.py": "actions",
     "test_order_reply.py": "actions",
