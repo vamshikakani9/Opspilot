@@ -461,3 +461,11 @@ main.tk-page { max-width: 1440px; }
 .usage-details, .usage-errors { margin-top: 12px; }
 .usage-errors ul { margin: 8px 0 0; padding-left: 18px; }
 @media (max-width: 1000px) { .usage-grid { grid-template-columns: 1fr; } .usage-cards { grid-template-columns: repeat(2, 1fr); } }
+
+/* Analytics page: suggested questions and the At a glance charts */
+.suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 18px; }
+.suggestions .chip { font-size: var(--fs-sm, 13px); }
+.glance { margin-top: 22px; }
+.glance-title { margin: 0 0 10px; }
+.glance-updated { margin: 8px 0 0; font-size: 12px; }
+.usage-empty-chart { text-align: center; color: var(--muted); padding: 48px 0; margin: 0; }

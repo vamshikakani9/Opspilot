@@ -25,6 +25,7 @@ from . import (
     address_actions,
     agent,
     analytics,
+    analytics_overview,
     ask_docs,
     assignment,
     attachments,
@@ -109,6 +110,7 @@ def health():
             "outbound_transport": os.getenv("OUTBOUND_TRANSPORT", "mock")}
 
 app.include_router(auth.router)
+app.include_router(analytics_overview.router)   # the Analytics "At a glance" numbers (read-only, lead only)
 app.include_router(portal.router)
 app.include_router(invoice_actions.router)  # BR-27 A5: resend an invoice copy (customers only)
 app.include_router(address_actions.router)  # BR-27 A4: change the delivery address (customers only)

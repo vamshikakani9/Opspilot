@@ -1,9 +1,15 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cloneElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Analytics, { chartFrom } from "../pages/Analytics.jsx";
 
-vi.mock("../api.js", () => ({ api: { ask: vi.fn() } }));
+vi.mock("../api.js", () => ({ api: { ask: vi.fn(), analyticsOverview: vi.fn() } }));
+// jsdom has no layout, so the responsive chart wrapper is given a fixed size.
+vi.mock("recharts", async (orig) => {
+  const actual = await orig();
+  return { ...actual, ResponsiveContainer: ({ children }) => cloneElement(children, { width: 600, height: 260 }) };
+});
 
 // Builds a table in the shape the API returns.
 const table = (columns, rows, total = rows.length) => ({ columns, rows, total_rows: total });
@@ -55,6 +61,15 @@ describe("chartFrom", () => {
 });
 
 describe("Analytics page", () => {
+  it("does not cut off long answer-chart labels: the label column is widened and the text wraps", async () => {
+    const label = "Wednesday 2026-12-23";
+    await ask({ answer: "Busiest days.", queries: [], table: table(["day", "n"], [[label, "9"], ["Tuesday 2026-12-22", "4"]]) });
+    const row = screen.getByText(label).closest(".bar-row");
+    expect(row.style.gridTemplateColumns).toContain("22ch");
+    expect(screen.getByText(label).style.whiteSpace).toBe("normal");
+    expect(screen.getByText(label).style.textOverflow).toBe("clip");
+  });
+
   it("says the AI queries the database through a read-only connection, without naming Claude or MCP", () => {
     render(<Analytics />);
     expect(screen.getByText("Ask about your support data in plain English. The AI queries the database through a read-only connection.")).toBeTruthy();
@@ -124,5 +139,95 @@ describe("Analytics page", () => {
     fireEvent.click(screen.getByText("Ask"));
     expect(await screen.findByText("Error: Claude is not configured")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+const OVERVIEW = {
+  total_tickets: 20,
+  categories: [{ name: "Billing", count: 10 }, { name: "Shipping", count: 6 }, { name: "Other", count: 4 }],
+  handled: [{ name: "Answered by AI", count: 6 }, { name: "Self-service", count: 2 }, { name: "Handled by a person", count: 12 }],
+  open_by_member: [{ name: "Anita Rao", count: 4 }, { name: "Meera Iyer", count: 2 }, { name: "Unassigned", count: 1 }],
+  per_day: ["12-17", "12-18", "12-19", "12-20", "12-21", "12-22", "12-23"].map((d, i) => ({ day: `2026-${d}`, count: i % 3 })),
+};
+const TITLES = ["Tickets by category", "How tickets were handled", "Open tickets per team member", "Tickets per day"];
+
+describe("Analytics At a glance and suggested questions", () => {
+  beforeEach(() => { api.ask.mockReset(); api.analyticsOverview.mockReset(); api.analyticsOverview.mockResolvedValue(OVERVIEW); });
+
+  it("shows four charts with a title, a caption and an updated note, without asking the AI", async () => {
+    const { container } = render(<Analytics />);
+    for (const title of TITLES) {
+      const card = await screen.findByRole("region", { name: title });
+      expect(card.querySelector("p.meta").textContent.length).toBeGreaterThan(10);
+      expect(within(card).getByText("Updated just now")).toBeTruthy();
+    }
+    expect(screen.getByText("At a glance")).toBeTruthy();
+    expect(container.querySelectorAll(".recharts-wrapper > .recharts-surface").length).toBe(4);
+    const legend = within(screen.getByRole("region", { name: "Tickets by category" }));
+    expect(legend.getByText("50% · 10")).toBeTruthy();
+    expect(api.ask).not.toHaveBeenCalled();
+    expect(api.analyticsOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it("says No tickets yet in each chart when the database is empty", async () => {
+    api.analyticsOverview.mockResolvedValue({ total_tickets: 0, categories: [], handled: OVERVIEW.handled.map((h) => ({ ...h, count: 0 })), open_by_member: [{ name: "Unassigned", count: 0 }], per_day: OVERVIEW.per_day.map((d) => ({ ...d, count: 0 })) });
+    render(<Analytics />);
+    await screen.findByText("At a glance");
+    expect(screen.getAllByText("No tickets yet").length).toBe(4);
+  });
+
+  it("shows four suggested questions; clicking one fills the box and asks it", async () => {
+    let finish;
+    api.ask.mockReturnValue(new Promise((r) => { finish = r; }));
+    render(<Analytics />);
+    const chips = within(screen.getByLabelText("Suggested questions")).getAllByRole("button");
+    expect(chips.map((c) => c.textContent)).toEqual([
+      "Which category has the most high-priority tickets?", "How many open tickets does each team member have?",
+      "What share of tickets did the AI answer automatically?", "Which day this week had the most tickets?"]);
+    fireEvent.click(chips[2]);
+    expect(api.ask).toHaveBeenCalledWith("What share of tickets did the AI answer automatically?");
+    expect(screen.getByPlaceholderText(/e\.g\./).value).toBe("What share of tickets did the AI answer automatically?");
+    finish({ answer: "AI answered 30%.", queries: [], table: null });
+    expect(await screen.findByText("AI answered 30%.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByPlaceholderText(/e\.g\./).value).toBe(""));
+  });
+
+  it("lists the newest answer first and above At a glance", async () => {
+    api.ask.mockResolvedValueOnce({ answer: "First answer.", queries: [], table: null }).mockResolvedValueOnce({ answer: "Second answer.", queries: [], table: null });
+    render(<Analytics />);
+    const chips = within(screen.getByLabelText("Suggested questions")).getAllByRole("button");
+    fireEvent.click(chips[0]);
+    await screen.findByText("First answer.");
+    fireEvent.click(screen.getAllByRole("button").find((b) => b.textContent === chips[1].textContent));
+    await screen.findByText("Second answer.");
+    const order = [...document.querySelectorAll(".card .a, .glance-title")].map((n) => n.textContent);
+    expect(order.slice(0, 3)).toEqual(["Second answer.", "First answer.", "At a glance"]);
+  });
+
+  it("still shows the page and says so when the overview cannot load", async () => {
+    api.analyticsOverview.mockRejectedValue(new Error("boom"));
+    render(<Analytics />);
+    expect(await screen.findByText("The overview could not be loaded.")).toBeTruthy();
+    expect(screen.getByText("Ask")).toBeTruthy();
+  });
+
+  it("explains Answered by AI as answered automatically", async () => {
+    render(<Analytics />);
+    const card = await screen.findByRole("region", { name: "How tickets were handled" });
+    expect(within(card).getByText(/answered automatically, including the fixed off-topic and test replies/)).toBeTruthy();
+  });
+
+  it("shows a 0 label for a team member with no open tickets", async () => {
+    api.analyticsOverview.mockResolvedValue({ ...OVERVIEW, open_by_member: [{ name: "Anita Rao", count: 4 }, { name: "Sara Thomas", count: 0 }, { name: "Unassigned", count: 0 }] });
+    render(<Analytics />);
+    const card = await screen.findByRole("region", { name: "Open tickets per team member" });
+    const labels = () => [...card.querySelectorAll("text")].map((t) => t.textContent);
+    await waitFor(() => expect(labels().filter((t) => t === "0").length).toBeGreaterThanOrEqual(3));   // two bar labels and the axis start
+  });
+
+  it("never shows the word Claude", async () => {
+    const { container } = render(<Analytics />);
+    await screen.findByRole("region", { name: "Tickets per day" });
+    expect(container.textContent).not.toMatch(/Claude/i);
   });
 });

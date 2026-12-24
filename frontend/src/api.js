@@ -134,5 +134,6 @@ export const api = {
   actionSettings: () => req("/settings/actions"),
   setActionSwitch: (action, enabled) => req(`/settings/actions/${action}`, { method: "PUT", body: { enabled } }),
   usage: (days = 30) => req(`/usage/summary?days=${days}`),
+  analyticsOverview: () => req("/analytics/overview"),
   ask: (question) => req("/analytics/ask", { method: "POST", body: { question } }),
 };
