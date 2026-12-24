@@ -18,7 +18,10 @@ SQL_CATEGORIES = "SELECT ISNULL(category, 'other') AS category, COUNT(*) AS n FR
 SQL_HANDLED = (
     "SELECT x.how, COUNT(*) AS n FROM (SELECT CASE "
     "WHEN t.action_intent IS NOT NULL AND t.action_intent <> 'none' AND t.auto_reply_state = 'sent' THEN 'self' "
-    "WHEN t.auto_reply_state = 'sent' THEN 'ai' ELSE 'person' END AS how "
+    "WHEN t.auto_reply_state = 'sent' THEN 'ai' "
+    # a person handled it only when a reply that is not the AI's own was actually sent; a ticket closed with no sent reply is counted apart
+    "WHEN EXISTS (SELECT 1 FROM replies r WHERE r.ticket_id = t.id AND r.status = 'sent' AND ISNULL(r.source, '') <> 'ai') THEN 'person' "
+    "ELSE 'closed' END AS how "
     "FROM tickets t WHERE t.status IN ('resolved', 'waiting_customer') OR t.auto_reply_state = 'sent') x GROUP BY x.how")
 SQL_OPEN_BY_MEMBER = (
     "SELECT m.display_name AS name, COUNT(t.id) AS n FROM team_members m "
@@ -52,13 +55,14 @@ def _run_all(queries: tuple[str, ...]) -> list[list[dict]]:
 
 
 def build() -> dict:
-    """Builds the four overview datasets (categories, how handled, open per team member, tickets per day) with plain names."""
+    """Builds the overview datasets (categories, how handled, open per team member, tickets per day) with plain names.
+    "Handled by a person" counts only tickets with a sent human reply; tickets closed with none are returned as closed_without_reply."""
     cats, handled, members, unassigned, per_day, today = _run_all(QUERIES)
     by_cat = {c: 0 for c in CATEGORIES}
     for r in cats:
         name = str(r["category"]).strip().title()
         by_cat[name if name in by_cat else "Other"] += r["n"]
-    how = {"ai": 0, "self": 0, "person": 0}
+    how = {"ai": 0, "self": 0, "person": 0, "closed": 0}
     for r in handled:
         how[r["how"]] += r["n"]
     counts = {str(r["day"]): r["n"] for r in per_day}
@@ -68,6 +72,7 @@ def build() -> dict:
         "total_tickets": sum(by_cat.values()),
         "categories": [{"name": c, "count": n} for c, n in by_cat.items() if n],
         "handled": [{"name": HANDLED[i], "count": how[k]} for i, k in enumerate(("ai", "self", "person"))],
+        "closed_without_reply": how["closed"],   # resolved with no sent reply (for example closed by the lead): in the API only, not in the chart
         "open_by_member": [{"name": r["name"], "count": r["n"]} for r in members] + [{"name": "Unassigned", "count": unassigned[0]["n"]}],
         "per_day": [{"day": d, "count": counts.get(d, 0)} for d in days],
     }
