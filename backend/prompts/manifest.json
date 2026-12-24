@@ -11,5 +11,6 @@
   "auto_reply_user": "v1",
   "auto_reply_order_system": "v1",
   "reviewer_system": "v2",
-  "reviewer_user": "v1"
+  "reviewer_user": "v1",
+  "chat_classify": "v1"
 }

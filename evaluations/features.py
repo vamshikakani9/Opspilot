@@ -9,6 +9,7 @@ import re
 
 FEATURES = {
     "auth": "Sign-in, sessions, lockout, roles and the origin guard",
+    "live_chat": "Live chat on the Lumo website: chat tables (migration 025), the switch, answers, hand-over to a person",
     "portal": "Customer portal: own-ticket shapes, ownership, hidden fields, rate limit, ops customer dropdown, migration 011",
     "actions": "Lumo action tools (BR-27): mock orders, plan and invoices, ownership-checked lookups, customer-click actions",
     "assignment": "Ops profiles, assignment rules, scoring, the validator and the atomic assign",
@@ -82,6 +83,11 @@ FILE_FEATURE = {
     "test_reviewer_agent.py": "auto_reply",
     "test_reviewer_sources.py": "auto_reply",
     "test_billing_info.py": "auto_reply",
+    "test_auto_reply_evaluate.py": "auto_reply",
+    "test_live_chat_migration.py": "live_chat",
+    "test_live_chat.py": "live_chat",
+    "test_live_chat_pipeline.py": "live_chat",
+    "test_live_chat_handoff.py": "live_chat",
     "test_lumo_data.py": "actions",
     "test_order_reply.py": "actions",
     "test_password_reset.py": "actions",

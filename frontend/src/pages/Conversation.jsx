@@ -23,6 +23,36 @@ function eventLine(s) {
   return ACTION_LINES[s.action] || null;
 }
 
+/** Says in plain words what the AI did with one chat turn, from the team-only outcome text; "" when there is none. */
+export function chatOutcome(raw) {
+  if (!raw) return "";
+  if (raw.startsWith("answered")) return `Answered by the AI${/reviewer approved/.test(raw) ? " after the AI reviewer approved it" : ""}`;
+  if (raw.startsWith("account_pointer")) return "Pointed the customer to their Account page";
+  const held = /^handoff: held by the reviewer: (.*)$/.exec(raw);
+  if (held) return `Not sent: held by the AI reviewer (${held[1]}). The customer was offered a person`;
+  if (raw.startsWith("handoff: ")) return `Not answered by the AI: ${raw.slice(9)}. The customer was offered a person`;
+  return raw;
+}
+
+/** The "Live chat" panel on a ticket that came from a chat: a header line and the transcript with a small grey outcome line under each AI turn. */
+function LiveChat({ chat }) {
+  return (
+    <section className="live-chat-panel" aria-label="Live chat">
+      <h4>Live chat</h4>
+      <p className="meta">Came from live chat · handed to our team at <span title={fmt(chat.handed_off_at)}>{fmt(chat.handed_off_at)}</span></p>
+      <ol className="convo">
+        {chat.messages.map((m) => (
+          <li key={m.id} className={`convo-msg ${m.role === "customer" ? "from-customer" : "from-ai"}`}>
+            <div className="meta"><strong>{m.role === "customer" ? "Customer" : m.role === "ai" ? "AI" : "Automatic message"}</strong> · <span title={fmt(m.created_at)}>{ago(m.created_at)}</span></div>
+            <p className="body">{m.body}</p>
+            {m.role !== "customer" && m.outcome && <p className="meta chat-outcome">{chatOutcome(m.outcome)}</p>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 /** Reads an API timestamp (UTC without a Z) as milliseconds; items without one sort last. */
 function ms(iso) {
   return iso ? new Date(iso + (iso.endsWith("Z") ? "" : "Z")).getTime() : Infinity;
@@ -69,6 +99,7 @@ export default function Conversation({ t, steps, onEdit, children }) {
           </li>
         ))}
       </ol>
+      {t.live_chat && t.live_chat.messages.length > 0 && <LiveChat chat={t.live_chat} />}
       {children}
     </section>
   );

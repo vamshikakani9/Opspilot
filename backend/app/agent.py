@@ -11,7 +11,7 @@ from llm import client as claude
 from llm.errors import AIError
 from security import redaction, untrusted
 
-from . import assignment, attachments, auto_assign, db, history, reply_checks, search
+from . import assignment, attachments, auto_assign, chat_transcript, db, history, reply_checks, search
 from .prompts import render
 
 # Static on purpose: the cache prefix is tools, then system, then messages, so a schema that changed per request
@@ -87,7 +87,8 @@ def _ticket_for_claude(ticket_id: int) -> str:
     note = "\n".join(notes)  # every note the customer wrote when saying they still need help (BR-32), oldest first; data like the body
     files = attachments.readable(ticket_id)
     pdfs = attachments.pdf_texts(files)
-    flags = untrusted.scan("\n".join([t["subject"], t["body"], note, *(p["text"] for p in pdfs)]))
+    chat = chat_transcript.for_ticket(ticket_id)   # a ticket raised from a live chat: the whole chat, so triage and the draft know it
+    flags = untrusted.scan("\n".join([t["subject"], t["body"], note, chat, *(p["text"] for p in pdfs)]))
     if flags:
         db.audit("agent", "security_flag", f"ticket={ticket_id} flags={','.join(flags)}", ticket_id=ticket_id,
                  outcome="Text looks like instructions to the AI: " + ", ".join(flags))
@@ -98,6 +99,8 @@ def _ticket_for_claude(ticket_id: int) -> str:
         sent = db.query("SELECT TOP 1 draft FROM replies WHERE ticket_id=? AND status='sent' ORDER BY id DESC", (ticket_id,))
         if sent:
             body += "\n\nThe reply the customer received before asking for more help:\n" + redaction.redact_pii(sent[0]["draft"])
+    if chat:
+        body += "\n\n" + redaction.redact_pii(chat)
     if t["category_hint"]:  # the category the customer picked on the form: a hint only, like the "Topic" line it replaces
         body += f"\n\nTopic: {t['category_hint']}"
     if note:

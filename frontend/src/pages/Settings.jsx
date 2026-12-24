@@ -50,6 +50,7 @@ export default function Settings() {
   const { data: f, reload: reloadFollow } = useLoad(() => api.reopenFollowupSettings(), [], 15000);
   const { data: rv, reload: reloadReviewer } = useLoad(() => api.reviewerSettings(), [], 15000);
   const { data: bi, reload: reloadBilling } = useLoad(() => api.billingInfoSettings(), [], 15000);
+  const { data: lc, reload: reloadLiveChat } = useLoad(() => api.liveChatSettings(), [], 15000);
   const { data: actions, reload: reloadActions } = useLoad(() => api.actionSettings(), [], 15000);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -76,6 +77,8 @@ export default function Settings() {
 
   // Flips the general billing and account answers; it applies from the next ticket.
   const toggleBilling = () => change(() => api.setBillingInfo(!bi.enabled), bi.enabled ? "AI answers to general billing and account questions are off." : "AI answers to general billing and account questions are on.", reloadBilling);
+  // Flips live chat on the Lumo website; it applies from the next chat message and chats already started stay.
+  const toggleLiveChat = () => change(() => api.setLiveChat(!lc.enabled), lc.enabled ? "Live chat on Lumo is off." : "Live chat on Lumo is on.", reloadLiveChat);
   // Flips the AI reviewer; it applies from the next reply, replies already held or sent stay.
   const toggleReviewer = () => change(() => api.setReviewer(!rv.enabled), rv.enabled ? "AI reviewer is off." : "AI reviewer is on.", reloadReviewer);
 
@@ -110,6 +113,14 @@ export default function Settings() {
           facts={[`Needs ${Math.round(bi.threshold * 100)}% confidence that it is a plain question`, "Only questions about how things work, never about the customer's own payment", "Every reply is checked by the AI reviewer first"]}>
           When on, a general question about prices, plans, payment methods or how to change a setting is answered by the AI from the help documents.
           Anything about a refund, a charge, an invoice, a dispute or a locked or hacked account always goes to a person. This works together with AI auto-reply, which must also be on. When off, a person answers every billing and account ticket.
+        </SettingSwitch>
+      )}
+      {lc && (
+        <SettingSwitch id="live-chat" title="Live chat on Lumo" on={lc.enabled} busy={busy} onToggle={toggleLiveChat}
+          facts={["A chat bubble for signed-in customers on the Lumo website", "Same help documents, safety checks and AI reviewer as AI auto-reply", "Anything it cannot answer is offered to a person as a ticket with the chat attached"]}>
+          When on, a signed-in customer can ask a question in a chat on Lumo and get an answer from the AI within seconds. Money, upset customers, questions about their own account,
+          low confidence and anything the reviewer holds are never answered by the AI: the customer can press Talk to our team, which creates a normal ticket with the whole chat.
+          This only works while AI auto-reply is on. When off, the chat bubble is hidden.
         </SettingSwitch>
       )}
       {d && (

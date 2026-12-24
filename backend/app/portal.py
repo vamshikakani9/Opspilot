@@ -3,6 +3,7 @@
 Every response here is built from named columns, never SELECT *, so internal fields (category, priority, summary, assignee,
 reasons, drafts, reviewer names, raw status) cannot reach a customer by accident. Another customer's id is a plain 404.
 """
+import json
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -276,9 +277,10 @@ def my_limit(user: dict = CUSTOMER):
     return {"limit": DAILY_LIMIT, "remaining": max(0, DAILY_LIMIT - used), "resets_at": _resets_at()}
 
 
-def _insert_if_under_limit(user: dict, email: str, subject: str, body: str, category_hint: str | None = None) -> int | None:
+def _insert_if_under_limit(user: dict, email: str, subject: str, body: str, category_hint: str | None = None, blocked_reason: str | None = None) -> int | None:
     """Counts today's portal tickets and inserts the new one in one transaction that locks the customer's row, so parallel
-    requests cannot pass the limit. Returns the new id, or None when the limit is reached (nothing is saved)."""
+    requests cannot pass the limit. Returns the new id, or None when the limit is reached (nothing is saved).
+    `blocked_reason` creates the ticket already closed to auto-reply with that reason (a live chat hand-over: a person answers)."""
     c = db.conn()
     try:
         cur = c.cursor()
@@ -288,8 +290,14 @@ def _insert_if_under_limit(user: dict, email: str, subject: str, body: str, cate
         if used >= DAILY_LIMIT:
             c.rollback()
             return None
-        tid = cur.execute("INSERT dbo.tickets (customer_email, subject, body, customer_user_id, created_via, category_hint) OUTPUT INSERTED.id "
-                          "VALUES (?,?,?,?, 'portal', ?)", (email, subject, body, user["id"], category_hint)).fetchone()[0]
+        if blocked_reason:
+            tid = cur.execute("INSERT dbo.tickets (customer_email, subject, body, customer_user_id, created_via, category_hint, auto_reply_state, auto_reply_reason, "
+                              "auto_reply_checks, auto_reply_at) OUTPUT INSERTED.id VALUES (?,?,?,?, 'portal', ?, 'blocked', ?, ?, SYSUTCDATETIME())",
+                              (email, subject, body, user["id"], category_hint, blocked_reason,
+                               json.dumps([{"key": "live_chat", "passed": False, "text": blocked_reason}]))).fetchone()[0]
+        else:
+            tid = cur.execute("INSERT dbo.tickets (customer_email, subject, body, customer_user_id, created_via, category_hint) OUTPUT INSERTED.id "
+                              "VALUES (?,?,?,?, 'portal', ?)", (email, subject, body, user["id"], category_hint)).fetchone()[0]
         cur.execute("INSERT dbo.audit_log (actor, action, detail, ticket_id) VALUES (?,?,?,?)",
                     (user["username"], "ticket_created", redaction.redact(f"ticket={tid} via=portal"), tid))
         c.commit()
