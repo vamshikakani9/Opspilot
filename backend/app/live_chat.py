@@ -1,25 +1,25 @@
-"""Live chat on the Lumo website: the lead's switch, the public config, and the gates every customer message passes.
+"""Live chat on the Lumo website: the lead's switch, the public config, the gates every customer message passes, and the stored chat.
 
 It is a plug-in. With the switch off the chat routes answer 404, no row is written and nothing costs anything.
-This is the skeleton: once the gates pass the customer gets a fixed placeholder; the AI pipeline comes later.
-Customers only ever see the public message shape and fixed, plain wording; the reason a message was stopped is kept
-in chat_messages.outcome for the team and is never returned by the customer API."""
+After the gates the message goes to chat_pipeline (the AI answer, or a fixed hand-over message). Customers only ever see
+the public message shape and fixed, plain wording; why a message was stopped or handed over, a held draft and the sources are
+kept in chat_messages (outcome, held_draft, sources) and the audit log for the team and are never returned by the customer API."""
+import json
 import logging
 import threading
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import auth, config, cost_cap, db
+from . import auth, chat_pipeline, config, cost_cap, db
 
 log = logging.getLogger("opspilot")
 router = APIRouter(prefix="/api", tags=["live-chat"])
 CUSTOMER = Depends(auth.require_customer)
 LEAD_USER = Depends(auth.require_lead)
 SETTING_KEY = "live_chat_enabled"
-PLACEHOLDER = "Thanks — live chat answers are coming soon."
-# One fixed message for every reason the AI cannot answer (limit, cost cap): the real reason is never shown to the customer.
-CANNOT_ANSWER = "I can't answer that here right now. You can talk to our team instead."
+# One fixed message for every reason the AI does not answer (limit, cost cap, a failed check): the real reason is never shown to the customer.
+CANNOT_ANSWER = chat_pipeline.HANDOFF
 ENDED = "This chat has ended. Please start a new chat."
 BUSY = "Please wait for the answer to your last message."
 OPEN_STATUSES = ("open", "answered")
@@ -117,9 +117,10 @@ def _resolve(user: dict, sid: int | None) -> int:
     return new_id
 
 
-def _store(sid: int, role: str, body: str, outcome: str | None = None) -> dict:
-    """Saves one message (the team-only outcome is kept apart from what the customer sees) and bumps the session's last activity."""
-    mid = db.execute("INSERT chat_messages (session_id, role, body, outcome) VALUES (?, ?, ?, ?)", (sid, role, body, outcome))
+def _store(sid: int, role: str, body: str, outcome: str | None = None, held_draft: str | None = None, sources: list | None = None) -> dict:
+    """Saves one message, keeping the team-only outcome, held draft and sources apart from what the customer sees; bumps the session's last activity."""
+    mid = db.execute("INSERT chat_messages (session_id, role, body, outcome, held_draft, sources) VALUES (?, ?, ?, ?, ?, ?)",
+                     (sid, role, body, (outcome or "")[:400] or None, held_draft, json.dumps(sources) if sources is not None else None))
     db.execute("UPDATE chat_sessions SET last_at=SYSUTCDATETIME() WHERE id=?", (sid,))
     return _public(db.query("SELECT id, role, body, created_at FROM chat_messages WHERE id=?", (mid,))[0])
 
@@ -146,6 +147,18 @@ def _release(sid: int) -> None:
         _busy.discard(sid)
 
 
+def _turns(sid: int) -> list[dict]:
+    """Returns the last turns of a chat, oldest first: each customer message with the AI answer that followed it, if any."""
+    rows = db.query("SELECT TOP 12 role, body FROM chat_messages WHERE session_id=? AND role IN ('customer', 'ai') ORDER BY id DESC", (sid,))[::-1]
+    turns: list[dict] = []
+    for r in rows:
+        if r["role"] == "customer":
+            turns.append({"customer": r["body"], "ai": None})
+        elif turns and turns[-1]["ai"] is None:
+            turns[-1]["ai"] = r["body"]
+    return turns[-chat_pipeline.MAX_TURNS:]
+
+
 def _usable(text: str) -> bool:
     """Tells whether a message is worth keeping: not empty and within the length limit."""
     return 0 < len(text) <= config.LIVE_CHAT_MAX_MESSAGE
@@ -158,7 +171,7 @@ def _stopped(user: dict, sid: int | None, text: str, gate: str, why: str) -> dic
     saved = [_store(sid, "customer", text)] if _usable(text) else []
     saved.append(_store(sid, "system", CANNOT_ANSWER, outcome=f"{gate}: {why}"))
     db.audit(user["username"], "live_chat_blocked", f"session={sid} gate={gate}", outcome=why)
-    return {"session_id": sid, "answered": False, "offer_team": True, "messages": saved}
+    return {"session_id": sid, "answered": False, "offer_handoff": True, "label": None, "messages": saved}
 
 
 @router.get("/portal/chat/session")
@@ -180,12 +193,13 @@ def one_session(sid: int, user: dict = CUSTOMER):
 @router.post("/portal/chat/messages")
 def post_message(body: MessageIn, user: dict = CUSTOMER):
     """Takes one customer message through the gates in order: daily answer limit, shared cost cap, length, one request at a time.
-    After the gates the reply is a fixed placeholder; a stopped message gets one plain message and the offer to talk to the team."""
+    Then the pipeline answers it (labelled as the AI's), points to the Account page, or hands over; a stopped message gets one plain message."""
     _require_on()
     if body.session_id is not None and _own_session(user, body.session_id)["status"] not in OPEN_STATUSES:
         raise HTTPException(409, ENDED)
     text = body.message.strip()
-    if _answers_today(user["id"]) >= config.LIVE_CHAT_DAILY_CAP:
+    used = _answers_today(user["id"])
+    if used >= config.LIVE_CHAT_DAILY_CAP:
         return _stopped(user, body.session_id, text, "daily_cap", "The customer reached today's limit of chat answers")
     if cost_cap.reached():
         return _stopped(user, body.session_id, text, "cost_cap", "The daily automatic cost cap is reached")
@@ -197,7 +211,14 @@ def post_message(body: MessageIn, user: dict = CUSTOMER):
     if not _claim(sid):
         raise HTTPException(409, BUSY)
     try:
-        saved = [_store(sid, "customer", text), _store(sid, "system", PLACEHOLDER, outcome="placeholder: the live chat AI is not built yet")]
+        turns = _turns(sid)
+        saved = [_store(sid, "customer", text)]
+        result = chat_pipeline.answer(user, text, turns, used)
+        answered = result["kind"] == "answer"
+        saved.append(_store(sid, "ai" if answered else "system", result["body"], result["outcome"], result["held_draft"], result["sources"]))
+        if answered:
+            db.execute("UPDATE chat_sessions SET status='answered' WHERE id=?", (sid,))
+        db.audit(user["username"], f"live_chat_{result['kind']}", json.dumps({"session_id": sid, **result["detail"]}), outcome=result["outcome"])
     finally:
         _release(sid)
-    return {"session_id": sid, "answered": False, "offer_team": False, "messages": saved}
+    return {"session_id": sid, "answered": answered, "offer_handoff": result["kind"] == "handoff", "label": chat_pipeline.AI_LABEL if answered else None, "messages": saved}

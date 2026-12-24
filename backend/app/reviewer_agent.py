@@ -129,12 +129,17 @@ def _person(tid: int) -> str:
     return rows[0]["display_name"] if rows else "the ops lead"
 
 
+def snippets_for(docs: list[dict], sources: list[dict]) -> list[dict]:
+    """Picks what the reviewer sees as sources: the cited documents plus any looked-up record, or all documents when none was cited.
+    A looked-up record (the customer's order) has no id and is always a source."""
+    cited = {s["id"] for s in sources}
+    return [d for d in docs if d.get("id") is None or d.get("id") in cited] or docs
+
+
 def holds(tid: int, ticket: dict, docs: list[dict], text: str, sources: list[dict], checks: list[dict], blocked) -> bool:
     """Reviews a finished AI reply for the auto-reply hook; True means it was held and the ticket is already with a person.
     On approval it records a passed check and a step and returns False, so the reply continues as before."""
-    cited = {s["id"] for s in sources}
-    snippets = [d for d in docs if d.get("id") is None or d.get("id") in cited] or docs   # a looked-up record (the order) has no id and is always a source
-    verdict = review(ticket, text, snippets)
+    verdict = review(ticket, text, snippets_for(docs, sources))
     models = json.dumps({"ticket_id": tid, "model": config.REVIEWER_MODEL, "prompts": verdict.get("prompts"), "verdict": verdict["verdict"],
                          "issues": verdict["issues"]})
     if verdict["verdict"] == "send":

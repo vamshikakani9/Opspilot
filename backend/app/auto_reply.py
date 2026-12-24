@@ -220,9 +220,9 @@ def _reply_problem(answer: str, cited_texts: list[str], customer_email: str, ord
 
 
 # ------------------------------------------------------------------ the decision
-def evaluate_reply(t: dict, note_ticket: dict, checks: list[dict], followup: dict | None = None) -> tuple[dict | None, str | None]:
+def evaluate_reply(t: dict, note_ticket: dict, checks: list[dict], followup: dict | None = None, context: str | None = None) -> tuple[dict | None, str | None]:
     """Runs the paid part of the decision for a plain question: cost cap, order lookup, document search, the AI's reply and its checks.
-    Appends each check to `checks` and returns (parts, None), or (None, why it was blocked); it writes nothing to the database."""
+    Appends each check to `checks` and returns (parts, None), or (None, why it was blocked); it writes nothing. `context` (earlier chat turns) reaches only the write step."""
     if cost_cap.reached():
         checks.append(_check("cost_cap", False, "", "Not sent automatically: the daily automatic cost cap is reached"))
         return None, checks[-1]["text"]
@@ -243,6 +243,8 @@ def evaluate_reply(t: dict, note_ticket: dict, checks: list[dict], followup: dic
     if followup:   # the AI answers the note, and sees the original question and the reply the customer already got as context
         note_ticket["body"] = (f"{followup['note']}\n\nThe customer's original question was: {t['body']}\n"
                                f"The reply they already received: {followup['earlier']}")
+    if context:   # live chat: the earlier turns are given to the write step only, after the search and every check on the latest message
+        note_ticket["body"] = f"{context}\n\nThe customer's latest message: {note_ticket['body']}"
     raw, prompts = write_reply(note_ticket, docs, "auto_reply_order_system" if order else "auto_reply_system")
     text, cited, problem = check_reply(raw, docs, t["customer_email"], order)
     if problem:

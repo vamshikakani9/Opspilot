@@ -1,20 +1,22 @@
 """Live chat skeleton: the switch, the public config, the gates and the stored messages. No AI call is ever made here."""
 import pytest
 
-from app import auth, config, cost_cap, db, live_chat
+from app import auth, chat_pipeline, config, cost_cap, db, live_chat
 from helpers import FakeClient, signed_in_client
 from llm import client as llm_client
 
 MSG = "/api/portal/chat/messages"
 SWITCH = "/api/settings/live-chat"
 PUBLIC_KEYS = {"id", "role", "body", "created_at"}
+STUB = "A stubbed answer."
 
 
 @pytest.fixture
 def chat(test_users, monkeypatch):
-    """Gives a second customer, a fake AI client that must stay unused, and removes the chat rows and the switch afterwards."""
+    """Gives a second customer, a stubbed pipeline and a fake AI client that must stay unused, and removes the chat rows and the switch afterwards."""
     fake = FakeClient()
     monkeypatch.setattr(llm_client, "client", fake)
+    monkeypatch.setattr(chat_pipeline, "answer", lambda user, text, turns, used: chat_pipeline._result("answer", STUB, "answered: stub", {}))
     b_id = db.execute("INSERT users (username, display_name, password_hash, role, email) VALUES ('zz_chat_b', 'Bea Chat', ?, 'customer', 'zz_chat_b@example.com')",
                       (auth.hash_password("x"),))
     a = test_users["customer"]
@@ -98,18 +100,18 @@ def test_with_the_switch_off_every_chat_route_is_404_and_nothing_is_written(chat
 
 
 # ------------------------------------------------------------------ messages are stored
-def test_a_message_is_stored_and_gets_the_placeholder(chat, lead_api, customer_api):
-    """The customer's text and the fixed placeholder are saved in order; the customer sees only the public fields."""
+def test_a_message_is_stored_and_gets_the_pipeline_answer(chat, lead_api, customer_api):
+    """The customer's text and the pipeline's answer are saved in order; the customer sees only the public fields and the AI label."""
     _turn(lead_api, True)
     r = customer_api.post(MSG, json={"message": "  Where is my order?  "})
     body = r.json()
-    assert r.status_code == 200 and body["answered"] is False and body["offer_team"] is False
-    assert [m["role"] for m in body["messages"]] == ["customer", "system"]
-    assert body["messages"][0]["body"] == "Where is my order?" and body["messages"][1]["body"] == live_chat.PLACEHOLDER
+    assert r.status_code == 200 and body["answered"] is True and body["offer_handoff"] is False and body["label"] == chat_pipeline.AI_LABEL
+    assert [m["role"] for m in body["messages"]] == ["customer", "ai"]
+    assert body["messages"][0]["body"] == "Where is my order?" and body["messages"][1]["body"] == STUB
     assert all(set(m) == PUBLIC_KEYS for m in body["messages"])
-    assert "not built yet" not in r.text and "outcome" not in r.text
+    assert "answered: stub" not in r.text and "outcome" not in r.text
     rows = db.query("SELECT role, body FROM chat_messages WHERE session_id=? ORDER BY id", (body["session_id"],))
-    assert [(x["role"], x["body"]) for x in rows] == [("customer", "Where is my order?"), ("system", live_chat.PLACEHOLDER)]
+    assert [(x["role"], x["body"]) for x in rows] == [("customer", "Where is my order?"), ("ai", STUB)]
 
 
 def test_a_chat_creates_no_ticket_and_sends_nothing(chat, lead_api, customer_api):
@@ -128,7 +130,7 @@ def test_the_next_message_continues_the_same_chat(chat, lead_api, customer_api):
     second = customer_api.post(MSG, json={"message": "One more thing"}).json()["session_id"]
     assert first == second
     cur = customer_api.get("/api/portal/chat/session").json()
-    assert cur["session_id"] == first and [m["role"] for m in cur["messages"]] == ["customer", "system", "customer", "system"]
+    assert cur["session_id"] == first and [m["role"] for m in cur["messages"]] == ["customer", "ai", "customer", "ai"]
     assert db.query("SELECT COUNT(*) AS n FROM audit_log WHERE action='live_chat_started' AND detail=?", (f"session={first}",))[0]["n"] == 1
 
 
@@ -173,7 +175,7 @@ def test_the_daily_answer_limit_stops_with_a_safe_message_and_offers_the_team(ch
     _ai_answer(sid)
     r = customer_api.post(MSG, json={"message": "A third question"})
     body = r.json()
-    assert r.status_code == 200 and body["answered"] is False and body["offer_team"] is True
+    assert r.status_code == 200 and body["answered"] is False and body["offer_handoff"] is True
     assert [m["body"] for m in body["messages"]] == ["A third question", live_chat.CANNOT_ANSWER]
     for word in ("limit", "cap", "cost", "daily", "daily_cap"):
         assert word not in r.text.lower().replace("a third question", "")
@@ -190,8 +192,8 @@ def test_the_default_limit_is_ten_and_other_customers_are_not_counted(chat, lead
     other = signed_in_client(chat["b"])
     other_sid = other.post(MSG, json={"message": "Hello there"}).json()["session_id"]
     _ai_answer(other_sid)
-    assert customer_api.post(MSG, json={"message": "Hello there"}).json()["offer_team"] is False
-    assert other.post(MSG, json={"message": "Again"}).json()["offer_team"] is True
+    assert customer_api.post(MSG, json={"message": "Hello there"}).json()["offer_handoff"] is False
+    assert other.post(MSG, json={"message": "Again"}).json()["offer_handoff"] is True
 
 
 def test_the_cost_cap_stops_with_the_same_customer_message(chat, lead_api, customer_api, monkeypatch):
@@ -200,7 +202,7 @@ def test_the_cost_cap_stops_with_the_same_customer_message(chat, lead_api, custo
     monkeypatch.setattr(cost_cap, "reached", lambda: True)
     r = customer_api.post(MSG, json={"message": "Hello there"})
     body = r.json()
-    assert body["offer_team"] is True and body["messages"][1]["body"] == live_chat.CANNOT_ANSWER
+    assert body["offer_handoff"] is True and body["messages"][1]["body"] == live_chat.CANNOT_ANSWER
     assert "cost" not in r.text.lower() and "cap" not in r.text.lower()
     row = db.query("SELECT TOP 1 outcome FROM chat_messages WHERE session_id=? AND role='system'", (body["session_id"],))[0]
     assert row["outcome"].startswith("cost_cap:")
@@ -214,7 +216,7 @@ def test_the_gates_run_in_order_limit_then_cost_cap_then_length(chat, lead_api, 
     sid = customer_api.post(MSG, json={"message": "x" * 1001}).json()["session_id"]   # the cost cap is hit first, so length is never judged
     _ai_answer(sid)
     r = customer_api.post(MSG, json={"message": "y" * 1001, "session_id": sid})
-    assert r.status_code == 200 and r.json()["offer_team"] is True
+    assert r.status_code == 200 and r.json()["offer_handoff"] is True
     outcomes = [x["outcome"] for x in db.query("SELECT outcome FROM chat_messages WHERE session_id=? AND role='system' ORDER BY id", (sid,))]
     assert outcomes[0].startswith("cost_cap:") and outcomes[1].startswith("daily_cap:")
     assert db.query("SELECT COUNT(*) AS n FROM chat_messages WHERE session_id=? AND role='customer'", (sid,))[0]["n"] == 0
