@@ -8,10 +8,11 @@ import json
 import logging
 import threading
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import auth, chat_pipeline, config, cost_cap, db
+from . import auth, chat_pipeline, config, cost_cap, db, portal
 
 log = logging.getLogger("opspilot")
 router = APIRouter(prefix="/api", tags=["live-chat"])
@@ -23,6 +24,10 @@ CANNOT_ANSWER = chat_pipeline.HANDOFF
 ENDED = "This chat has ended. Please start a new chat."
 BUSY = "Please wait for the answer to your last message."
 OPEN_STATUSES = ("open", "answered")
+HANDOFF_REASON = "Came from live chat: a person answers"   # shown to the team on the ticket; the AI never answers it a second time
+TEAM_REPLY = "Our team will reply here and by email."
+MAX_TRANSCRIPT = 6000
+SPEAKERS = {"customer": "Customer", "ai": "AI assistant", "system": "Automatic message"}
 _registry = threading.Lock()
 _busy: set[int] = set()    # sessions with a message in progress; one process serves the app, so memory is enough
 
@@ -97,7 +102,7 @@ def _messages(sid: int) -> list[dict]:
 
 def _own_session(user: dict, sid: int) -> dict:
     """Returns the customer's own session, or 404 (the same answer for another customer's session and for one that does not exist)."""
-    rows = db.query("SELECT id, status FROM chat_sessions WHERE id=? AND customer_user_id=?", (sid, user["id"]))
+    rows = db.query("SELECT id, status, ticket_id FROM chat_sessions WHERE id=? AND customer_user_id=?", (sid, user["id"]))
     if not rows:
         raise HTTPException(404, "Not found")
     return rows[0]
@@ -222,3 +227,82 @@ def post_message(body: MessageIn, user: dict = CUSTOMER):
     finally:
         _release(sid)
     return {"session_id": sid, "answered": answered, "offer_handoff": result["kind"] == "handoff", "label": chat_pipeline.AI_LABEL if answered else None, "messages": saved}
+
+
+# ------------------------------------------------------------------ "Talk to our team"
+def _transcript(sid: int) -> str:
+    """Writes the chat as plain text for the ticket body: who said what, newest messages kept when it is long, no staff-only fields."""
+    lines = [f"{SPEAKERS[r['role']]}: {r['body']}" for r in db.query("SELECT role, body FROM chat_messages WHERE session_id=? ORDER BY id", (sid,))]
+    head = "Live chat transcript (the customer asked to talk to our team):"
+    kept: list[str] = []
+    size = len(head)
+    for line in reversed(lines):
+        if kept and size + len(line) + 2 > MAX_TRANSCRIPT:
+            break
+        kept.append(line)
+        size += len(line) + 2
+    left_out = len(lines) - len(kept)
+    return "\n\n".join([head, *([f"[{left_out} earlier messages left out]"] if left_out else []), *reversed(kept)])
+
+
+def _subject(first: str) -> str:
+    """Makes the ticket subject from the customer's first message: one line, trimmed to the subject limit."""
+    one = " ".join(first.split())
+    return one if len(one) <= portal.MAX_SUBJECT else one[:portal.MAX_SUBJECT - 3].rstrip() + "..."
+
+
+def _handed(tid: int) -> dict:
+    """Builds the customer's answer to a hand-over: the ticket number, what happens next and where to find it; nothing internal."""
+    return {"ticket_id": tid, "message": TEAM_REPLY, "my_tickets_path": "/tickets", "ticket_path": f"/tickets/{tid}"}
+
+
+def _after_handoff(tid: int, reply_id: int | None) -> None:
+    """Runs the normal automatic analysis and assignment for the new ticket, then makes the held chat reply (if there is one) the draft.
+    The held reply is already a pending reply, so no second draft is written; the ticket then shows as drafted for the assignee or the lead."""
+    from . import main  # late import: main includes this router, and its tests patch _auto_triage
+    main._auto_triage(tid)
+    if reply_id and db.query("UPDATE tickets SET status='drafted', auto_draft_state='drafted', auto_draft_reason=NULL, auto_draft_reply_id=?, "
+                             "auto_draft_at=SYSUTCDATETIME() OUTPUT inserted.id AS id WHERE id=? AND status='triaged'", (reply_id, tid)):
+        db.audit("live_chat", "live_chat_draft_attached", f"ticket={tid} reply={reply_id}", ticket_id=tid,
+                 outcome="The reply the AI wrote in the chat (held by the reviewer) is the draft, waiting for approval by the assignee or the ops lead")
+
+
+@router.post("/portal/chat/sessions/{sid}/handoff")
+def handoff(sid: int, background: BackgroundTasks, user: dict = CUSTOMER):
+    """Turns the customer's own chat into one normal ticket (subject from the first message, body the transcript), through the daily ticket limit.
+    The ticket starts closed to auto-reply; a reviewer-held chat reply becomes its draft. Calling it again returns the same ticket."""
+    _require_on()
+    s = _own_session(user, sid)
+    if s["ticket_id"]:
+        return _handed(s["ticket_id"])
+    if s["status"] == "closed":
+        raise HTTPException(409, ENDED)
+    first = db.query("SELECT TOP 1 body FROM chat_messages WHERE session_id=? AND role='customer' ORDER BY id", (sid,))
+    if not first:
+        raise HTTPException(409, "Please send a message first.")
+    if not _claim(sid):
+        raise HTTPException(409, BUSY)
+    try:
+        if _own_session(user, sid)["ticket_id"]:   # a parallel call got there first
+            return _handed(_own_session(user, sid)["ticket_id"])
+        rows = db.query("SELECT email FROM users WHERE id=?", (user["id"],))
+        if not rows or not rows[0]["email"]:
+            raise HTTPException(409, "Your account has no email address, so a ticket cannot be raised. Please contact support.")
+        tid = portal._insert_if_under_limit(user, rows[0]["email"], _subject(first[0]["body"]), _transcript(sid), blocked_reason=HANDOFF_REASON)
+        if tid is None:
+            return JSONResponse(status_code=429, content={
+                "detail": f"You've reached today's limit of {portal.DAILY_LIMIT} tickets. You can raise more after midnight UTC.", "resets_at": portal._resets_at()})
+        held = db.query("SELECT TOP 1 held_draft, sources FROM chat_messages WHERE session_id=? AND held_draft IS NOT NULL ORDER BY id DESC", (sid,))
+        reply_id = None
+        if held:
+            ids = [x["id"] for x in json.loads(held[0]["sources"] or "[]") if x.get("id") is not None]
+            reply_id = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)", (tid, held[0]["held_draft"], json.dumps(ids)))
+        db.execute("UPDATE chat_sessions SET ticket_id=?, status='handed_off', last_at=SYSUTCDATETIME() WHERE id=?", (tid, sid))
+        db.audit(user["username"], "live_chat_handed_off", json.dumps({"session_id": sid, "ticket_id": tid, "held_reply": reply_id}), ticket_id=tid,
+                 outcome="The customer chose to talk to a person; the chat is the ticket text" + (" and the AI's held reply is the draft" if reply_id else ""))
+    finally:
+        _release(sid)
+    from . import main  # late import: main includes this router, and its tests patch AUTO_TRIAGE
+    if main.AUTO_TRIAGE:
+        background.add_task(_after_handoff, tid, reply_id)
+    return _handed(tid)
