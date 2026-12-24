@@ -83,9 +83,10 @@ def _check(key: str, passed: bool, ok: str, fail: str) -> dict:
     return {"key": key, "passed": passed, "text": ok if passed else fail}
 
 
-def run_checks(t: dict) -> list[dict]:
+def run_checks(t: dict, today: int | None = None, cap: int | None = None) -> list[dict]:
     """Runs every check that needs no AI and no cost, in order, and returns all of them (a failure does not hide the rest).
-    The injection hint can only block: no hint proves nothing, and nothing here ever allows a send by itself."""
+    The injection hint can only block: no hint proves nothing, and nothing here ever allows a send by itself.
+    `today` and `cap` let another channel (live chat) bring its own daily count and limit; by default the ticket limit applies."""
     text = f"{t['subject']}\n{t['body']}"
     order_q = order_reply.applies(t)   # an order status question: read-only, answered from the customer's own order
     reset_q = password_reply.applies(t)   # a password reset request: answered with a fixed message, never by the AI
@@ -119,7 +120,8 @@ def run_checks(t: dict) -> list[dict]:
                                    else billing_info.ALLOWED_PHRASES if bill else ())
     bill_ok, bill_text = billing_info.category_check(t, text) if bill else (False, "")
     files = db.query("SELECT COUNT(*) AS n FROM ticket_attachments WHERE ticket_id=?", (t["id"],))[0]["n"]
-    today = _customer_count_today(t)
+    today = _customer_count_today(t) if today is None else today
+    cap = config.AUTO_REPLY_PER_CUSTOMER_PER_DAY if cap is None else cap
     return [
         _check("portal", t["created_via"] == "portal", "Raised by the customer in the portal",
                "Not sent automatically: the ticket was not raised by the customer in the portal"),
@@ -137,7 +139,7 @@ def run_checks(t: dict) -> list[dict]:
         _check("injection", not flags and t["injection_suspected"] is False, "No signs of instructions aimed at the AI",
                "Not sent automatically: the text looks like it is trying to instruct the AI"),
         _check("topic", phrase is None, "No blocked topic", f"Not sent automatically: it mentions a blocked topic (\"{(phrase or '').strip()}\")"),
-        _check("limit", fixed or today < config.AUTO_REPLY_PER_CUSTOMER_PER_DAY,
+        _check("limit", fixed or today < cap,
                "Fixed action replies have their own limits" if fixed else "Under the customer's daily limit",
                f"Not sent automatically: this customer already has {today} automatic replies today"),
     ]
@@ -218,6 +220,39 @@ def _reply_problem(answer: str, cited_texts: list[str], customer_email: str, ord
 
 
 # ------------------------------------------------------------------ the decision
+def evaluate_reply(t: dict, note_ticket: dict, checks: list[dict], followup: dict | None = None) -> tuple[dict | None, str | None]:
+    """Runs the paid part of the decision for a plain question: cost cap, order lookup, document search, the AI's reply and its checks.
+    Appends each check to `checks` and returns (parts, None), or (None, why it was blocked); it writes nothing to the database."""
+    if cost_cap.reached():
+        checks.append(_check("cost_cap", False, "", "Not sent automatically: the daily automatic cost cap is reached"))
+        return None, checks[-1]["text"]
+    checks.append(_check("cost_cap", True, "Under the daily cost cap", ""))
+    order = None
+    if not followup and order_reply.applies(t):   # the one AI follow-up is only ever for a plain question, never an order lookup
+        order_checks, order = order_reply.lookup(t)
+        checks += order_checks
+        if order is None:
+            return None, next(c for c in order_checks if not c["passed"])["text"]
+    docs = search.search(f"{t['subject']} {note_ticket['body']}", limit=ask_docs.MAX_DOCS - (1 if order else 0))
+    if order:
+        docs = [order_reply.facts_document(order), *docs]   # source 1 is always the customer's own order
+    if not docs:
+        checks.append(_check("documents", False, "", "Not sent automatically: no document matches the question"))
+        return None, checks[-1]["text"]
+    checks.append(_check("documents", True, f"{len(docs)} matching {'sources' if order else 'documents'} found", ""))
+    if followup:   # the AI answers the note, and sees the original question and the reply the customer already got as context
+        note_ticket["body"] = (f"{followup['note']}\n\nThe customer's original question was: {t['body']}\n"
+                               f"The reply they already received: {followup['earlier']}")
+    raw, prompts = write_reply(note_ticket, docs, "auto_reply_order_system" if order else "auto_reply_system")
+    text, cited, problem = check_reply(raw, docs, t["customer_email"], order)
+    if problem:
+        checks.append(_check("reply", False, "", f"Not sent automatically: {problem}"))
+        return None, checks[-1]["text"]
+    checks.append(_check("reply", True, "The reply is built from the order details and the documents and passed its checks" if order else "The reply is built from the documents and passed its checks", ""))
+    sources = [{"id": docs[n - 1]["id"], "title": docs[n - 1]["title"]} for n in cited if docs[n - 1]["id"] is not None]
+    return {"docs": docs, "text": text, "sources": sources, "prompts": prompts, "order": order}, None
+
+
 def _blocked(tid: int, checks: list[dict], reason: str, audited: bool, confidence=None) -> None:
     """Records a blocked decision on the ticket, and in the audit log when the switch was on."""
     _finish(tid, "blocked", reason[:400], checks)
@@ -289,33 +324,10 @@ def consider(tid: int, followup: dict | None = None) -> None:
             db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "fixed_reply": "invoice_resend", "action": aid, "confidence": t["intent_confidence"]}),
                      ticket_id=tid, outcome="Eligible: a fixed invoice message (not sent; only the customer can ask for the copy)")
             return
-        if cost_cap.reached():
-            checks.append(_check("cost_cap", False, "", "Not sent automatically: the daily automatic cost cap is reached"))
-            return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
-        checks.append(_check("cost_cap", True, "Under the daily cost cap", ""))
-        order = None
-        if not followup and order_reply.applies(t):   # the one AI follow-up is only ever for a plain question, never an order lookup
-            order_checks, order = order_reply.lookup(t)
-            checks += order_checks
-            if order is None:
-                return _blocked(tid, checks, next(c for c in order_checks if not c["passed"])["text"], True, t["intent_confidence"])
-        docs = search.search(f"{t['subject']} {note_ticket['body']}", limit=ask_docs.MAX_DOCS - (1 if order else 0))
-        if order:
-            docs = [order_reply.facts_document(order), *docs]   # source 1 is always the customer's own order
-        if not docs:
-            checks.append(_check("documents", False, "", "Not sent automatically: no document matches the question"))
-            return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
-        checks.append(_check("documents", True, f"{len(docs)} matching {'sources' if order else 'documents'} found", ""))
-        if followup:   # the AI answers the note, and sees the original question and the reply the customer already got as context
-            note_ticket["body"] = (f"{followup['note']}\n\nThe customer's original question was: {t['body']}\n"
-                                   f"The reply they already received: {followup['earlier']}")
-        raw, prompts = write_reply(note_ticket, docs, "auto_reply_order_system" if order else "auto_reply_system")
-        text, cited, problem = check_reply(raw, docs, t["customer_email"], order)
-        if problem:
-            checks.append(_check("reply", False, "", f"Not sent automatically: {problem}"))
-            return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
-        checks.append(_check("reply", True, "The reply is built from the order details and the documents and passed its checks" if order else "The reply is built from the documents and passed its checks", ""))
-        sources = [{"id": docs[n - 1]["id"], "title": docs[n - 1]["title"]} for n in cited if docs[n - 1]["id"] is not None]
+        reply, why = evaluate_reply(t, note_ticket, checks, followup)
+        if reply is None:
+            return _blocked(tid, checks, why, True, t["intent_confidence"])
+        docs, text, sources, prompts, order = reply["docs"], reply["text"], reply["sources"], reply["prompts"], reply["order"]
         billing = t["category"] in billing_info.CATEGORIES and order is None   # BR-29: a billing/account reply that got here passed the switch; the reviewer is always on for it
         if _reviewer_holds(tid, note_ticket, docs, text, sources, checks, forced=billing):   # reviewer agent hook: a held reply is already with a person
             return

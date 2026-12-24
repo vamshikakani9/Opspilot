@@ -82,6 +82,7 @@ FILE_FEATURE = {
     "test_reviewer_agent.py": "auto_reply",
     "test_reviewer_sources.py": "auto_reply",
     "test_billing_info.py": "auto_reply",
+    "test_auto_reply_evaluate.py": "auto_reply",
     "test_lumo_data.py": "actions",
     "test_order_reply.py": "actions",
     "test_password_reset.py": "actions",
