@@ -57,11 +57,12 @@ def _set(key, value):
 
 @pytest.fixture
 def chat(test_users, monkeypatch):
-    """Switches live chat and the reviewer on (billing off), adds two help documents, and puts everything back afterwards."""
+    """Switches live chat, AI auto-reply and the reviewer on (billing off), adds two help documents, and puts everything back afterwards."""
     a = test_users["customer"]
     db.execute("UPDATE users SET email='zz_chatpipe@example.com' WHERE id=?", (a["id"],))
     _set(live_chat.SETTING_KEY, "1")
     _set("reviewer_enabled", "1")
+    _set("auto_reply_enabled", "1")
     db.execute("DELETE FROM app_settings WHERE setting_key=?", (billing_info.SETTING_KEY,))
     for title, content in (DOC, PRICING):
         db.execute("INSERT documents (title, content) VALUES (?,?)", (title, content))
@@ -73,7 +74,7 @@ def chat(test_users, monkeypatch):
     db.execute("DELETE FROM users WHERE username='zz_chat_other'")
     db.execute("DELETE FROM documents WHERE title LIKE 'ZZ%'")
     db.execute("DELETE FROM app_settings WHERE setting_key IN (?, ?)", (live_chat.SETTING_KEY, billing_info.SETTING_KEY))
-    db.execute("UPDATE app_settings SET setting_value='0' WHERE setting_key='reviewer_enabled'")
+    db.execute("UPDATE app_settings SET setting_value='0' WHERE setting_key IN ('reviewer_enabled', 'auto_reply_enabled')")
     db.execute("UPDATE users SET email=NULL WHERE id=?", (a["id"],))
 
 
@@ -124,6 +125,41 @@ def test_a_plain_question_is_answered_through_classify_write_and_review(chat, mo
     assert _audit("live_chat_answer") >= 1
     got = chat["client"].get(f"/api/portal/chat/sessions/{body['session_id']}").json()
     _safe(body["messages"][0], {k: v for k, v in body.items() if k != "messages"}, got)
+
+
+def test_with_auto_reply_off_the_chat_makes_no_ai_call_and_offers_the_team(chat, monkeypatch):
+    """The master switch off gives the fixed message and the hand-over offer with no AI call; the reason is team-only."""
+    _set("auto_reply_enabled", "0")
+    fake = _fake(monkeypatch)
+    r = _say(chat, QUESTION)
+    body = r.json()
+    assert r.status_code == 200 and fake.calls == [] and body["answered"] is False and body["offer_handoff"] is True and body["label"] is None
+    assert [m["body"] for m in body["messages"]][1:] == [chat_pipeline.HANDOFF]
+    s = _staff(body["session_id"])
+    assert s["role"] == "system" and s["outcome"] == "handoff: AI auto-reply is switched off"
+    _safe(body["messages"], {k: v for k, v in body.items() if k != "messages"}, chat["client"].get(f"/api/portal/chat/sessions/{body['session_id']}").json())
+    assert "switched off" not in json.dumps(body)
+
+
+def test_with_auto_reply_on_the_normal_pipeline_runs(chat, monkeypatch):
+    """The same question with the switch on takes the three AI calls and is answered."""
+    fake = _fake(monkeypatch, classify(), says(ANSWER), says(SEND))
+    body = _say(chat, QUESTION).json()
+    assert body["answered"] is True and len(fake.calls) == 3
+
+
+def test_flipping_auto_reply_takes_effect_on_the_next_message(chat, monkeypatch):
+    """Off, on and off again between messages of one chat: each message follows the switch as it is at that moment."""
+    _set("auto_reply_enabled", "0")
+    fake = _fake(monkeypatch, classify(), says(ANSWER), says(SEND))
+    first = _say(chat, QUESTION).json()
+    assert first["answered"] is False and fake.calls == []
+    _set("auto_reply_enabled", "1")
+    second = _say(chat, QUESTION, first["session_id"]).json()
+    assert second["answered"] is True and len(fake.calls) == 3
+    _set("auto_reply_enabled", "0")
+    third = _say(chat, QUESTION, first["session_id"]).json()
+    assert third["answered"] is False and third["offer_handoff"] is True and len(fake.calls) == 3
 
 
 def test_the_classifier_sees_only_the_masked_message_wrapped_as_data(chat, monkeypatch):

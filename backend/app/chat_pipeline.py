@@ -77,9 +77,11 @@ def _handoff(reason: str, detail: dict | None = None, sources=None, held=None) -
 
 
 def answer(user: dict, text: str, turns: list[dict], answers_today: int) -> dict:
-    """Takes one message through classify, the auto-reply checks, the reply writer and the reviewer; never raises.
+    """Takes one message through the AI auto-reply master switch (off means a hand-over, no AI call), classify, the auto-reply checks, the reply writer and the reviewer; never raises.
     Returns a result of kind answer, pointer (a fixed Account page message) or handoff. `turns` are the last answered or asked turns."""
     try:
+        if not auto_reply.is_enabled():
+            return _handoff("AI auto-reply is switched off")   # the master switch is read live on every message; no AI call at all
         c, version = classify(text, turns)
         if c is None:
             return _handoff("the AI did not return a usable classification")

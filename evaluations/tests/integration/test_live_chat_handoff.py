@@ -207,6 +207,7 @@ def test_a_chat_held_by_the_real_pipeline_then_handed_over_uses_that_draft(world
     for title, content in (DOC,):
         db.execute("INSERT documents (title, content) VALUES (?,?)", (title, content))
     db.execute("UPDATE app_settings SET setting_value='1' WHERE setting_key='reviewer_enabled'")
+    db.execute("UPDATE app_settings SET setting_value='1' WHERE setting_key='auto_reply_enabled'")
     fields = {"category": "other", "priority": "low", "sentiment": "neutral", "intent": "informational", "intent_confidence": 0.95,
               "action_intent": "none", "is_english": True, "injection_suspected": False}
     chat_fake = Scripted(message(tool_use(chat_pipeline.TOOL_NAME, fields)), message(text("The zzchatdesk is open Monday to Friday, 9am to 5pm [1]."), stop_reason="end_turn"),
