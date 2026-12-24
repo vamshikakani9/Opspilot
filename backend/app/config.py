@@ -48,6 +48,8 @@ MCP_SERVER_PATH = str(Path(__file__).resolve().parents[2] / "mcp_server" / "serv
 
 # BR-24 auto-reply. The AI may only read a ticket as informational; these decide when that is trusted.
 AUTO_REPLY_THRESHOLD = float(os.getenv("AUTO_REPLY_THRESHOLD", "0.85"))
+# BR-29: a general billing or account question needs more confidence than a normal plain question (never lower than the normal one).
+BILLING_INFO_THRESHOLD = max(float(os.getenv("BILLING_INFO_THRESHOLD", "0.90")), AUTO_REPLY_THRESHOLD)
 # Phrases (lower case) that keep a ticket away from auto-reply: money, account changes, legal and security topics.
 # Phrases, not single words like "account" or "security", so a plain how-to question is not blocked by accident.
 BLOCKED_TOPIC_PHRASES = (

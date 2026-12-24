@@ -16,6 +16,7 @@ LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DE
              ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/analytics/overview"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
              ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply"),
              ("GET", "/api/settings/reviewer"), ("PUT", "/api/settings/reviewer"),
+             ("GET", "/api/settings/billing-info"), ("PUT", "/api/settings/billing-info"),
              ("GET", "/api/settings/auto-draft"), ("PUT", "/api/settings/auto-draft"),
              ("GET", "/api/settings/reopen-followup"), ("PUT", "/api/settings/reopen-followup"),
              ("GET", "/api/settings/actions"), ("PUT", "/api/settings/actions/{action}"), ("GET", "/api/outbox/notices")}
