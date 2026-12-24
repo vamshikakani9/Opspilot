@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Settings from "../pages/Settings.jsx";
 
-vi.mock("../api.js", () => ({ api: { billingInfoSettings: vi.fn(), setBillingInfo: vi.fn(), reviewerSettings: vi.fn(), setReviewer: vi.fn(), autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), actionSettings: vi.fn(), setActionSwitch: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn() } }));
+vi.mock("../api.js", () => ({ api: { liveChatSettings: vi.fn(), setLiveChat: vi.fn(), billingInfoSettings: vi.fn(), setBillingInfo: vi.fn(), reviewerSettings: vi.fn(), setReviewer: vi.fn(), autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), actionSettings: vi.fn(), setActionSwitch: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn() } }));
 
 const VIEW = { enabled: false, threshold: 0.85, hold_minutes: 5, per_customer_limit: 3, today: { eligible: 2, held: 1, sent: 4, held_now: 0 } };
 
@@ -12,6 +12,7 @@ beforeEach(() => {
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
   api.reviewerSettings.mockResolvedValue({ enabled: true });
+  api.liveChatSettings.mockResolvedValue({ enabled: false });
   api.billingInfoSettings.mockResolvedValue({ enabled: false, threshold: 0.9 });
   api.reopenFollowupSettings.mockResolvedValue({ enabled: true });
   api.actionSettings.mockResolvedValue({ order_status: { title: "AI order status reply", enabled: true }, password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false }, address_change: { title: "AI address change proposal", enabled: true }, invoice_resend: { title: "AI invoice resend proposal", enabled: true } });
@@ -195,6 +196,36 @@ describe("auto-reply text spacing", () => {
   it("puts a space between the two sentences of the description", async () => {
     render(<Settings />);
     expect(await screen.findByText(/from the help documents\. The reply waits a few minutes/)).toBeTruthy();
+  });
+});
+
+describe("Live chat on Lumo switch", () => {
+  const NAME = "Live chat on Lumo";
+
+  it("shows the switch off by default and says it needs AI auto-reply", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: NAME });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/A chat bubble for signed-in customers/)).toBeTruthy();
+    expect(screen.getByText(/only works while AI auto-reply is on/)).toBeTruthy();
+  });
+
+  it("turns it on through the API and says so", async () => {
+    api.setLiveChat.mockImplementation(async () => { api.liveChatSettings.mockResolvedValue({ enabled: true }); return { enabled: true }; });
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: NAME }));
+    await waitFor(() => expect(api.setLiveChat).toHaveBeenCalledWith(true));
+    expect(await screen.findByText("Live chat on Lumo is on.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("switch", { name: NAME }).getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("turns it off again and shows a refusal in words", async () => {
+    api.liveChatSettings.mockResolvedValue({ enabled: true });
+    api.setLiveChat.mockRejectedValue(new Error("Only the ops lead can change this."));
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: NAME }));
+    await waitFor(() => expect(api.setLiveChat).toHaveBeenCalledWith(false));
+    expect((await screen.findByRole("alert")).textContent).toBe("Only the ops lead can change this.");
   });
 });
 

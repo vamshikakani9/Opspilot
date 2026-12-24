@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api.js";
 import { useAuth } from "./auth.jsx";
+import ChatBubble from "./ChatBubble.jsx";
 
 /** Tells whether any of the customer's tickets has a reply waiting for them; looks again on every page change. */
 function useReplyWaiting(user) {
@@ -79,6 +80,7 @@ export default function Shell({ theme = "light", footer = "small", children }) {
       <Header />
       <div id="content">{children}</div>
       {footer === "small" && <SmallFooter />}
+      <ChatBubble />
     </div>
   );
 }

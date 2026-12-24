@@ -71,5 +71,9 @@ export const api = {
   confirmInvoice: (id) => call(`/api/portal/invoice-actions/${id}/confirm`, { method: "POST" }),
   declineInvoice: (id) => call(`/api/portal/invoice-actions/${id}/decline`, { method: "POST" }),
   confirm: (id) => call(`/api/portal/tickets/${id}/confirm`, { method: "POST" }),
+  chatConfig: () => call("/api/portal/chat/config"),
+  chatSession: () => call("/api/portal/chat/session"),
+  chatSend: (message, sessionId) => call("/api/portal/chat/messages", { method: "POST", json: { message, ...(sessionId ? { session_id: sessionId } : {}) } }),
+  chatHandoff: (sessionId) => call(`/api/portal/chat/sessions/${sessionId}/handoff`, { method: "POST" }),
   reopen: (id, note) => call(`/api/portal/tickets/${id}/reopen`, { method: "POST", json: { note: note || "" } }),
 };
