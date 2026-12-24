@@ -303,3 +303,43 @@ def test_only_customers_can_use_the_hand_over(world, api, lead_api, anon_api):
     sid = _chat(world["a"]["id"], BASIC)
     for client, code in ((anon_api, 401), (api, 403), (lead_api, 403)):
         assert client.post(f"/api/portal/chat/sessions/{sid}/handoff").status_code == code
+
+
+# ------------------------------------------------------------------ the ops page
+OUTCOMES = [("customer", FIRST), ("ai", "The desk opens at 9am."), ("customer", "Refund my money"), ("system", chat_pipeline.HANDOFF)]
+
+
+def _escalated(world):
+    """Makes a chat with a staff-only outcome on each non-customer turn, hands it over and returns the ticket id."""
+    sid = db.execute("INSERT chat_sessions (customer_user_id) VALUES (?)", (world["a"]["id"],))
+    for role, body in OUTCOMES:
+        db.execute("INSERT chat_messages (session_id, role, body, outcome) VALUES (?,?,?,?)",
+                   (sid, role, body, {"ai": "answered: confidence 0.95; 1 sources; reviewer approved", "system": "handoff: own-money question"}.get(role)))
+    return _go(world, sid).json()["ticket_id"]
+
+
+def test_the_staff_ticket_api_returns_the_chat_with_each_turns_outcome(world, api):
+    """Ops sees every message in order with role, text, time and the team-only outcome, and when it was handed over."""
+    tid = _escalated(world)
+    chat = api.get(f"/api/tickets/{tid}").json()["live_chat"]
+    assert [(m["role"], m["body"]) for m in chat["messages"]] == OUTCOMES
+    assert [m["outcome"] for m in chat["messages"]] == [None, "answered: confidence 0.95; 1 sources; reviewer approved", None, "handoff: own-money question"]
+    assert all(m["created_at"] for m in chat["messages"]) and chat["handed_off_at"] and chat["session_id"]
+
+
+def test_the_portal_never_returns_the_staff_only_outcomes_or_the_chat(world):
+    """The customer's ticket list and page carry no outcome text, no chat object and no staff-only keys."""
+    tid = _escalated(world)
+    seen = (world["client"].get(f"/api/portal/tickets/{tid}").text + world["client"].get("/api/portal/tickets").text).lower()
+    assert not [w for w in ("live_chat", "outcome", "own-money", "reviewer approved", "confidence", "handoff:") if w in seen]
+
+
+def test_a_ticket_without_a_chat_has_no_chat_in_the_staff_api(world, api, make_ticket):
+    """An ordinary ticket returns live_chat as null."""
+    assert api.get(f"/api/tickets/{make_ticket()}").json()["live_chat"] is None
+
+
+def test_the_steps_list_has_the_hand_over_row_with_the_ticket_id(world, api):
+    """The Agent steps list holds the hand-over audit row for the ticket (the screen words it as Came from live chat: a person answers)."""
+    tid = _escalated(world)
+    assert "live_chat_handed_off" in [s["action"] for s in api.get(f"/api/tickets/{tid}/steps").json()]

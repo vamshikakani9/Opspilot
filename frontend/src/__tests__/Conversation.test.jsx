@@ -127,3 +127,45 @@ describe("every note and the plain step names", () => {
     expect(screen.queryByText("search_docs")).toBeNull();
   });
 });
+
+describe("the Live chat panel", () => {
+  const chat = {
+    session_id: 4, handed_off_at: "2026-01-01T00:10:00",
+    messages: [
+      { id: 1, role: "customer", body: "Where is my order?", created_at: "2026-01-01T00:01:00", outcome: null },
+      { id: 2, role: "ai", body: "It ships on Monday.", created_at: "2026-01-01T00:01:10", outcome: "answered: confidence 0.95; 2 sources; reviewer approved – matches the document" },
+      { id: 3, role: "customer", body: "Refund my money", created_at: "2026-01-01T00:02:00", outcome: null },
+      { id: 4, role: "system", body: "I can't help with that here — our team can.", created_at: "2026-01-01T00:02:05", outcome: "handoff: own-money question" },
+    ],
+  };
+
+  it("shows the header line, the transcript in order and a plain-words outcome under each AI turn", async () => {
+    const convo = await open(T({ live_chat: chat }));
+    const panel = convo.getByRole("region", { name: "Live chat" });
+    expect(panel.textContent).toContain("Came from live chat · handed to our team at");
+    const texts = within(panel).getAllByRole("listitem").map((li) => li.querySelector(".body").textContent);
+    expect(texts).toEqual(["Where is my order?", "It ships on Monday.", "Refund my money", "I can't help with that here — our team can."]);
+    expect(within(panel).getByText("Answered by the AI after the AI reviewer approved it")).toBeTruthy();
+    expect(within(panel).getByText("Not answered by the AI: own-money question. The customer was offered a person")).toBeTruthy();
+    expect(panel.textContent).not.toMatch(/claude|confidence|handoff:|answered:/i);
+  });
+
+  it("says a reviewer hold in words", async () => {
+    const held = { ...chat, messages: [{ id: 9, role: "system", body: "x", created_at: "2026-01-01T00:02:05", outcome: "handoff: held by the reviewer: The reply states hours that are not in the document" }] };
+    const convo = await open(T({ live_chat: held }));
+    expect(convo.getByText(/Not sent: held by the AI reviewer \(The reply states hours/)).toBeTruthy();
+  });
+
+  it("shows no panel on a ticket that did not come from a chat", async () => {
+    const convo = await open(T({ live_chat: null }));
+    expect(convo.queryByRole("region", { name: "Live chat" })).toBeNull();
+    expect(convo.queryByText(/Came from live chat/)).toBeNull();
+  });
+
+  it("shows the plain-words agent steps for a chat hand-over and an attached held reply", async () => {
+    api.steps.mockResolvedValue([step(1, "live_chat_handed_off", "2026-01-01T00:10:00"), step(2, "live_chat_draft_attached", "2026-01-01T00:10:05")]);
+    await open(T({ live_chat: chat }));
+    expect(await screen.findByText("Came from live chat: a person answers")).toBeTruthy();
+    expect(screen.getByText("Held chat reply attached as the draft")).toBeTruthy();
+  });
+});

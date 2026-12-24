@@ -230,6 +230,16 @@ def post_message(body: MessageIn, user: dict = CUSTOMER):
 
 
 # ------------------------------------------------------------------ "Talk to our team"
+def for_ticket(tid: int) -> dict | None:
+    """Returns the chat linked to a ticket for the ops page (every message with its team-only outcome), or None when the ticket did not come from a chat."""
+    rows = db.query("SELECT id, last_at FROM chat_sessions WHERE ticket_id=?", (tid,))
+    if not rows:
+        return None
+    handed = db.query("SELECT TOP 1 created_at FROM audit_log WHERE ticket_id=? AND action='live_chat_handed_off' ORDER BY id", (tid,))
+    msgs = db.query("SELECT id, role, body, created_at, outcome FROM chat_messages WHERE session_id=? ORDER BY id", (rows[0]["id"],))
+    return {"session_id": rows[0]["id"], "handed_off_at": handed[0]["created_at"] if handed else rows[0]["last_at"], "messages": msgs}
+
+
 def _transcript(sid: int) -> str:
     """Writes the chat as plain text for the ticket body: who said what, newest messages kept when it is long, no staff-only fields."""
     lines = [f"{SPEAKERS[r['role']]}: {r['body']}" for r in db.query("SELECT role, body FROM chat_messages WHERE session_id=? ORDER BY id", (sid,))]
