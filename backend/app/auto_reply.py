@@ -15,6 +15,7 @@ from . import (
     address_actions,
     address_reply,
     ask_docs,
+    billing_info,
     config,
     cost_cap,
     db,
@@ -93,7 +94,9 @@ def run_checks(t: dict) -> list[dict]:
     invoice_q = invoice_reply.applies(t)   # a request to resend an invoice: a fixed message; the customer confirms on Lumo
     special = order_q or reset_q or plan_q or address_q or invoice_q
     fixed = reset_q or plan_q or address_q or invoice_q   # fixed replies (no AI) never count toward the daily limit of AI-written replies
-    intent_ok = (special or t["intent"] == "informational") and (t["intent_confidence"] or 0) >= config.AUTO_REPLY_THRESHOLD
+    bill = not special and billing_info.applies(t, is_action(t))   # BR-29: a general billing or account question, only with the lead's switch on
+    need = config.BILLING_INFO_THRESHOLD if bill else config.AUTO_REPLY_THRESHOLD
+    intent_ok = (special or t["intent"] == "informational") and (t["intent_confidence"] or 0) >= need
     if order_reply.intent(t) and not order_q:
         intent_fail = "Not sent automatically: the order status reply is switched off"
     elif password_reply.intent(t) and not reset_q:
@@ -110,9 +113,11 @@ def run_checks(t: dict) -> list[dict]:
         kind = ("an order status question" if order_q else "a password reset request" if reset_q
                 else "a plan change request" if plan_q else "an address change request" if address_q else "an invoice request" if invoice_q else "only a question")
         intent_fail = (f"Not sent automatically: the AI was not sure enough it is {kind} "
-                       f"({(t['intent_confidence'] or 0):.2f}, {config.AUTO_REPLY_THRESHOLD:.2f} needed)")
+                       f"({(t['intent_confidence'] or 0):.2f}, {need:.2f} needed)")
     flags = untrusted.scan(text)
-    phrase = topics.blocked_phrase(text, password_reply.ALLOWED_PHRASES if reset_q else plan_reply.ALLOWED_PHRASES if plan_q else ())
+    phrase = topics.blocked_phrase(text, password_reply.ALLOWED_PHRASES if reset_q else plan_reply.ALLOWED_PHRASES if plan_q
+                                   else billing_info.ALLOWED_PHRASES if bill else ())
+    bill_ok, bill_text = billing_info.category_check(t, text) if bill else (False, "")
     files = db.query("SELECT COUNT(*) AS n FROM ticket_attachments WHERE ticket_id=?", (t["id"],))[0]["n"]
     today = _customer_count_today(t)
     return [
@@ -125,9 +130,9 @@ def run_checks(t: dict) -> list[dict]:
         _check("english", t["is_english"] is True, "Written in English", "Not sent automatically: not in English"),
         _check("priority", t["priority"] not in ("high", "urgent"), "Priority is not high", f"Not sent automatically: {t['priority']} priority"),
         _check("sentiment", t["sentiment"] != "negative", "The customer does not sound upset", "Not sent automatically: customer sounds upset"),
-        _check("category", special or t["category"] not in ("billing", "account"),
-               "An order, password, plan, address or invoice question (its category is allowed)" if special else "Not a billing or account ticket",
-               f"Not sent automatically: {t['category']} tickets are always handled by a person"),
+        _check("category", special or bill_ok or t["category"] not in ("billing", "account"),
+               "An order, password, plan, address or invoice question (its category is allowed)" if special else bill_text if bill else "Not a billing or account ticket",
+               f"Not sent automatically: {bill_text}" if bill else f"Not sent automatically: {t['category']} tickets are always handled by a person"),
         _check("attachments", files == 0, "No attachments", "Not sent automatically: the ticket has attachments"),
         _check("injection", not flags and t["injection_suspected"] is False, "No signs of instructions aimed at the AI",
                "Not sent automatically: the text looks like it is trying to instruct the AI"),
@@ -311,7 +316,8 @@ def consider(tid: int, followup: dict | None = None) -> None:
             return _blocked(tid, checks, checks[-1]["text"], True, t["intent_confidence"])
         checks.append(_check("reply", True, "The reply is built from the order details and the documents and passed its checks" if order else "The reply is built from the documents and passed its checks", ""))
         sources = [{"id": docs[n - 1]["id"], "title": docs[n - 1]["title"]} for n in cited if docs[n - 1]["id"] is not None]
-        if _reviewer_holds(tid, note_ticket, docs, text, sources, checks):   # reviewer agent hook: a held reply is already with a person
+        billing = t["category"] in billing_info.CATEGORIES and order is None   # BR-29: a billing/account reply that got here passed the switch; the reviewer is always on for it
+        if _reviewer_holds(tid, note_ticket, docs, text, sources, checks, forced=billing):   # reviewer agent hook: a held reply is already with a person
             return
         _finish(tid, "eligible", None, checks, auto_reply_text=text, auto_reply_sources=json.dumps(sources),
                 auto_reply_confidence=t["intent_confidence"], auto_reply_model=config.MODEL, auto_reply_prompt=prompts)
@@ -325,17 +331,20 @@ def consider(tid: int, followup: dict | None = None) -> None:
             pass  # the database itself is down: the claim goes stale and recover_interrupted closes it at the next start
 
 
-def _reviewer_holds(tid: int, ticket: dict, docs: list[dict], text: str, sources: list[dict], checks: list[dict]) -> bool:
-    """Runs the optional reviewer agent on a finished AI reply; True means it was held for a person, and with the switch off it does nothing.
-    A reviewer that cannot load or crashes while the switch is on holds the reply."""
+def _reviewer_holds(tid: int, ticket: dict, docs: list[dict], text: str, sources: list[dict], checks: list[dict], forced: bool = False) -> bool:
+    """Runs the reviewer agent on a finished AI reply; True means it was held for a person, and with the switch off it does nothing.
+    `forced` (general billing/account replies) runs it whatever the switch says, and a reviewer that cannot load or crashes holds the reply."""
     try:
         from . import reviewer_agent  # imported here so a broken plug-in can never affect the flow with the switch off
-        if not reviewer_agent.enabled():
+        if forced and not reviewer_agent.enabled():
+            log.info("reviewer forced on for ticket %s: general billing/account reply", tid)
+            checks.append(_check("reviewer_forced", True, "The reviewer is always on for billing and account replies, so it checked this one", ""))
+        elif not reviewer_agent.enabled():
             return False
         return reviewer_agent.holds(tid, ticket, docs, text, sources, checks, _blocked)
     except Exception as e:  # noqa: BLE001
         try:
-            if db.query("SELECT 1 AS x FROM app_settings WHERE setting_key='reviewer_enabled' AND setting_value='0'"):
+            if not forced and db.query("SELECT 1 AS x FROM app_settings WHERE setting_key='reviewer_enabled' AND setting_value='0'"):
                 return False
             checks.append(_check("reviewer", False, "", "Held by reviewer: the reviewer could not check this reply"))
             _blocked(tid, checks, checks[-1]["text"], True)

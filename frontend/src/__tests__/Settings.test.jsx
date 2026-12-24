@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import Settings from "../pages/Settings.jsx";
 
-vi.mock("../api.js", () => ({ api: { reviewerSettings: vi.fn(), setReviewer: vi.fn(), autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), actionSettings: vi.fn(), setActionSwitch: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn() } }));
+vi.mock("../api.js", () => ({ api: { billingInfoSettings: vi.fn(), setBillingInfo: vi.fn(), reviewerSettings: vi.fn(), setReviewer: vi.fn(), autoReplySettings: vi.fn(), setAutoReply: vi.fn(), autoDraftSettings: vi.fn(), setAutoDraft: vi.fn(), actionSettings: vi.fn(), setActionSwitch: vi.fn(), reopenFollowupSettings: vi.fn(), setReopenFollowup: vi.fn() } }));
 
 const VIEW = { enabled: false, threshold: 0.85, hold_minutes: 5, per_customer_limit: 3, today: { eligible: 2, held: 1, sent: 4, held_now: 0 } };
 
@@ -12,6 +12,7 @@ beforeEach(() => {
   api.autoReplySettings.mockResolvedValue(VIEW);
   api.autoDraftSettings.mockResolvedValue({ enabled: true });
   api.reviewerSettings.mockResolvedValue({ enabled: true });
+  api.billingInfoSettings.mockResolvedValue({ enabled: false, threshold: 0.9 });
   api.reopenFollowupSettings.mockResolvedValue({ enabled: true });
   api.actionSettings.mockResolvedValue({ order_status: { title: "AI order status reply", enabled: true }, password_reset: { title: "AI password reset reply", enabled: true }, plan_change: { title: "AI plan change proposal", enabled: false }, address_change: { title: "AI address change proposal", enabled: true }, invoice_resend: { title: "AI invoice resend proposal", enabled: true } });
 });
@@ -211,5 +212,25 @@ describe("AI reviewer switch", () => {
     fireEvent.click(await screen.findByRole("switch", { name: "AI reviewer checks every auto-reply before it is sent" }));
     await waitFor(() => expect(api.setReviewer).toHaveBeenCalledWith(false));
     expect(await screen.findByText("AI reviewer is off.")).toBeTruthy();
+  });
+});
+
+describe("AI general billing and account answers switch", () => {
+  const NAME = "AI answers general billing and account questions";
+
+  it("shows the switch off by default with its plain explanation", async () => {
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: NAME });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("Needs 90% confidence that it is a plain question")).toBeTruthy();
+    expect(screen.getByText(/always goes to a person/)).toBeTruthy();
+  });
+
+  it("turns it on through the API and says so", async () => {
+    api.setBillingInfo.mockImplementation(async () => { api.billingInfoSettings.mockResolvedValue({ enabled: true, threshold: 0.9 }); return { enabled: true }; });
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: NAME }));
+    await waitFor(() => expect(api.setBillingInfo).toHaveBeenCalledWith(true));
+    expect(await screen.findByText("AI answers to general billing and account questions are on.")).toBeTruthy();
   });
 });

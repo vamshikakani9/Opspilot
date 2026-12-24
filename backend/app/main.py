@@ -34,6 +34,7 @@ from . import (
     auto_reply,
     auto_send,
     batch,
+    billing_info,
     config,
     cost_cap,
     db,
@@ -110,6 +111,7 @@ def health():
             "outbound_transport": os.getenv("OUTBOUND_TRANSPORT", "mock")}
 
 app.include_router(auth.router)
+app.include_router(billing_info.router)   # the lead's switch for AI answers to general billing and account questions
 app.include_router(analytics_overview.router)   # the Analytics "At a glance" numbers (read-only, lead only)
 app.include_router(portal.router)
 app.include_router(invoice_actions.router)  # BR-27 A5: resend an invoice copy (customers only)

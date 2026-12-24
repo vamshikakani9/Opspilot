@@ -49,6 +49,7 @@ export default function Settings() {
   const { data: d, reload: reloadDraft } = useLoad(() => api.autoDraftSettings(), [], 15000);
   const { data: f, reload: reloadFollow } = useLoad(() => api.reopenFollowupSettings(), [], 15000);
   const { data: rv, reload: reloadReviewer } = useLoad(() => api.reviewerSettings(), [], 15000);
+  const { data: bi, reload: reloadBilling } = useLoad(() => api.billingInfoSettings(), [], 15000);
   const { data: actions, reload: reloadActions } = useLoad(() => api.actionSettings(), [], 15000);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -73,6 +74,8 @@ export default function Settings() {
   // Flips auto-draft; drafts that already exist stay.
   const toggleDraft = () => change(() => api.setAutoDraft(!d.enabled), d.enabled ? "Auto-draft is off." : "Auto-draft is on.", reloadDraft);
 
+  // Flips the general billing and account answers; it applies from the next ticket.
+  const toggleBilling = () => change(() => api.setBillingInfo(!bi.enabled), bi.enabled ? "AI answers to general billing and account questions are off." : "AI answers to general billing and account questions are on.", reloadBilling);
   // Flips the AI reviewer; it applies from the next reply, replies already held or sent stay.
   const toggleReviewer = () => change(() => api.setReviewer(!rv.enabled), rv.enabled ? "AI reviewer is off." : "AI reviewer is on.", reloadReviewer);
 
@@ -100,6 +103,13 @@ export default function Settings() {
           facts={["A second, independent AI reads the reply before it goes out", "If it is not sure, a person gets the ticket with the draft ready", "Uses one extra short AI call per auto-reply"]}>
           When on, every reply written by the AI is checked against the help documents and the rules (no promises, no internal details, a polite tone) before it is sent.
           When off, auto-replies are sent after the usual checks only. Fixed replies (self-service requests and off-topic messages) are never reviewed.
+        </SettingSwitch>
+      )}
+      {bi && (
+        <SettingSwitch id="billing-info" title="AI answers general billing and account questions" on={bi.enabled} busy={busy} onToggle={toggleBilling}
+          facts={[`Needs ${Math.round(bi.threshold * 100)}% confidence that it is a plain question`, "Only questions about how things work, never about the customer's own payment", "Every reply is checked by the AI reviewer first"]}>
+          When on, a general question about prices, plans, payment methods or how to change a setting is answered by the AI from the help documents.
+          Anything about a refund, a charge, an invoice, a dispute or a locked or hacked account always goes to a person. This works together with AI auto-reply, which must also be on. When off, a person answers every billing and account ticket.
         </SettingSwitch>
       )}
       {d && (
