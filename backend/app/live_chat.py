@@ -26,8 +26,7 @@ BUSY = "Please wait for the answer to your last message."
 OPEN_STATUSES = ("open", "answered")
 HANDOFF_REASON = "Came from live chat: a person answers"   # shown to the team on the ticket; the AI never answers it a second time
 TEAM_REPLY = "Our team will reply here and by email."
-MAX_TRANSCRIPT = 6000
-SPEAKERS = {"customer": "Customer", "ai": "AI assistant", "system": "Automatic message"}
+SHORT_BODY_NOTE = "Came from live chat — the full conversation is in the Live chat panel."
 _registry = threading.Lock()
 _busy: set[int] = set()    # sessions with a message in progress; one process serves the app, so memory is enough
 
@@ -240,24 +239,9 @@ def for_ticket(tid: int) -> dict | None:
     return {"session_id": rows[0]["id"], "handed_off_at": handed[0]["created_at"] if handed else rows[0]["last_at"], "messages": msgs}
 
 
-def _transcript(sid: int) -> str:
-    """Writes the chat as plain text for the ticket body: who said what, newest messages kept when it is long, no staff-only fields."""
-    lines = [f"{SPEAKERS[r['role']]}: {r['body']}" for r in db.query("SELECT role, body FROM chat_messages WHERE session_id=? ORDER BY id", (sid,))]
-    head = "Live chat transcript (the customer asked to talk to our team):"
-    kept: list[str] = []
-    size = len(head)
-    for line in reversed(lines):
-        if kept and size + len(line) + 2 > MAX_TRANSCRIPT:
-            break
-        kept.append(line)
-        size += len(line) + 2
-    left_out = len(lines) - len(kept)
-    return "\n\n".join([head, *([f"[{left_out} earlier messages left out]"] if left_out else []), *reversed(kept)])
-
-
-def _subject(first: str) -> str:
-    """Makes the ticket subject from the customer's first message: one line, trimmed to the subject limit."""
-    one = " ".join(first.split())
+def _subject(latest: str) -> str:
+    """Makes the ticket subject from the customer's latest message: one line, trimmed to the subject limit."""
+    one = " ".join(latest.split())
     return one if len(one) <= portal.MAX_SUBJECT else one[:portal.MAX_SUBJECT - 3].rstrip() + "..."
 
 
@@ -279,7 +263,7 @@ def _after_handoff(tid: int, reply_id: int | None) -> None:
 
 @router.post("/portal/chat/sessions/{sid}/handoff")
 def handoff(sid: int, background: BackgroundTasks, user: dict = CUSTOMER):
-    """Turns the customer's own chat into one normal ticket (subject from the first message, body the transcript), through the daily ticket limit.
+    """Turns the customer's own chat into one normal ticket (subject and short body from the latest customer message; the AI gets the whole chat as context), through the daily ticket limit.
     The ticket starts closed to auto-reply; a reviewer-held chat reply becomes its draft. Calling it again returns the same ticket."""
     _require_on()
     s = _own_session(user, sid)
@@ -287,8 +271,8 @@ def handoff(sid: int, background: BackgroundTasks, user: dict = CUSTOMER):
         return _handed(s["ticket_id"])
     if s["status"] == "closed":
         raise HTTPException(409, ENDED)
-    first = db.query("SELECT TOP 1 body FROM chat_messages WHERE session_id=? AND role='customer' ORDER BY id", (sid,))
-    if not first:
+    latest = db.query("SELECT TOP 1 body FROM chat_messages WHERE session_id=? AND role='customer' ORDER BY id DESC", (sid,))
+    if not latest:
         raise HTTPException(409, "Please send a message first.")
     if not _claim(sid):
         raise HTTPException(409, BUSY)
@@ -298,7 +282,7 @@ def handoff(sid: int, background: BackgroundTasks, user: dict = CUSTOMER):
         rows = db.query("SELECT email FROM users WHERE id=?", (user["id"],))
         if not rows or not rows[0]["email"]:
             raise HTTPException(409, "Your account has no email address, so a ticket cannot be raised. Please contact support.")
-        tid = portal._insert_if_under_limit(user, rows[0]["email"], _subject(first[0]["body"]), _transcript(sid), blocked_reason=HANDOFF_REASON)
+        tid = portal._insert_if_under_limit(user, rows[0]["email"], _subject(latest[0]["body"]), f"{latest[0]['body']}\n\n{SHORT_BODY_NOTE}", blocked_reason=HANDOFF_REASON)
         if tid is None:
             return JSONResponse(status_code=429, content={
                 "detail": f"You've reached today's limit of {portal.DAILY_LIMIT} tickets. You can raise more after midnight UTC.", "resets_at": portal._resets_at()})

@@ -1,4 +1,4 @@
-"""Live chat hand-over ("Talk to our team"): one normal ticket with the transcript, closed to auto-reply, the held reply as its draft."""
+"""Live chat hand-over ("Talk to our team"): one normal ticket from the triggering message, closed to auto-reply, the held reply as its draft."""
 import json
 
 import pytest
@@ -88,18 +88,16 @@ def _tickets(uid):
 
 
 # ------------------------------------------------------------------ the ticket
-def test_the_hand_over_creates_one_ticket_with_the_transcript_and_nothing_staff_only(world):
-    """One portal ticket: subject from the first message, body the plain transcript, linked to the chat, the chat marked handed off."""
+def test_the_hand_over_creates_one_ticket_from_the_triggering_message_and_nothing_staff_only(world):
+    """One portal ticket: subject and short body from the latest customer message, linked to the chat, the chat marked handed off."""
     sid = _chat(world["a"]["id"], BASIC)
     r = _go(world, sid)
     body = r.json()
     t = _tickets(world["a"]["id"])
     assert r.status_code == 200 and len(t) == 1 and body["ticket_id"] == t[0]["id"]
-    assert t[0]["created_via"] == "portal" and t[0]["customer_email"] == "zz_handoff@example.com" and t[0]["subject"] == FIRST
-    lines = t[0]["body"].split("\n\n")
-    assert lines[0].startswith("Live chat transcript") and lines[1:] == [f"Customer: {FIRST}", "AI assistant: The desk opens at 9am.",
-                                                                       "Customer: Thanks, and on Sundays?", f"Automatic message: {chat_pipeline.HANDOFF}"]
-    assert "SECRETOUTCOME" not in t[0]["body"]
+    assert t[0]["created_via"] == "portal" and t[0]["customer_email"] == "zz_handoff@example.com" and t[0]["subject"] == "Thanks, and on Sundays?"
+    assert t[0]["body"] == "Thanks, and on Sundays?\n\nCame from live chat \u2014 the full conversation is in the Live chat panel."
+    assert FIRST not in t[0]["subject"] + t[0]["body"] and "SECRETOUTCOME" not in t[0]["body"]
     s = db.query("SELECT status, ticket_id FROM chat_sessions WHERE id=?", (sid,))[0]
     assert (s["status"], s["ticket_id"]) == ("handed_off", t[0]["id"])
     created = db.query("SELECT detail FROM audit_log WHERE action='ticket_created' AND ticket_id=?", (t[0]["id"],))
@@ -119,23 +117,45 @@ def test_the_customer_gets_the_ticket_number_and_nothing_internal(world):
     assert detail.json()["pending_message"] == "Thanks, our team will reply."
 
 
-def test_a_long_first_message_is_trimmed_to_a_one_line_subject(world):
-    """The subject is one line within the subject limit; the whole message stays in the transcript."""
+def test_a_long_triggering_message_is_trimmed_to_a_one_line_subject(world):
+    """The subject is the latest customer message on one line within the limit; the body keeps the whole message and the pointer line."""
     long = "How do I do this?\n" + "word " * 100
-    sid = _chat(world["a"]["id"], [("customer", long, None, None)])
+    sid = _chat(world["a"]["id"], [("customer", FIRST, None, None), ("ai", "Sure.", None, None), ("customer", long, None, None)])
     _go(world, sid)
     t = _tickets(world["a"]["id"])[0]
     assert len(t["subject"]) <= portal.MAX_SUBJECT and t["subject"].endswith("...") and "\n" not in t["subject"] and t["subject"].startswith("How do I do this? word")
-    assert "word word word" in t["body"]
+    assert t["body"].startswith(long) and t["body"].endswith("the full conversation is in the Live chat panel.")
 
 
-def test_a_very_long_chat_keeps_the_newest_messages_in_the_transcript(world):
-    """The transcript stays within its size limit, says how many earlier messages were left out, and ends with the latest message."""
+def test_the_whole_chat_is_given_to_triage_and_the_draft_writer_as_context(world):
+    """The text the AI reads for the ticket holds the full chat (masked, as data), while the ticket's own body stays short."""
+    from app import agent
+    sid = _chat(world["a"]["id"], BASIC + [("customer", "My card 4111 1111 1111 1111 was used", None, None)])
+    tid = _go(world, sid).json()["ticket_id"]
+    seen = agent._ticket_for_claude(tid)
+    for line in (f"Customer: {FIRST}", "AI assistant: The desk opens at 9am.", "Customer: Thanks, and on Sundays?", f"Automatic message: {chat_pipeline.HANDOFF}"):
+        assert line in seen
+    assert "4111 1111 1111 1111" not in seen and "SECRETOUTCOME" not in seen
+    assert FIRST not in db.query("SELECT body FROM tickets WHERE id=?", (tid,))[0]["body"]
+
+
+def test_a_ticket_without_a_chat_gets_no_chat_context(world, make_ticket):
+    """An ordinary ticket's AI text has no live chat section."""
+    from app import agent
+    assert "live chat" not in agent._ticket_for_claude(make_ticket()).lower()
+
+
+def test_a_very_long_chat_keeps_the_newest_messages_in_the_ai_context_only(world):
+    """The context stays within its size limit, says how many earlier messages were left out and ends with the newest; the subject is the latest customer message."""
+    from app import agent, chat_transcript
     rows = [("customer" if i % 2 == 0 else "ai", f"Message number {i} " + "x" * 900, None, None) for i in range(20)]
     sid = _chat(world["a"]["id"], rows)
-    _go(world, sid)
-    body = _tickets(world["a"]["id"])[0]["body"]
-    assert len(body) <= live_chat.MAX_TRANSCRIPT + 100 and "earlier messages left out" in body and "Message number 19" in body and "Message number 0 " not in body
+    tid = _go(world, sid).json()["ticket_id"]
+    ctx = chat_transcript.for_ticket(tid)
+    t = _tickets(world["a"]["id"])[0]
+    assert len(ctx) <= chat_transcript.MAX_TRANSCRIPT + 100 and "earlier messages left out" in ctx and "Message number 19" in ctx and "Message number 0 " not in ctx
+    assert t["subject"].startswith("Message number 18") and "earlier messages left out" not in t["body"]
+    assert "Message number 19" in agent._ticket_for_claude(tid)
 
 
 def test_the_ticket_starts_closed_to_auto_reply_with_the_reason_ops_sees(world, api):
