@@ -16,11 +16,12 @@ LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DE
              ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/analytics/overview"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
              ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply"),
              ("GET", "/api/settings/reviewer"), ("PUT", "/api/settings/reviewer"),
+             ("GET", "/api/settings/live-chat"), ("PUT", "/api/settings/live-chat"),
              ("GET", "/api/settings/billing-info"), ("PUT", "/api/settings/billing-info"),
              ("GET", "/api/settings/auto-draft"), ("PUT", "/api/settings/auto-draft"),
              ("GET", "/api/settings/reopen-followup"), ("PUT", "/api/settings/reopen-followup"),
              ("GET", "/api/settings/actions"), ("PUT", "/api/settings/actions/{action}"), ("GET", "/api/outbox/notices")}
-PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("POST", "/api/portal/signup"),
+PUBLIC = {("GET", "/api/health"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("POST", "/api/portal/signup"), ("GET", "/api/portal/chat/config"),
           ("POST", "/api/auth/forgot-password"), ("POST", "/api/auth/reset-password")}
 ANY_SIGNED_IN = {("GET", "/api/auth/me")}
 # The customer portal: customers only. Ops users (specialist and lead) get 403 here.
@@ -33,7 +34,8 @@ CUSTOMER_ONLY = {("GET", "/api/portal/tickets"), ("GET", "/api/portal/tickets/{t
                  ("POST", "/api/portal/address-actions/{aid}/confirm"), ("POST", "/api/portal/address-actions/{aid}/decline"),
                  ("POST", "/api/portal/address-actions/{aid}/undo"), ("POST", "/api/portal/orders/{order_number}/address"),
                  ("POST", "/api/portal/invoice-actions/{aid}/confirm"), ("POST", "/api/portal/invoice-actions/{aid}/decline"),
-                 ("POST", "/api/portal/invoices/{invoice_number}/send")}
+                 ("POST", "/api/portal/invoices/{invoice_number}/send"),
+                 ("GET", "/api/portal/chat/session"), ("GET", "/api/portal/chat/sessions/{sid}"), ("POST", "/api/portal/chat/messages")}
 
 
 @pytest.fixture(autouse=True)

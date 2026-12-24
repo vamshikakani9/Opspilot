@@ -108,6 +108,21 @@ REVIEWER_MODEL = os.getenv("REVIEWER_MODEL", "claude-sonnet-5-5").strip() or "cl
 REVIEWER_TIMEOUT_S = 10.0   # per attempt; with one retry the worst case is about 20 seconds
 REVIEWER_MAX_RETRIES = 1
 
+
+
+def parse_chat_cap(raw: str | None) -> int:
+    """Reads the daily chat answer limit per customer: a whole number from 1 to 100, anything else means 10."""
+    try:
+        value = int((raw or "").strip())
+    except ValueError:
+        return 10
+    return value if 1 <= value <= 100 else 10
+
+
+# Live chat on Lumo: AI answers one customer may get per UTC day (separate from the ticket limit) and the longest message accepted.
+LIVE_CHAT_DAILY_CAP = parse_chat_cap(os.getenv("LIVE_CHAT_DAILY_CAP"))
+LIVE_CHAT_MAX_MESSAGE = 1000
+
 SHOW_AI_REPLY_NOTE = os.getenv("SHOW_AI_REPLY_NOTE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 

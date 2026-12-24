@@ -42,6 +42,7 @@ from . import (
     graceful,
     invoice_actions,
     lifecycle,
+    live_chat,
     outbox,
     password_reset,
     plan_actions,
@@ -120,6 +121,7 @@ app.include_router(plan_actions.router)  # BR-27 A3: pause or cancel AI Pro (cus
 app.include_router(portal.ops_router)  # customer accounts for the ops New ticket form
 app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(auto_draft.router)   # BR-24 2b: the lead's auto-draft switch
+app.include_router(live_chat.router)   # live chat on Lumo: the lead's switch, the public config and the customer chat routes
 app.include_router(reviewer_agent.router)   # the lead's AI reviewer switch
 app.include_router(reopen_flow.router)   # the lead's AI follow-up switch
 app.include_router(password_reset.router)  # BR-27 A2: Forgot password and Reset password (public, customers only)
