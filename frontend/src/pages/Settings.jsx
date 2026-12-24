@@ -37,6 +37,10 @@ const ACTION_TEXT = {
     facts: ["A fixed message; the customer types the address on Lumo with their password", "Only for an order that has not shipped; the address never reaches the AI or this screen", "The customer can undo for 24 hours; the Orders page works whatever this switch says"],
     about: "When on, a customer who asks to change the delivery address of an order that has not shipped gets a reply that points to a form on Lumo. Nothing changes until they type the address and confirm with their password. Customers can always do this themselves from the Orders page.",
   },
+  warranty_lookup: {
+    facts: ["A fixed reply from the customer's own orders; the AI writes no date", "Read-only: no order is changed, nothing is sent from the lookup", "Damage, lost or returned orders and an ended warranty go to a person"],
+    about: "When on, a customer who asks whether their glasses are still under warranty, in a ticket or in the live chat, gets the delivery date and the date the 1-year limited warranty ends, worked out from their own orders. A warranty that has not started yet says it starts on delivery. A customer with no order, or a message about drops or water damage, is passed to a person. This switch is off until you turn it on; the Warranty until line on the customer's Orders page does not depend on it.",
+  },
   invoice_resend: {
     facts: ["A fixed message; the customer confirms on Lumo and nothing is sent until then", "The copy goes only to the email on the customer's account, never to one typed in a ticket", "Amount, tax or detail questions, refunds and disputes go to a person; the Account page works whatever this switch says"],
     about: "When on, a customer who asks for a copy of one of their invoices gets a reply that points to a Send me a copy button on Lumo. The invoice is found by code from the customer's own invoices. Customers can always ask for a copy themselves from the Account page.",

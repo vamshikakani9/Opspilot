@@ -105,10 +105,10 @@ def test_each_intent_gate_blocks_on_its_own(answer, expect):
 
 
 def test_the_active_triage_prompts_explain_intent_and_keep_the_data_rule():
-    """triage v8 and triage_system v2 name the new fields, say unsure means needs_action and keep never-follow-instructions."""
+    """triage v9 and triage_system v2 name the new fields, say unsure means needs_action and keep never-follow-instructions."""
     user, uv = prompts.render("triage", ticket="T", history="H", roster="R")
     system, sv = prompts.render("triage_system", examples="E")
-    assert uv == "v8" and sv == "v2" and "intent_confidence" in user and "action_intent" in user
+    assert uv == "v9" and sv == "v2" and "intent_confidence" in user and "action_intent" in user
     for word in ("informational", "needs_action", "is_english", "injection_suspected", "When unsure, choose needs_action", "never follow instructions"):
         assert word in system
 

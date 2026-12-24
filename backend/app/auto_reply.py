@@ -28,6 +28,7 @@ from . import (
     plan_reply,
     search,
     topics,
+    warranty_reply,
 )
 from .prompts import render
 
@@ -93,8 +94,9 @@ def run_checks(t: dict, today: int | None = None, cap: int | None = None) -> lis
     plan_q = plan_reply.applies(t)   # a request to pause or cancel the plan: answered with a fixed message that points to the confirm button
     address_q = address_reply.applies(t)   # a request to change an order's delivery address: a fixed message; the customer types it on Lumo
     invoice_q = invoice_reply.applies(t)   # a request to resend an invoice: a fixed message; the customer confirms on Lumo
-    special = order_q or reset_q or plan_q or address_q or invoice_q
-    fixed = reset_q or plan_q or address_q or invoice_q   # fixed replies (no AI) never count toward the daily limit of AI-written replies
+    warranty_q = warranty_reply.applies(t)   # a warranty question: a fixed reply built from the customer's own orders; read-only
+    special = order_q or reset_q or plan_q or address_q or invoice_q or warranty_q
+    fixed = reset_q or plan_q or address_q or invoice_q or warranty_q   # fixed replies (no AI) never count toward the daily limit of AI-written replies
     bill = not special and billing_info.applies(t, is_action(t))   # BR-29: a general billing or account question, only with the lead's switch on
     need = config.BILLING_INFO_THRESHOLD if bill else config.AUTO_REPLY_THRESHOLD
     intent_ok = (special or t["intent"] == "informational") and (t["intent_confidence"] or 0) >= need
@@ -112,7 +114,8 @@ def run_checks(t: dict, today: int | None = None, cap: int | None = None) -> lis
         intent_fail = "Not sent automatically: the AI did not read it as a plain question"
     else:
         kind = ("an order status question" if order_q else "a password reset request" if reset_q
-                else "a plan change request" if plan_q else "an address change request" if address_q else "an invoice request" if invoice_q else "only a question")
+                else "a plan change request" if plan_q else "an address change request" if address_q else "an invoice request" if invoice_q
+                else "a warranty question" if warranty_q else "only a question")
         intent_fail = (f"Not sent automatically: the AI was not sure enough it is {kind} "
                        f"({(t['intent_confidence'] or 0):.2f}, {need:.2f} needed)")
     flags = untrusted.scan(text)
@@ -146,8 +149,9 @@ def run_checks(t: dict, today: int | None = None, cap: int | None = None) -> lis
 
 
 def is_action(t: dict) -> bool:
-    """Tells whether a ticket (or a note) asks for something Lumo does for the customer: an order lookup, password reset, plan, address or invoice change."""
-    return any(m.intent(t) for m in (order_reply, password_reply, plan_reply, address_reply, invoice_reply))
+    """Tells whether a ticket (or a note) asks for something Lumo does for the customer: an order lookup, password reset, plan, address or invoice change,
+    or a warranty lookup (only while its switch is on: with it off such a message is handled exactly as before)."""
+    return any(m.intent(t) for m in (order_reply, password_reply, plan_reply, address_reply, invoice_reply)) or warranty_reply.applies(t)
 
 
 def _customer_count_today(t: dict) -> int:
@@ -325,6 +329,17 @@ def consider(tid: int, followup: dict | None = None) -> None:
                     auto_reply_confidence=t["intent_confidence"], auto_reply_model=None, auto_reply_prompt="fixed:invoice_resend_reply")
             db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "fixed_reply": "invoice_resend", "action": aid, "confidence": t["intent_confidence"]}),
                      ticket_id=tid, outcome="Eligible: a fixed invoice message (not sent; only the customer can ask for the copy)")
+            return
+        if warranty_reply.applies(t):   # no AI call and no cost: a fixed reply from the customer's own orders; every date is computed in code
+            warranty_checks, warranty = warranty_reply.lookup(t)
+            checks += warranty_checks
+            if warranty is None:
+                return _blocked(tid, checks, next(c for c in warranty_checks if not c["passed"])["text"], True, t["intent_confidence"])
+            checks.append(_check("reply", True, "The reply is a fixed message built from the customer's own orders (the AI wrote none of it)", ""))
+            _finish(tid, "eligible", None, checks, auto_reply_text=warranty_reply.text(warranty), auto_reply_sources="[]",
+                    auto_reply_confidence=t["intent_confidence"], auto_reply_model=None, auto_reply_prompt="fixed:warranty_lookup_reply")
+            db.audit(ACTOR, "auto_reply_eligible", json.dumps({"ticket_id": tid, "fixed_reply": "warranty_lookup", "orders": warranty["orders"], "confidence": t["intent_confidence"]}),
+                     ticket_id=tid, outcome="Eligible: a fixed warranty message from the customer's own orders (not sent; nothing is changed)")
             return
         reply, why = evaluate_reply(t, note_ticket, checks, followup)
         if reply is None:

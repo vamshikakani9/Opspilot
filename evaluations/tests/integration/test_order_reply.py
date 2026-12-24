@@ -333,11 +333,11 @@ def test_an_answer_without_the_field_is_stored_as_none(make_ticket):
     assert _row(tid)["action_intent"] == "none"
 
 
-def test_the_tool_schema_requires_the_field_with_the_six_values():
+def test_the_tool_schema_requires_the_field_with_the_seven_values():
     """action_intent is required, static and limited to the six allowed values."""
     schema = agent.TRIAGE_TOOL["input_schema"]
     assert "action_intent" in schema["required"]
-    assert schema["properties"]["action_intent"]["enum"] == ["order_status", "password_reset", "plan_change", "address_change", "invoice_resend", "none"]
+    assert schema["properties"]["action_intent"]["enum"] == ["order_status", "password_reset", "plan_change", "address_change", "invoice_resend", "warranty_lookup", "none"]
 
 
 def test_migration_018_is_safe_to_apply_again():

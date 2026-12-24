@@ -43,6 +43,7 @@ function OrderCard({ o, onChanged }) {
         {o.tracking_number && <div><dt>Tracking number</dt><dd>{o.tracking_number}</dd></div>}
         {o.status === "delivered" && o.delivered_at ? <div><dt>Delivered</dt><dd>{day(o.delivered_at)}</dd></div>
           : o.estimated_delivery && <div><dt>{late ? "Was expected" : "Expected"}</dt><dd>{day(o.estimated_delivery)}</dd></div>}
+        {o.status === "delivered" && o.warranty_until && <div><dt>Warranty until</dt><dd>{day(`${o.warranty_until}T12:00:00`)}</dd></div>}
       </dl>
       {o.address_undo && <AddressUndo order={o.order_number} undoUntil={o.address_undo.undo_until} busy={busy} onUndo={() => run(() => api.undoAddress(o.address_undo.id))} />}
       {o.can_change_address && !open && <button type="button" className="pill p-ink" onClick={() => setOpen(true)}>Change delivery address</button>}

@@ -90,6 +90,7 @@ FILE_FEATURE = {
     "test_live_chat_handoff.py": "live_chat",
     "test_lumo_data.py": "actions",
     "test_order_reply.py": "actions",
+    "test_warranty_reply.py": "actions",
     "test_password_reset.py": "actions",
     "test_password_reply.py": "actions",
     "test_plan_actions.py": "actions",

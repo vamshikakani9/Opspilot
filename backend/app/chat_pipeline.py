@@ -11,7 +11,7 @@ from llm import client as claude
 from llm.errors import translate
 from security import redaction, untrusted
 
-from . import agent, auto_reply, billing_info, config, db, reviewer_agent
+from . import action_settings, agent, auto_reply, billing_info, config, db, reviewer_agent, warranty_reply
 from .prompts import render
 
 log = logging.getLogger("opspilot")
@@ -21,6 +21,7 @@ ACCOUNT_ACTIONS = ("password_reset", "plan_change", "address_change", "invoice_r
 # The one message for every reason the AI does not answer; the real reason stays with the team.
 HANDOFF = "I can't help with that here — our team can."
 ACCOUNT_POINTER = "You can do that yourself on your Account page. Nothing is changed from this chat."
+CHAT_ACTOR = "live_chat"
 AI_LABEL = "Answered by our AI assistant"
 _VENDOR = re.compile(r"\b(?:claude|anthropic)\b", re.I)
 MAX_TURNS = 3
@@ -76,6 +77,17 @@ def _handoff(reason: str, detail: dict | None = None, sources=None, held=None) -
     return _result("handoff", HANDOFF, f"handoff: {reason}", {"reason": reason, **(detail or {})}, sources, held)
 
 
+def _warranty(user: dict, text: str, info: dict) -> dict:
+    """Answers a warranty question from the signed-in customer's own orders with the fixed reply; no order or any unusual case is a hand-over."""
+    rows, result, why = warranty_reply.evaluate(user["id"], text, CHAT_ACTOR)
+    if result is None:
+        if why == "no order":
+            return _result("handoff", warranty_reply.NO_ORDER_CHAT, f"handoff: {rows[0]['text']}", {**info, "reason": rows[0]["text"], "action": "warranty_lookup"})
+        return _handoff(rows[-1]["text"], {**info, "action": "warranty_lookup"})
+    return _result("pointer", result["body"], f"warranty_lookup: {len(result['orders'])} order(s)" + (", mentions damage" if result["damage"] else ""),
+                   {**info, "action": "warranty_lookup", "orders": result["orders"]})
+
+
 def answer(user: dict, text: str, turns: list[dict], answers_today: int) -> dict:
     """Takes one message through the AI auto-reply master switch (off means a hand-over, no AI call), classify, the auto-reply checks, the reply writer and the reviewer; never raises.
     Returns a result of kind answer, pointer (a fixed Account page message) or handoff. `turns` are the last answered or asked turns."""
@@ -90,6 +102,9 @@ def answer(user: dict, text: str, turns: list[dict], answers_today: int) -> dict
         if (c["action_intent"] in ACCOUNT_ACTIONS and c["intent_confidence"] >= config.AUTO_REPLY_THRESHOLD and c["is_english"]
                 and not c["injection_suspected"] and c["sentiment"] != "negative" and not untrusted.scan(text)):
             return _result("pointer", ACCOUNT_POINTER, f"account_pointer: {c['action_intent']} ({c['intent_confidence']:.2f})", {**info, "action": c["action_intent"]})
+        if (c["action_intent"] == warranty_reply.ACTION and action_settings.is_enabled(warranty_reply.ACTION) and c["intent_confidence"] >= config.AUTO_REPLY_THRESHOLD
+                and c["is_english"] and not c["injection_suspected"] and c["sentiment"] != "negative" and not untrusted.scan(text)):
+            return _warranty(user, text, info)   # a fixed reply from the customer's own orders: no AI wording, no daily AI answer used
         checks = auto_reply.run_checks(t, today=answers_today, cap=config.LIVE_CHAT_DAILY_CAP)
         failed = next((k for k in checks if not k["passed"]), None)
         if failed:

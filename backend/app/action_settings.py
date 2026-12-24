@@ -1,13 +1,14 @@
 """BR-27: the ops lead's per-action switches. Each one controls only what the AI may do for customers on that action
 (the AI reply and, in later steps, the proposals and card actions). Pages a customer can always open, such as Forgot password, never depend on it.
 
-A switch with no stored row is on in development (the demo) and off everywhere else."""
+A switch with no stored row is on in development (the demo) and off everywhere else, except those in DEFAULT_OFF, which are always off until switched on."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from . import auth, config, db
 
-ACTIONS = {"order_status": "AI order status reply", "password_reset": "AI password reset reply", "plan_change": "AI plan change proposal", "address_change": "AI address change proposal", "invoice_resend": "AI invoice resend proposal"}
+ACTIONS = {"order_status": "AI order status reply", "password_reset": "AI password reset reply", "plan_change": "AI plan change proposal", "address_change": "AI address change proposal", "invoice_resend": "AI invoice resend proposal", "warranty_lookup": "Warranty lookup"}
+DEFAULT_OFF = {"warranty_lookup"}   # off until the lead switches it on, in development too (Phase A2 actions)
 LEAD_USER = Depends(auth.require_lead)
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -27,7 +28,7 @@ def is_enabled(action: str) -> bool:
     rows = db.query("SELECT setting_value FROM app_settings WHERE setting_key=?", (_key(action),))
     if rows:
         return rows[0]["setting_value"].strip() == "1"
-    return config.ENV == "development"
+    return config.ENV == "development" and action not in DEFAULT_OFF
 
 
 def _view() -> dict:
