@@ -13,7 +13,7 @@ from helpers import signed_in_client as _client
 BAD = "Username or password is incorrect"
 # Routes only the ops lead may use; every other /api route (bar the public ones) is for any ops user.
 LEAD_ONLY = {("POST", "/api/documents"), ("POST", "/api/documents/upload"), ("DELETE", "/api/documents/{did}"),
-             ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
+             ("GET", "/api/audit"), ("POST", "/api/analytics/ask"), ("GET", "/api/analytics/overview"), ("GET", "/api/usage/summary"), ("POST", "/api/triage/backlog"),
              ("GET", "/api/settings/auto-reply"), ("PUT", "/api/settings/auto-reply"),
              ("GET", "/api/settings/reviewer"), ("PUT", "/api/settings/reviewer"),
              ("GET", "/api/settings/auto-draft"), ("PUT", "/api/settings/auto-draft"),

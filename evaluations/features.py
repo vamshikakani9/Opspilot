@@ -96,6 +96,7 @@ FILE_FEATURE = {
     "test_mcp_tools.py": "analytics",
     "test_result_table.py": "analytics",
     "test_analytics_table.py": "analytics",
+    "test_analytics_overview.py": "analytics",
     "test_migrations.py": "database",
     "test_readonly_enforcement.py": "safety",
     "test_search.py": "search",
