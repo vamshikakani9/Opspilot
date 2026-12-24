@@ -199,6 +199,28 @@ describe("auto-reply text spacing", () => {
   });
 });
 
+describe("Warranty lookup switch", () => {
+  const NAME = "Warranty lookup";
+
+  it("shows the switch off, with what it does and what it does not do", async () => {
+    api.actionSettings.mockResolvedValue({ warranty_lookup: { title: NAME, enabled: false } });
+    render(<Settings />);
+    const sw = await screen.findByRole("switch", { name: NAME });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/the AI writes no date/i)).toBeTruthy();
+    expect(screen.getByText(/does not depend on it/)).toBeTruthy();
+  });
+
+  it("turns it on through the API and says so", async () => {
+    api.actionSettings.mockResolvedValue({ warranty_lookup: { title: NAME, enabled: false } });
+    api.setActionSwitch.mockImplementation(async () => { api.actionSettings.mockResolvedValue({ warranty_lookup: { title: NAME, enabled: true } }); return {}; });
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("switch", { name: NAME }));
+    await waitFor(() => expect(api.setActionSwitch).toHaveBeenCalledWith("warranty_lookup", true));
+    expect(await screen.findByText("Warranty lookup is on.")).toBeTruthy();
+  });
+});
+
 describe("Live chat on Lumo switch", () => {
   const NAME = "Live chat on Lumo";
 

@@ -26,6 +26,7 @@ from . import (
     lumo,
     plan_actions,
     reopen_flow,
+    warranty_reply,
 )
 from .config import COOKIE_SECURE
 
@@ -197,8 +198,8 @@ def my_ticket(tid: int, user: dict = CUSTOMER):
 
 @router.get("/orders")
 def my_orders(user: dict = CUSTOMER):
-    """Lists the signed-in customer's own orders (safe fields only: no address, price or customer id), newest first, each with whether its address can be changed."""
-    return address_actions.order_extras(user["id"], lumo.list_orders(user["id"]))
+    """Lists the signed-in customer's own orders (safe fields only: no address, price or customer id), newest first, each with whether its address can be changed and, once delivered, when its warranty ends."""
+    return warranty_reply.order_extras(address_actions.order_extras(user["id"], lumo.list_orders(user["id"])))
 
 
 @router.get("/account")

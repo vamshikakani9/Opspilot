@@ -53,6 +53,14 @@ A batch job (Message Batches API) groups blocked and unanswered questions and dr
 
 For the lead: touchless rate, reopen rate, "Yes, solved" rate, escalations by reason, cost per ticket and category, trends and kill switches. Every number shows its source.
 
+## Phase A2: more self-service actions (approved order)
+
+1. Warranty lookup (small, read-only): built on `feature/self-service-2`.
+2. Change account email (medium): the customer confirms from a link sent to the new address.
+3. Request a return (medium): creates a return request and sends instructions; the refund decision stays with a person.
+
+Each action is built, tested, committed, browser-tested and merged before the next one starts. Every new switch is off by default.
+
 ## Out of scope for now
 
 The email channel (BR-25), other languages, reading attachments, refund actions.

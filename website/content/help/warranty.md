@@ -3,9 +3,9 @@ title: Warranty
 topic: Orders & shipping
 order: 12
 minutes: 1
-summary: Lumo glasses come with a warranty that covers faults. If something stops working, raise a ticket and our team can help.
+summary: Lumo glasses come with a 1-year limited warranty that covers manufacturing faults, counted from the day they are delivered. If something stops working, raise a ticket and our team can help.
 ---
-Lumo glasses come with a warranty that covers faults. If something stops working, raise a ticket and our team can help.
+Lumo glasses come with a 1-year limited warranty that covers manufacturing faults, counted from the day they are delivered. If something stops working, raise a ticket and our team can help.
 
 ## If something goes wrong
 
@@ -15,5 +15,6 @@ Lumo glasses come with a warranty that covers faults. If something stops working
 
 ## Good to know
 
+- You can see when your warranty ends on your Orders page once an order is delivered.
 - Keep your order confirmation email, which has your order details.
 - Damage from drops or from water is a different case from a fault. Tell us what happened and a person will look at it.
