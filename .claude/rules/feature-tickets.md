@@ -1,0 +1,61 @@
+---
+paths:
+  - "backend/app/main.py"
+  - "backend/app/agent.py"
+  - "backend/app/batch.py"
+  - "backend/app/history.py"
+  - "backend/app/outbox.py"
+  - "backend/app/team.py"
+  - "backend/hooks/**"
+  - "frontend/src/pages/Tickets.jsx"
+---
+
+# Tickets: triage, drafting, approval and sending
+
+- **Triage summary and agent steps:**
+  - Triage also returns a one-sentence `summary` (stored in `tickets.summary`; a missing summary does not fail triage).
+  - `db.audit(..., ticket_id=, outcome=)` ties audit rows to a ticket. `hooks/context.py` `current_ticket` is set while `agent.draft` runs so the tool-call audit hook knows the ticket.
+  - `GET /api/tickets/{id}/steps` feeds the "Agent steps" panel (triage, tool calls with result note, security flags, approval/rejection).
+- **Auto-triage:** `POST /api/tickets` triages the new ticket in a FastAPI background task (`main._auto_triage`) after the 201, so creating a ticket never waits on or fails because of Claude.
+  - Only acts on a ticket still `new`; never raises. On failure writes an `auto_triage_failed` audit row (user-safe reason, shown in Agent steps) and leaves the ticket for manual Triage.
+  - `AUTO_TRIAGE=0` in `.env` turns it off (each triage is a paid call); `/api/health` reports `auto_triage`.
+  - Tests set `AUTO_TRIAGE=0` in `conftest.py` so scripted fake replies aren't consumed; tests wanting it monkeypatch `main.AUTO_TRIAGE`.
+  - Only new tickets: existing ones need the manual button or batch triage.
+- **Batch triage (Message Batches API):** the "Analyse all new tickets" button calls `POST /api/triage/backlog`; `app/batch.py` makes ONE batch job for every ticket still `new` (oldest first, max 200 per click). Half price, results usually within an hour (up to 24 h), tickets stay `new` until results are collected.
+  - `agent.triage_request` builds each request and `agent.apply_triage` validates/stores each result: same code as live `triage()`. Batch usage is logged at half price via `usage_tracking.record_batch_result`.
+  - Job is a row in `triage_batches` (migration 006: Anthropic batch id, counts, errors); the FastAPI lifespan calls `batch.resume()` so a restart loses nothing.
+  - A background task polls every 30 s (5 failed checks in a row end the job; the batch stays at Anthropic 29 days), then applies results: tickets triaged meanwhile are skipped; a bad/errored/expired/refused result is recorded per ticket and the rest carry on.
+  - One job at a time (409 if busy); progress at `GET /api/triage/backlog`; audit rows `batch_triage_started/finished`. A submit failure (no key, rate limit) is a normal JSON error and creates no job.
+  - Tests use `helpers.FakeBatchClient` and must replace `batch.pending_ids` so they never touch real tickets. The UI confirms first (paid call).
+- **Triage retry (BR-03):** `agent.triage` asks a second time with the identical request when the first answer is an `InvalidClassification` (no `record_triage` call, or category/priority/sentiment outside the allowed lists; a missing summary is not invalid).
+  - Audit `triage_retry` ("Analysis retried" in steps). Never a third try: at most two paid calls per ticket.
+  - Refusals, cut-off answers and API errors are not retried here (SDK retries transient errors).
+  - Covers manual, auto-triage and single-ticket paths; batch results are not retried (failed ticket stays `new` for the next backlog run).
+- **Edit a ticket (BR-01):** `PATCH /api/tickets/{id}` takes any of `subject`, `body` (non-empty, trimmed, same limits as creation), `status`, `category`, `priority`.
+  - Category/priority use the enums in `agent.TRIAGE_TOOL`. Status only `new`, `triaged` or `resolved` (`drafted` comes from drafting); 409 while a reply is `pending`, so a ticket can't be closed under a draft that could still be sent.
+  - Resolving sets `resolved_at`; reopening clears it. Only changed fields are written; no change means no audit row.
+  - Each edit is an audit `ticket_edited` row tied to the ticket, `outcome` lists the changes (ticket text not logged).
+  - Editing text doesn't touch existing drafts or the AI triage: use Regenerate / Triage again. Customer email and sentiment can't be edited.
+  - UI: "Edit ticket" on the ticket page (`EditTicket` in `Tickets.jsx`).
+- **Regenerate draft:** `POST /api/replies/{id}/regenerate` (reply must be `pending`) runs `agent.draft` first, then rejects the old reply through `_decide` (audit `reply_rejected`, detail `reply=N regenerated as reply=M`), so a Claude failure leaves the current draft pending.
+  - New draft is written from the ticket alone (old draft not sent to Claude) and still ends pending.
+  - UI button sits next to Reject and asks first if the person edited the draft.
+- **Customer history (BR-08):** `app/history.py` backs two read-only agent tools.
+  - `get_customer_history` (no input): the customer's other tickets, newest 10 (id, date, status, category, priority, subject, summary, whether a reply was sent).
+  - `get_ticket(ticket_id)`: one earlier ticket in full, with replies actually `sent` (never pending/rejected drafts).
+  - Customer is always the one on the ticket being drafted (email match, case-insensitive, looked up server-side from `current_ticket`): email never sent to Claude, Claude can't ask for another customer. The `validate_get_ticket` pre hook blocks any other customer's ticket (unknown ids and non-numbers included).
+  - Text goes through `redact_pii` and `untrusted.wrap_history` / `wrap_past_ticket` (`<customer_history>`, `<past_ticket>`, escaped like all untrusted text).
+  - `draft_system`/`draft_user` describe the tools and say earlier replies show what happened, not what is allowed (only documents set policy).
+  - Calls audited as `tool:get_customer_history` / `tool:get_ticket` with a result note, shown in Agent steps. No new write power.
+- **Sending:** `backend/app/outbox.py` `deliver()` is the only way a reply leaves the system, called from `_decide` in `main.py` before marking `sent` (and from `auto_send` for BR-24). `deliver_notice()` (BR-27 A2) sends non-reply notices such as the password reset email and is called only from `password_reset.py`, `plan_actions.py`, `address_actions.py` and `invoice_actions.py`, all customer-click routes (a test pins the callers).
+  - Transport from `OUTBOUND_TRANSPORT` (default `mock`: records a row in `outbox`). Add real transports to `outbox.TRANSPORTS`.
+  - Delivery failure: reply stays `pending`, API returns 502.
+- **Sign-in (built, Step 1, BR-19):** no endpoint takes a typed `reviewer`; the signed-in ops user (`auth.require_ops`) is the audit `actor`, `replies.reviewer` and `ticket_attachments.added_by`. Since Step 5 only the assignee or the ops lead can approve.
+- **Assignment engine (built, Step 2, BR-20):** `backend/app/assignment.py`, tables `ops_profiles` and `ops_expertise`, ticket columns `assigned_to`, `assignment_reason`, `assignment_source`, `similar_ticket_id`, `assigned_at` (migration 010). Used by the analysis pipeline since Step 3; rules in `feature-assignment.md`.
+- **Automatic assignment (built, Step 3, BR-21):** `agent.triage` / `apply_triage` analyse and then call `auto_assign.settle`.
+  - Request: static `record_triage` tool and a cached `system` block (`triage_system` v2 with the few-shot examples and the intent rules, `cache_control` after it); the roster, the customer's history and the ticket are in the user message (prompt `triage` v7). Nothing that changes per request may go into `tools` or `system`, or the cache misses.
+  - After the answer: Claude's pick is re-validated and saved atomically (`source claude`); an invalid pick or a lost race falls back to the rule-based ranking (`fallback`); nobody, an analysis failure, no API key (`AI analysis not configured`) or the daily cap (`cost cap`) gives Needs a lead. A ticket that already has an assignee is never moved by a re-analysis. Batch results go through the same `apply_triage`, so capacity is checked when applied.
+  - Automatic analysis uses task `auto_triage` (same settings as `triage`); the Analyse ticket button uses `triage` and is not capped. Steps panel shows `ticket_assigned` and `needs_lead` with the reason.
+- **Customer portal (built, Step 4, BR-22; `backend/app/portal.py`, `frontend/src/pages/Portal.jsx`, migration 011):** customers list, open and create their own tickets under `/api/portal`. The status shown is a stage derived from timestamps (Received, With our team, Replied, Resolved), never the raw status; the team label comes from the category ("Support team" before analysis). A portal ticket uses the customer's own email, sets `customer_user_id` and `created_via='portal'`, and goes through the same automatic analysis and assignment. Ops creating a ticket can pick a customer account (`GET /api/customers`, `customer_user_id`; a typed email that matches an account is linked too, `created_via='ops'`), and the form says who will see it.
+- **Ops screens (built, Step 5, BR-23):** the list has My queue, All tickets and Needs a lead tabs, an Assigned to column, a Team load strip and Assignee and Category filters; the ticket page has an Assignment card (assignee, how, why, reassign). `GET /api/tickets` and `GET /api/tickets/{id}` add `assignee_name` and `assignee_username`; the detail also has `can_decide` and `can_reassign` for the signed-in user (the server still enforces both). Rules in `feature-assignment.md`.
+- Claude may assign but can never send or approve. The AI never sends; the only automatic send is the BR-24 auto-reply (`auto_send`, after the hold, lead switch on, all checks passed, audited, cancel or edit by the assignee or lead). New code goes in `auth.py`, `assignment.py`, `team.py`, `portal.py`, not `main.py`. People are "ops users" (`ops_specialist`, `ops_lead`); "agent" means only the AI reply agent.

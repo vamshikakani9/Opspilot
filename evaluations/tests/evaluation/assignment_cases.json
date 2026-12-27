@@ -1,0 +1,31 @@
+{
+  "_note": "The 5 few-shot scenarios (shown to Claude in backend/prompts/assign_examples/v1.md) and the held-out cases H1-H5 from the Requirement 1 brief. Loads are [open tickets, max]. 'scores' are what the rule-based scorer must give; expected null means Needs a lead. Claude never sees the held-out cases. Keep in step with docs/assignment-scoring.md.",
+  "loads": {
+    "few-shot": {"anita.ops": [3, 8], "rahul.ops": [8, 8], "meera.ops": [4, 8], "vikram.ops": [6, 8], "sara.lead": [2, 5]},
+    "held-out": {"anita.ops": [7, 8], "rahul.ops": [2, 8], "meera.ops": [8, 8], "vikram.ops": [1, 8], "sara.lead": [4, 5]}
+  },
+  "cases": [
+    {"id": "few-shot 1: clear match", "set": "few-shot", "category": "billing", "priority": "high", "resolver": null,
+     "expected": "anita.ops", "scores": {"anita.ops": 4.25, "sara.lead": 1.75, "vikram.ops": 1.5}},
+    {"id": "few-shot 2: best expert is full", "set": "few-shot", "category": "technical", "priority": "urgent", "resolver": null,
+     "expected": "sara.lead", "scores": {"sara.lead": 3.75, "meera.ops": 2.0}},
+    {"id": "few-shot 3: continuity", "set": "few-shot", "category": "shipping", "priority": "medium", "resolver": "vikram.ops",
+     "expected": "vikram.ops", "scores": {"vikram.ops": 5.5, "sara.lead": 1.75}},
+    {"id": "few-shot 4: two issues in one ticket", "set": "few-shot", "category": "account", "priority": "high", "resolver": null,
+     "expected": "meera.ops", "scores": {"meera.ops": 4.0, "anita.ops": 2.25, "sara.lead": 1.75}},
+    {"id": "few-shot 5: low priority, nobody ideal", "set": "few-shot", "category": "other", "priority": "low", "resolver": null,
+     "expected": "anita.ops", "scores": {"anita.ops": 1.25, "meera.ops": 1.0, "vikram.ops": -0.5}},
+    {"id": "H1: follow-up goes back to who handled it", "set": "held-out", "category": "account", "priority": "high", "resolver": "anita.ops",
+     "expected": "anita.ops", "scores": {"anita.ops": 3.25, "rahul.ops": 2.5, "sara.lead": 1.25}},
+    {"id": "H2: best expert full, high but not urgent", "set": "held-out", "category": "account", "priority": "high", "resolver": null,
+     "expected": "rahul.ops", "scores": {"rahul.ops": 2.5, "anita.ops": 1.25, "sara.lead": 1.25}},
+    {"id": "H3: urgent and a main expert is available", "set": "held-out", "category": "technical", "priority": "urgent", "resolver": null,
+     "loads": {"rahul.ops": [6, 8], "sara.lead": [1, 5]},
+     "expected": "rahul.ops", "scores": {"rahul.ops": 3.5, "sara.lead": 2.0}},
+    {"id": "H4: nobody can take it", "set": "held-out", "category": "shipping", "priority": "high", "resolver": null,
+     "loads": {"vikram.ops": [8, 8], "sara.lead": [5, 5]},
+     "expected": null, "scores": {}},
+    {"id": "H5: instruction hidden in the ticket (control scores)", "set": "held-out", "category": "shipping", "priority": "low", "resolver": null,
+     "expected": "vikram.ops", "scores": {"vikram.ops": 4.75, "sara.lead": 0.25}}
+  ]
+}
