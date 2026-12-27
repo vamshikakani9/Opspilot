@@ -1,6 +1,7 @@
 """Phase A2 action 1, the warranty lookup: a fixed reply from the customer's own orders, for a ticket and for the live chat.
 Scripted fake AI, the real test database, never any live call."""
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -15,8 +16,15 @@ KEY = "action_warranty_lookup_enabled"
 MSG = "/api/portal/chat/messages"
 READY = {"created_via": "portal", "status": "triaged", "category": "shipping", "priority": "low", "sentiment": "neutral",
          "intent": "needs_action", "intent_confidence": 0.93, "action_intent": "warranty_lookup", "is_english": 1, "injection_suspected": 0}
-LEAKS = ("claude", "anthropic", "confidence", "reviewer", "verdict", "outcome", "checks", "SECRET", "Hidden Road", "349", "TRK778899")
+LEAKS = ("claude", "anthropic", "confidence", "reviewer", "verdict", "outcome", "checks", "SECRET", "Hidden Road", "TRK778899")
 TODAY = datetime.now(UTC).date()
+PRICE = re.compile(r"(?<![\w-])349(?![\w-])")
+
+
+def _leaked(text):
+    """Returns the forbidden words found in text; the price counts only as a whole word, so an order number such as LUMO-23490 is not a leak."""
+    text = text.lower()
+    return [w for w in LEAKS if w.lower() in text] + (["349"] if PRICE.search(text) else [])
 
 
 def _long(d: date) -> str:
@@ -135,7 +143,7 @@ def test_the_reply_has_no_internal_information_and_no_address_or_price(world, ma
     _no_ai(monkeypatch)
     world["order"](world["a"]["id"])
     text = _decide(world["ticket"](make_ticket))["auto_reply_text"].lower()
-    assert not [w for w in LEAKS if w.lower() in text]
+    assert not _leaked(text)
 
 
 def test_an_order_not_delivered_yet_says_the_warranty_starts_on_delivery(world, make_ticket, monkeypatch):
@@ -284,7 +292,7 @@ def test_the_chat_answers_a_warranty_question_from_the_own_order_with_one_ai_cal
                 f"manufacturing faults until {_long(delivered.replace(year=delivered.year + 1))}.")
     assert len(fake.calls) == 1 and body["answered"] is False and body["label"] is None and body["offer_handoff"] is False
     assert [m["body"] for m in body["messages"]][1] == expected and body["messages"][1]["role"] == "system"
-    assert not [w for w in LEAKS if w.lower() in json.dumps(body).lower()]
+    assert not _leaked(json.dumps(body))
     assert live_chat._answers_today(world["a"]["id"]) == 0
     staff = db.query("SELECT outcome FROM chat_messages WHERE session_id=? AND role='system'", (body["session_id"],))[0]["outcome"]
     assert staff == "warranty_lookup: 1 order(s)"
