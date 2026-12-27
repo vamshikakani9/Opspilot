@@ -15,6 +15,11 @@ htmlcov/
 node_modules/
 dist/
 
+# database backups
+*.bak
+*.mdf
+*.ldf
+
 # misc
 *.log
 
