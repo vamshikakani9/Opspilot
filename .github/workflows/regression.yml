@@ -181,11 +181,12 @@ jobs:
           path: reports/
           if-no-files-found: warn
 
-  # One summary comment on the PR, only when something failed. The Python step gets no token; only the last step posts.
+  # One comment on the PR: the failure report, or "all pass" if an earlier failure report exists (never a new comment
+  # when nothing ever failed). The Python step gets no token; only the last step posts.
   report:
     name: report
     needs: [backend, lint, frontend, website]
-    if: ${{ always() && github.event_name == 'pull_request' && contains(needs.*.result, 'failure') }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -209,11 +210,14 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python .github/scripts/regression_report.py reports reports/comment.md
       - name: Show it on the run summary
+        if: ${{ contains(needs.*.result, 'failure') }}
         run: cat reports/comment.md >> "$GITHUB_STEP_SUMMARY"
       # A pull request from a fork gets a read-only token and cannot comment; its report stays on the run summary.
       - name: Post or update the PR comment
         if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/github-script@v7
+        env:
+          ALL_PASS: ${{ !contains(needs.*.result, 'failure') }}
         with:
           script: |
             const fs = require('fs');
@@ -223,6 +227,10 @@ jobs:
             const issue_number = context.payload.pull_request.number;
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
             const mine = comments.find(c => c.user.type === 'Bot' && c.body.includes(marker));
+            if (process.env.ALL_PASS === 'true' && !mine) {
+              core.info('All checks pass and there is no earlier report comment: nothing to post.');
+              return;
+            }
             if (mine) {
               await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
             } else {

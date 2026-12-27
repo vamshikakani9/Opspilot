@@ -107,6 +107,8 @@ def render_items(items: list) -> list[str]:
 
 def build(reports: Path, needs: dict, run_url: str) -> str:
     """Assembles the whole comment: failed jobs, failures by feature, lint lines and the closing sentence."""
+    if not any((needs.get(job) or {}).get("result") == "failure" for job in JOBS):
+        return f"{MARKER}\n✅ All regression checks pass. Earlier failures are fixed.\n"
     status = load_status(reports)
     by_feature, unmapped = group_failures(reports)
     failed = failed_jobs(needs, status)

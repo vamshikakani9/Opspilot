@@ -1,8 +1,8 @@
 name: CI
 
+# Manual only: the automatic runs moved to regression.yml.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   lint-and-unit:
