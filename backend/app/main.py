@@ -45,6 +45,8 @@ from . import (
     live_chat,
     outbox,
     password_reset,
+    photo_check,
+    photo_routes,
     plan_actions,
     portal,
     reopen_flow,
@@ -122,6 +124,7 @@ app.include_router(portal.ops_router)  # customer accounts for the ops New ticke
 app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(auto_draft.router)   # BR-24 2b: the lead's auto-draft switch
 app.include_router(live_chat.router)   # live chat on Lumo: the lead's switch, the public config and the customer chat routes
+app.include_router(photo_routes.router)   # photo damage check: customer chat photo, photo files, staff confirm or override
 app.include_router(reviewer_agent.router)   # the lead's AI reviewer switch
 app.include_router(reopen_flow.router)   # the lead's AI follow-up switch
 app.include_router(password_reset.router)  # BR-27 A2: Forgot password and Reset password (public, customers only)
@@ -291,6 +294,7 @@ def get_ticket(tid: int, user: dict = OPS_USER):
             "attachments": attachments.for_ticket(tid),
             "customer_actions": plan_actions.for_ops(tid),
             "live_chat": live_chat.for_ticket(tid),
+            "photo_assessments": photo_check.for_ticket(tid),
             "notes": db.query("SELECT note AS text, created_at AS at FROM ticket_notes WHERE ticket_id=? ORDER BY id", (tid,)),
             # hints for the reviewer only: phrasing that looks like an attempt to instruct the AI
             "security_flags": untrusted.warnings(f"{rows[0]['subject']}\n{rows[0]['body']}")}

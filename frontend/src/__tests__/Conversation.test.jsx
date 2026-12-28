@@ -135,7 +135,7 @@ describe("the Live chat panel", () => {
       { id: 1, role: "customer", body: "Where is my order?", created_at: "2026-01-01T00:01:00", outcome: null },
       { id: 2, role: "ai", body: "It ships on Monday.", created_at: "2026-01-01T00:01:10", outcome: "answered: confidence 0.95; 2 sources; reviewer approved – matches the document" },
       { id: 3, role: "customer", body: "Refund my money", created_at: "2026-01-01T00:02:00", outcome: null },
-      { id: 4, role: "system", body: "I can't help with that here — our team can.", created_at: "2026-01-01T00:02:05", outcome: "handoff: own-money question" },
+      { id: 4, role: "system", body: "Our team can sort this out for you. Tap Create a ticket and we'll take it from here.", created_at: "2026-01-01T00:02:05", outcome: "handoff: own-money question" },
     ],
   };
 
@@ -144,7 +144,7 @@ describe("the Live chat panel", () => {
     const panel = convo.getByRole("region", { name: "Live chat" });
     expect(panel.textContent).toContain("Came from live chat · handed to our team at");
     const texts = within(panel).getAllByRole("listitem").map((li) => li.querySelector(".body").textContent);
-    expect(texts).toEqual(["Where is my order?", "It ships on Monday.", "Refund my money", "I can't help with that here — our team can."]);
+    expect(texts).toEqual(["Where is my order?", "It ships on Monday.", "Refund my money", "Our team can sort this out for you. Tap Create a ticket and we'll take it from here."]);
     expect(within(panel).getByText("Answered by the AI after the AI reviewer approved it")).toBeTruthy();
     expect(within(panel).getByText("Not answered by the AI: own-money question. The customer was offered a person")).toBeTruthy();
     expect(panel.textContent).not.toMatch(/claude|confidence|handoff:|answered:/i);

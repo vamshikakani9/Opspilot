@@ -123,6 +123,12 @@ def parse_chat_cap(raw: str | None) -> int:
 LIVE_CHAT_DAILY_CAP = parse_chat_cap(os.getenv("LIVE_CHAT_DAILY_CAP"))
 LIVE_CHAT_MAX_MESSAGE = 1000
 
+# Photo damage check: customer photos live on disk, outside any web root (default <repo>/data/uploads); only the path goes in the database.
+UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR") or Path(__file__).resolve().parents[2] / "data" / "uploads")
+PHOTO_DAILY_CAP = 3        # photo checks (AI looks at a photo) one customer may start per UTC day
+PHOTO_MAX_BYTES = 5 * 1024 * 1024
+PHOTO_LONG_EDGE = 1568     # photos are resized to at most this many pixels on the long side before the AI sees them
+
 SHOW_AI_REPLY_NOTE = os.getenv("SHOW_AI_REPLY_NOTE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 

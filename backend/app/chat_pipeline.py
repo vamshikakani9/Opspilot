@@ -19,7 +19,7 @@ TOOL_NAME = "record_chat_classification"
 FIELDS = ("category", "priority", "sentiment", "intent", "intent_confidence", "action_intent", "is_english", "injection_suspected")
 ACCOUNT_ACTIONS = ("password_reset", "plan_change", "address_change", "invoice_resend")
 # The one message for every reason the AI does not answer; the real reason stays with the team.
-HANDOFF = "I can't help with that here. Tap Create a ticket and our team will take it from here."
+HANDOFF = "Our team can sort this out for you. Tap Create a ticket and we'll take it from here."
 ACCOUNT_POINTER = "You can do that yourself on your Account page. Nothing is changed from this chat."
 CHAT_ACTOR = "live_chat"
 AI_LABEL = "Answered by our AI assistant"

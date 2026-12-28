@@ -32,6 +32,8 @@ TASKS: dict[str, TaskSettings] = {
     "ask_docs": TaskSettings(MODEL, max_tokens=3000, effort="low"),  # a short grounded answer: low effort keeps the first words fast
     "auto_draft": TaskSettings(MODEL, max_tokens=4000),  # BR-24 2b: same as draft; its own name so the daily automatic cap counts it
     # Live chat on Lumo: reads one chat message into intent, category, sentiment and the other fields the auto-reply checks use (same settings as triage).
+    # Photo damage check: one vision call that returns a strict assessment (about 150 tokens); the rest is room for thinking.
+    "photo_check": TaskSettings(MODEL, max_tokens=2000, effort="low"),
     "chat_classify": TaskSettings(MODEL, max_tokens=2000, effort="low"),
     # The reviewer agent: a short JSON verdict (about 100 tokens); the rest of the budget is room for thinking. Its model is REVIEWER_MODEL.
     "reviewer": TaskSettings(REVIEWER_MODEL, max_tokens=2000, effort="low"),

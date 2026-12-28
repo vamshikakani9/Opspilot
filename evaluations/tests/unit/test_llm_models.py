@@ -14,7 +14,7 @@ def test_every_task_has_a_model_with_known_pricing():
 
 
 def test_every_task_uses_the_configured_model():
-    assert set(models.TASKS) == {"triage", "auto_triage", "auto_reply", "auto_draft", "draft", "analytics", "ask_docs", "reviewer", "chat_classify"}
+    assert set(models.TASKS) == {"triage", "auto_triage", "auto_reply", "auto_draft", "draft", "analytics", "ask_docs", "reviewer", "chat_classify", "photo_check"}
     assert {s.model for t, s in models.TASKS.items() if t != "reviewer"} == {MODEL}   # the reviewer has its own model setting
     assert models.TASKS["reviewer"].model == REVIEWER_MODEL
 

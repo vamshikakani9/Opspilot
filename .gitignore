@@ -25,3 +25,6 @@ dist/
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# customer photos (damage check): never commit uploads
+data/uploads/

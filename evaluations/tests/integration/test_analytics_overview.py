@@ -29,7 +29,7 @@ def test_it_needs_a_signed_in_ops_lead(anon_api, api, customer_api):
 def test_it_returns_the_four_datasets(lead_api):
     """The body has categories, how tickets were handled, open per team member and seven days."""
     body = _get(lead_api)
-    assert set(body) == {"total_tickets", "categories", "handled", "closed_without_reply", "open_by_member", "per_day"}
+    assert set(body) == {"total_tickets", "categories", "handled", "closed_without_reply", "open_by_member", "per_day", "photo_checks"}
     assert [h["name"] for h in body["handled"]] == ["Answered by AI", "Self-service", "Handled by a person"]
     assert {c["name"] for c in body["categories"]} <= set(analytics_overview.CATEGORIES)
     assert body["open_by_member"][-1]["name"] == "Unassigned"

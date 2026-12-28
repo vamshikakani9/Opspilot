@@ -31,7 +31,12 @@ SQL_PER_DAY = (
     "SELECT CAST(created_at AS DATE) AS day, COUNT(*) AS n FROM tickets "
     "WHERE created_at >= DATEADD(DAY, -6, CAST(SYSUTCDATETIME() AS DATE)) GROUP BY CAST(created_at AS DATE)")
 SQL_TODAY = "SELECT CAST(SYSUTCDATETIME() AS DATE) AS today"
-QUERIES = (SQL_CATEGORIES, SQL_HANDLED, SQL_OPEN_BY_MEMBER, SQL_UNASSIGNED, SQL_PER_DAY, SQL_TODAY)
+# Photo checks: counts only, from a view that exposes no customer, photo or wording (usable = a photo the AI could judge).
+SQL_PHOTO = ("SELECT COUNT(*) AS checks, SUM(CASE WHEN image_quality = 'good' THEN 1 ELSE 0 END) AS usable, "
+             "SUM(CASE WHEN image_quality = 'good' AND likely_cause = 'manufacturing_defect' THEN 1 ELSE 0 END) AS defect, "
+             "SUM(CASE WHEN status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed, SUM(CASE WHEN status = 'overridden' THEN 1 ELSE 0 END) AS overridden "
+             "FROM photo_check_stats_v")
+QUERIES = (SQL_CATEGORIES, SQL_HANDLED, SQL_OPEN_BY_MEMBER, SQL_UNASSIGNED, SQL_PER_DAY, SQL_TODAY, SQL_PHOTO)
 
 
 def _run_all(queries: tuple[str, ...]) -> list[list[dict]]:
@@ -54,10 +59,21 @@ def _run_all(queries: tuple[str, ...]) -> list[list[dict]]:
     return out
 
 
+def _pct(part: int, whole: int) -> int | None:
+    """Returns part as a whole-number percent of whole, or None when there is nothing to divide by."""
+    return round(100 * part / whole) if whole else None
+
+
+def photo_checks(row: dict) -> dict:
+    """Shapes the Photo checks tile: how many checks, the share that looked like a manufacturing defect, and staff decisions (confirmed vs overridden)."""
+    n, usable, defect, ok, no = (int(row[k] or 0) for k in ("checks", "usable", "defect", "confirmed", "overridden"))
+    return {"count": n, "pct_defect": _pct(defect, usable), "decided": ok + no, "pct_confirmed": _pct(ok, ok + no), "pct_overridden": _pct(no, ok + no)}
+
+
 def build() -> dict:
     """Builds the overview datasets (categories, how handled, open per team member, tickets per day) with plain names.
     "Handled by a person" counts only tickets with a sent human reply; tickets closed with none are returned as closed_without_reply."""
-    cats, handled, members, unassigned, per_day, today = _run_all(QUERIES)
+    cats, handled, members, unassigned, per_day, today, photo = _run_all(QUERIES)
     by_cat = {c: 0 for c in CATEGORIES}
     for r in cats:
         name = str(r["category"]).strip().title()
@@ -75,6 +91,7 @@ def build() -> dict:
         "closed_without_reply": how["closed"],   # resolved with no sent reply (for example closed by the lead): in the API only, not in the chart
         "open_by_member": [{"name": r["name"], "count": r["n"]} for r in members] + [{"name": "Unassigned", "count": unassigned[0]["n"]}],
         "per_day": [{"day": d, "count": counts.get(d, 0)} for d in days],
+        "photo_checks": photo_checks(photo[0]),
     }
 
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
 import { suggest, TOPICS } from "../content.js";
@@ -10,6 +10,9 @@ export function composeBody(description, orderNumber) {
   return extra.length ? `${description.trim()}\n\n${extra.join("\n")}` : description.trim();
 }
 
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const PHOTO_MAX = 5 * 1024 * 1024;
+
 /** The ticket form (sign-in required): subject, description, optional order number and category; then a confirmation with the number. */
 export default function RaiseTicket() {
   const [f, setF] = useState({ subject: "", description: "", order: "", topic: "" });
@@ -17,6 +20,34 @@ export default function RaiseTicket() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const [hints, setHints] = useState([]);
+  const [photoOn, setPhotoOn] = useState(false);
+  const [photo, setPhoto] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [tick, setTick] = useState(false);
+  const picker = useRef(null);
+  // Offers the photo picker only while the lead has Photo damage check switched on.
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => api.chatConfig()).then((c) => live && setPhotoOn(Boolean(c && c.photo_check))).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  /** Checks the chosen photo's type and size, then keeps it with a preview for the thumbnail. */
+  function pickPhoto(file) {
+    if (!file) return;
+    if (!PHOTO_TYPES.includes(file.type)) return setError("Please choose a JPEG, PNG or WebP photo.");
+    if (file.size > PHOTO_MAX) return setError("That photo is too large. Please choose one under 5 MB.");
+    setError("");
+    if (preview) URL.revokeObjectURL(preview);
+    setPreview(URL.createObjectURL(file));
+    setPhoto(file);
+  }
+  /** Removes the chosen photo and its consent tick. */
+  function dropPhoto() {
+    if (preview) URL.revokeObjectURL(preview);
+    setPhoto(null);
+    setPreview("");
+    setTick(false);
+  }
   // After 3 or more characters of the subject, wait a moment and then offer up to 3 matching help guides (local search, no AI call).
   useEffect(() => {
     const timer = setTimeout(() => setHints(suggest(f.subject)), 300);
@@ -30,9 +61,10 @@ export default function RaiseTicket() {
     setError("");
     if (!f.subject.trim()) return setError("Add a short subject so we can find your ticket later.");
     if (f.description.trim().length < 10) return setError("Tell us a little more (at least 10 characters).");
+    if (photo && !tick) return setError("Please tick \"Let our AI look at this photo\" to send it.");
     setBusy(true);
     try {
-      setDone(await api.createTicket({ subject: f.subject.trim(), body: composeBody(f.description, f.order), category: f.topic }));
+      setDone(await api.createTicket({ subject: f.subject.trim(), body: composeBody(f.description, f.order), category: f.topic, ...(photo ? { photo, photoAllowAi: tick } : {}) }));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -81,6 +113,19 @@ export default function RaiseTicket() {
           <textarea id="rd" rows={6} maxLength={4000} value={f.description} onChange={set("description")} required />
           <label htmlFor="ro">Order number <span className="opt">(optional)</span></label>
           <input id="ro" value={f.order} onChange={set("order")} />
+          {photoOn && (
+            <>
+              <label htmlFor="rp">Photo of the damage <span className="opt">(optional)</span></label>
+              <input id="rp" ref={picker} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { pickPhoto(e.target.files && e.target.files[0]); e.target.value = ""; }} />
+              {photo && (
+                <div className="photo-pick">
+                  <div className="chat-thumb"><img src={preview} alt="Your photo, ready to send" /><button type="button" aria-label="Remove photo" onClick={dropPhoto}>×</button></div>
+                  <label className="photo-consent"><input type="checkbox" checked={tick} onChange={(e) => setTick(e.target.checked)} />Let our AI look at this photo</label>
+                </div>
+              )}
+              <p className="hint">JPEG, PNG or WebP, up to 5 MB. One photo.</p>
+            </>
+          )}
           {error && <p role="alert" className="err">{error}</p>}
           <button className="pill p-ink" type="submit" disabled={busy}>{busy ? "Sending…" : "Send ticket"}</button>
         </form>

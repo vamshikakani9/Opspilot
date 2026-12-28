@@ -18,17 +18,17 @@ def _columns(table: str) -> dict[str, dict]:
 
 
 def test_chat_sessions_has_the_planned_columns():
-    """The session table has id, owner, status, the ticket link (null until handed over) and both times."""
+    """The session table has id, owner, status, the ticket link (null until handed over) and both times, and the photo-consent flag."""
     cols = _columns("chat_sessions")
-    assert set(cols) == {"id", "customer_user_id", "status", "ticket_id", "created_at", "last_at"}
+    assert set(cols) == {"id", "customer_user_id", "status", "ticket_id", "created_at", "last_at", "photo_consent"}
     assert [n for n, c in cols.items() if c["nullable"]] == ["ticket_id"]
 
 
 def test_chat_messages_has_the_planned_columns():
-    """The message table has the public columns and the three staff-only ones, all of which accept NULL."""
+    """The message table has the public columns and the three staff-only ones and the optional photo link, all of which accept NULL."""
     cols = _columns("chat_messages")
-    assert set(cols) == {"id", "session_id", "role", "body", "created_at", "outcome", "held_draft", "sources"}
-    assert {n for n, c in cols.items() if c["nullable"]} == {"outcome", "held_draft", "sources"}
+    assert set(cols) == {"id", "session_id", "role", "body", "created_at", "outcome", "held_draft", "sources", "photo_id"}
+    assert {n for n, c in cols.items() if c["nullable"]} == {"outcome", "held_draft", "sources", "photo_id"}
 
 
 def test_status_and_role_only_accept_the_allowed_words():
