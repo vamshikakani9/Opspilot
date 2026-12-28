@@ -109,6 +109,25 @@ def test_reasons_are_grouped_with_other_always_visible():
     assert h.group_reason("AI auto-reply is switched off", cfg.HANDOFF_GROUPS) == "AI auto-reply switched off"
 
 
+REAL_HOLDS = [
+    ("The reply is accurate and promises nothing, but its wording is choppy and repetitive.", "Tone or sign-off"),
+    ("The reply is accurate and makes no promise, though it reads as robotic and awkward.", "Tone or sign-off"),
+    ("The reply never says what the customer should do next.", "Does not answer the question"),
+    ("It explains the policy but does not tell the customer the next step.", "Does not answer the question"),
+    ("The reply gives a specific delivery date, which counts as a date promise, and adds a UI line that is not in the sources.", "Promise, offer or money"),
+    ("The reply gives a specific delivery date to the customer, which counts as a date promise even though it comes from the order record, and it adds an unsupported line about buttons below the reply.", "Promise, offer or money"),
+    ("It does not promise a refund and gives no guarantee, but states opening hours that are not in the document.", "A fact is not in the sources"),
+    ("The reply promises a refund the documents do not allow.", "Promise, offer or money"),
+    ("The reviewer could not check this reply (timeout).", "Reviewer could not check"),
+]
+
+
+@pytest.mark.parametrize(("reason", "group"), REAL_HOLDS)
+def test_real_hold_reasons_land_in_the_right_group_including_negations(reason, group):
+    """Negated promises are not promises; tone words and 'next step' wording have their own groups; date promises are promises."""
+    assert h.group_reason(reason, cfg.HOLD_GROUPS) == group
+
+
 # ------------------------------------------------------------------ the metrics
 def test_empty_data_gives_no_values_and_no_errors_for_every_metric():
     """Nothing loaded: every value is None (not 0 and not a crash), every sample is 0, every light is grey."""

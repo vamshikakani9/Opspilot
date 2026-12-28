@@ -261,7 +261,7 @@ describe("Signing in and roles", () => {
   });
 
   it("shows AI Health under Insights to a specialist as well as the lead, and it opens read-only with no controls", async () => {
-    api.aiHealth = vi.fn().mockResolvedValue({ period: "7d", label: "Last 7 days (UTC)", min_sample: 10, summary: "Not enough data yet to judge the AI", attention: [], empty: true, measuring_since: null, tiles: [], by_version: [], hold_reasons: [], handoff_reasons: [], response_times: [] });
+    api.aiHealth = vi.fn().mockResolvedValue({ period: "7d", label: "Last 7 days (UTC)", min_sample: 10, summary: "Not enough data yet to judge the AI", attention: [], empty: true, measuring_since: null, tiles: [], waiting: [], by_version: [], hold_reasons: [], handoff_reasons: [], response_times: [] });
     api.me.mockResolvedValue(SPECIALIST);
     const { unmount } = render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "AI Health" }));

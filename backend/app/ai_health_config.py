@@ -6,7 +6,6 @@ import re
 MIN_SAMPLE = 10          # fewer cases than this in a period: the light is grey ("Not enough data yet"), never red or green
 PERIODS = {"today": 1, "7d": 7, "30d": 30}   # days in each period (UTC); "today" is the UTC day so far
 PERIOD_LABELS = {"today": "Today (UTC)", "7d": "Last 7 days (UTC)", "30d": "Last 30 days (UTC)"}
-TREND_MIN_DAYS = 7       # the trend line always covers at least this many days
 EXAMPLES_LIMIT = 25      # rows shown when a tile is clicked
 
 # direction: "lower" means a smaller number is better. amber/red are the edges: lower-is-better goes amber above `amber` and red above `red`;
@@ -45,13 +44,17 @@ THRESHOLDS = {
 # Why the reviewer held a reply, grouped by what its reason says. First match wins; anything else is "Other" (always shown).
 HOLD_GROUPS = (
     ("Reviewer could not check", re.compile(r"could not be read|could not check|incomplete|unknown verdict|timed? ?out|unavailable|\berror\b", re.I)),
-    ("A fact is not in the sources", re.compile(r"not (?:in|found in|supported|stated|mentioned)|invented|unsupported|not supported|source|made up|not (?:given|provided)|hours|date", re.I)),
-    ("Promise, offer or money", re.compile(r"refund|promis|guarantee|credit|offer|exception|replacement|compensat|money|commit", re.I)),
+    ("Does not answer the question", re.compile(r"does not answer|doesn'?t answer|not answer|unrelated|off.?topic|next steps?|(?:what|how) (?:the customer |they |to )?(?:should|can|could|needs? to|to) (?:do|proceed)|should do next|do next|"
+                                                 r"(?:never|does not|doesn'?t|fails? to) (?:says?|tells?|explains?|mentions?|states?|gives?)|leaves? the customer|ignores", re.I)),
+    ("Promise, offer or money", re.compile(r"refund|promis|guarantee|credit|\boffer|exception|replacement|compensat|money|commit|delivery date|date promise|specific date", re.I)),
     ("Internal information", re.compile(r"internal|confidence|priority|staff|assignee|analysis|prompt|how it was", re.I)),
     ("Customer upset or wants a person", re.compile(r"upset|angry|anger|frustrat|distress|complain|manager|legal|wants? (?:a|to speak)|person", re.I)),
-    ("Tone or sign-off", re.compile(r"tone|polite|brand|signed|signature|sign-?off|rude", re.I)),
-    ("Does not answer the question", re.compile(r"does not answer|doesn'?t answer|not answer|unrelated|off.?topic|ask|question", re.I)),
+    ("A fact is not in the sources", re.compile(r"not (?:in|found in|supported|stated|mentioned)|invented|unsupported|not supported|source|made up|not (?:given|provided)|hours", re.I)),
+    ("Tone or sign-off", re.compile(r"tone|polite|brand|signed|signature|sign-?off|rude|choppy|repetitive|repetition|robotic|awkward|natural|stilted|stiff|clunky|curt|abrupt|grammar", re.I)),
 )
+# Phrases saying a reply does NOT promise or offer something; cut out before grouping so "promises nothing" is not read as a promise.
+NEGATED = re.compile(r"(?:\b(?:no|nothing|without|never|not|n't)\W+(?:\w+\W+){0,2}?(?:promis\w*|offer\w*|refund\w*|guarantee\w*|commit\w*|credit\w*|compensat\w*|exception\w*)(?:\W+(?:an?|any|the)\W+\w+)?)|"
+                     r"(?:(?:promis|offer|guarantee|commit|refund)\w*\s+(?:nothing|no\b|nobody|neither))|(?:nothing\s+(?:is\s+)?(?:promised|offered|guaranteed|committed))", re.I)
 # Why the AI handed a case to a person, grouped from the stored reason text. First match wins.
 HANDOFF_GROUPS = (
     ("AI auto-reply switched off", re.compile(r"switched off|is off|disabled", re.I)),

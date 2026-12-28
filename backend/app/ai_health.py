@@ -41,8 +41,10 @@ def light(key: str, value: float | None, sample: int) -> str:
 
 
 def group_reason(text: str, groups: tuple) -> str:
-    """Puts a stored reason into the first matching group of ai_health_config, or "Other"."""
-    return next((name for name, rx in groups if rx.search(text or "")), "Other")
+    """Puts a stored reason into the first matching group of ai_health_config, or "Other".
+    Negated phrases ("promises nothing", "no promise") are cut out first so they do not count as the thing they deny."""
+    text = cfg.NEGATED.sub(" ", text or "")
+    return next((name for name, rx in groups if rx.search(text)), "Other")
 
 
 def version_of(prompts: str | None, name: str) -> str:
@@ -342,34 +344,24 @@ def by_version(d: dict, a: datetime, b: datetime) -> list[dict]:
 
 
 # ------------------------------------------------------------------ the page
-def daily(d: dict, end: datetime, days: int) -> list[tuple[str, dict]]:
-    """Computes every metric for each of the last `days` UTC days ending at `end`, once, for the small trend lines."""
-    midnight = end.replace(hour=0, minute=0, second=0, microsecond=0)
-    out = []
-    for i in range(days - 1, -1, -1):
-        a = midnight - timedelta(days=i)
-        out.append((a.date().isoformat(), compute(d, a, min(a + timedelta(days=1), end), 1)))
-    return out
-
-
 def change(cur: float | None, prev: float | None) -> float | None:
     """Returns the change from the previous period (points, dollars or seconds), or None when either side has no value."""
     return round(cur - prev, 2) if cur is not None and prev is not None else None
 
 
 def build(period: str = "7d", now: datetime | None = None) -> dict:
-    """Builds the whole page: a one-line summary, a tile per metric with light, change and trend, the prompt-version table, top reasons and response times."""
+    """Builds the whole page: a one-line summary, a tile for each metric that has enough cases (the rest are listed as waiting), the prompt-version table, top reasons and response times."""
     w = window(period, now)
-    span = max(cfg.TREND_MIN_DAYS, w["days"])
-    d = load(min(w["prev_start"], w["end"] - timedelta(days=span)), w["end"])
-    cur, prev, days = compute(d, w["start"], w["end"], w["days"]), compute(d, w["prev_start"], w["start"], w["days"]), daily(d, w["end"], span)
-    tiles = []
+    d = load(w["prev_start"], w["end"])
+    cur, prev = compute(d, w["start"], w["end"], w["days"]), compute(d, w["prev_start"], w["start"], w["days"])
+    tiles, waiting = [], []
     for key, t in cfg.THRESHOLDS.items():
         c, p = cur[key], prev[key]
-        tiles.append({"key": key, "label": t["label"], "group": t["group"], "unit": t["unit"], "what": t["what"], "value": c["value"], "sample": c["sample"], "num": c.get("num"),
-                      "light": light(key, c["value"], c["sample"]), "previous": p["value"], "change": change(c["value"], p["value"]),
-                      "threshold": {"direction": t["direction"], "amber": t["amber"], "red": t["red"]}, "detail": {k: v for k, v in c.items() if k not in ("value", "sample", "num")},
-                      "trend": [{"day": day, "value": m[key]["value"], "sample": m[key]["sample"]} for day, m in days]})
+        small = p["sample"] < cfg.MIN_SAMPLE
+        tile = ({"key": key, "label": t["label"], "group": t["group"], "unit": t["unit"], "what": t["what"], "value": c["value"], "sample": c["sample"], "num": c.get("num"),
+                      "light": light(key, c["value"], c["sample"]), "previous": None if small else p["value"], "previous_small": small, "change": None if small else change(c["value"], p["value"]),
+                      "threshold": {"direction": t["direction"], "amber": t["amber"], "red": t["red"]}, "detail": {k: v for k, v in c.items() if k not in ("value", "sample", "num")}})
+        (waiting if tile["light"] == "grey" else tiles).append(tile)
     lit = [t for t in tiles if t["light"] in ("green", "amber", "red")]
     bad = [t for t in lit if t["light"] in ("amber", "red")]
     summary = ("Not enough data yet to judge the AI" if not lit else "AI is healthy" if not bad else f"{len(bad)} metric{'s' if len(bad) != 1 else ''} need{'s' if len(bad) == 1 else ''} attention")
@@ -377,8 +369,9 @@ def build(period: str = "7d", now: datetime | None = None) -> dict:
     ho, _ = handoffs(d, w["start"], w["end"])
     return {"period": period, "label": cfg.PERIOD_LABELS[period], "from": w["start"].isoformat(), "to": w["end"].isoformat(), "min_sample": cfg.MIN_SAMPLE, "summary": summary,
             "attention": [t["key"] for t in bad], "measuring_since": d["since"].date().isoformat() if d["since"] else None, "tiles": tiles,
+            "waiting": [{"key": t["key"], "label": t["label"], "group": t["group"]} for t in waiting],
             "by_version": by_version(d, w["start"], w["end"]), "hold_reasons": top_reasons(holds, cfg.HOLD_GROUPS), "handoff_reasons": top_reasons([h["reason"] for h in ho], cfg.HANDOFF_GROUPS),
-            "response_times": feature_speed(d, w["start"], w["end"]), "empty": not any(t["sample"] for t in tiles)}
+            "response_times": feature_speed(d, w["start"], w["end"]), "empty": not any(t["sample"] for t in tiles + waiting)}
 
 
 def _rows_for(metric: str, d: dict, a: datetime, b: datetime) -> list[dict]:

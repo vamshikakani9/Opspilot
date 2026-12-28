@@ -45,7 +45,7 @@ def test_both_ops_roles_can_read_the_page_and_the_drill_down_and_nobody_else(api
     """The lead and an ops specialist get the page; a customer gets 403 and a signed-out visitor 401; a bad period or metric is a 422."""
     for client in (api, lead_api):
         r = client.get("/api/ai-health?period=7d")
-        assert r.status_code == 200 and {t["key"] for t in r.json()["tiles"]} == set(ai_health.cfg.THRESHOLDS) and r.json()["label"] == "Last 7 days (UTC)"
+        assert r.status_code == 200 and {t["key"] for t in r.json()["tiles"] + r.json()["waiting"]} == set(ai_health.cfg.THRESHOLDS) and r.json()["label"] == "Last 7 days (UTC)"
         assert client.get("/api/ai-health/examples?metric=reviewer_hold_rate&period=today").status_code == 200
     assert customer_api.get("/api/ai-health").status_code == 403 and customer_api.get("/api/ai-health/examples?metric=error_rate").status_code == 403
     assert anon_api.get("/api/ai-health").status_code == 401 and anon_api.get("/api/ai-health/examples?metric=error_rate").status_code == 401
@@ -77,12 +77,14 @@ def test_the_page_is_built_from_the_rows_with_counts_lights_and_reasons(seeded):
     usage("draft", 0.0, status="error", error="Overloaded")
     page = ai_health.build("7d", NOW)
     t = {x["key"]: x for x in page["tiles"]}
-    assert (t["reviewer_hold_rate"]["num"], t["reviewer_hold_rate"]["sample"], t["reviewer_hold_rate"]["value"], t["reviewer_hold_rate"]["light"]) == (1, 4, 25.0, "grey")
+    assert "reviewer_hold_rate" not in t and {"key": "reviewer_hold_rate", "label": "Reviewer holds", "group": "Quality"} in page["waiting"]   # 4 reviews: too few to show
+    assert all(x["light"] != "grey" for x in page["tiles"]) and not {x["key"] for x in page["tiles"]} & {w["key"] for w in page["waiting"]}
+    assert t["error_rate"]["previous_small"] is True and t["error_rate"]["change"] is None and t["error_rate"]["previous"] is None   # nothing in the previous period
     assert (t["error_rate"]["num"], t["error_rate"]["sample"]) == (1, 13) and t["error_rate"]["light"] == "red" and t["latency_p95"]["value"] == 12.0
     assert t["cost_per_ticket"]["sample"] == 12 and t["cache_hit_rate"]["light"] == "info" and t["cache_hit_rate"]["num"] == 300
     assert page["hold_reasons"][0]["reason"] == "Promise, offer or money" and page["empty"] is False
     assert {"feature": "auto_reply", "calls": 12, "errors": 0, "median_s": 6.5, "p95_s": 12.0} in page["response_times"]
-    assert all(len(x["trend"]) == 7 for x in page["tiles"]) and page["by_version"][0]["version"] == "v2"
+    assert not any("trend" in x for x in page["tiles"]) and page["by_version"][0]["version"] == "v2"
     assert ai_health.build("today", datetime(2027, 3, 15, 9, 0))["empty"] is True
 
 
@@ -92,6 +94,7 @@ def test_a_period_with_enough_cases_turns_red_and_the_summary_counts_it(seeded):
         log("reviewer_held" if i % 2 else "reviewer_approved", json.dumps({"prompts": "reviewer_system:v2"}), "Reviewer agent: held – x" if i % 2 else "Reviewer agent: approved – ok", ticket=i)
     page = ai_health.build("today", NOW)
     tile = next(x for x in page["tiles"] if x["key"] == "reviewer_hold_rate")
+    assert "reviewer_hold_rate" not in [w["key"] for w in page["waiting"]]
     assert tile["light"] == "red" and tile["value"] == 50.0 and page["summary"] == "1 metric needs attention" and page["attention"] == ["reviewer_hold_rate"]
 
 
@@ -217,3 +220,20 @@ def test_the_draft_request_differs_from_before_only_by_the_cache_marker(make_tic
         assert call["tools"] == agent.AGENT_TOOLS and "tool_choice" not in call
     assert json.dumps(agent.cached_system(system_text)).count("cache_control") == 1
     assert "cache_control" not in json.dumps(fake.calls[0]["messages"]) and "cache_control" not in json.dumps(agent.AGENT_TOOLS)
+
+
+def test_a_previous_period_with_enough_cases_gives_a_change_and_a_small_one_does_not(seeded):
+    """Twelve reviews today against twelve yesterday show a change; against three yesterday the change is withheld and flagged as too small."""
+    prompts = json.dumps({"prompts": "reviewer_system:v2"})
+    for i in range(12):
+        log("reviewer_held" if i < 3 else "reviewer_approved", prompts, "Reviewer agent: held – x" if i < 3 else "Reviewer agent: approved – ok", ticket=i)
+    for day, n, held in (("2027-03-09 12:00:00", 12, 6), ):
+        for i in range(n):
+            db.execute("INSERT audit_log (created_at, actor, action, detail, ticket_id, outcome) VALUES (?, 'test', ?, ?, 1, ?)", (day, "reviewer_held" if i < held else "reviewer_approved", prompts, "Reviewer agent: held – x" if i < held else "ok"))
+    tile = next(x for x in ai_health.build("today", NOW)["tiles"] if x["key"] == "reviewer_hold_rate")
+    assert tile["previous_small"] is False and tile["previous"] == 50.0 and tile["change"] == -25.0
+    db.execute("DELETE FROM audit_log WHERE created_at >= '2027-03-09' AND created_at < '2027-03-10' AND action LIKE 'reviewer_%'")
+    for _ in range(3):
+        db.execute("INSERT audit_log (created_at, actor, action, detail, ticket_id, outcome) VALUES ('2027-03-09 12:00:00', 'test', 'reviewer_held', ?, 1, 'x')", (prompts,))
+    tile = next(x for x in ai_health.build("today", NOW)["tiles"] if x["key"] == "reviewer_hold_rate")
+    assert tile["previous_small"] is True and tile["change"] is None and tile["previous"] is None
