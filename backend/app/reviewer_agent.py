@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api", tags=["reviewer"])
 LEAD_USER = Depends(auth.require_lead)
 ACTOR = "reviewer"
 SETTING_KEY = "reviewer_enabled"
-MAX_REASON = 200
+MAX_REASON = 300
 # Lines the system adds to a reply (the footer code appends; the portal shows the note). They are not the AI's claims, so the reviewer never sees them.
 FIXED_LINES = (config.AUTO_REPLY_FOOTER, "Answered instantly by our AI assistant")
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
@@ -70,9 +70,16 @@ def put_setting(body: SettingIn, user: dict = LEAD_USER):
 
 
 # ------------------------------------------------------------------ the review
+def _cut(text: str, limit: int) -> str:
+    """Shortens text to the limit at a word boundary and adds an ellipsis, so a reason never ends mid-word."""
+    if len(text) <= limit:
+        return text
+    return text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+
+
 def _hold(reason: str, issues: list[str] | None = None) -> dict:
     """Builds a hold verdict (also what every failure turns into)."""
-    return {"verdict": "hold", "reason": reason[:MAX_REASON], "issues": issues or []}
+    return {"verdict": "hold", "reason": _cut(reason, MAX_REASON), "issues": issues or []}
 
 
 def parse(raw: str) -> dict:
@@ -87,7 +94,7 @@ def parse(raw: str) -> dict:
     issues = data.get("issues", [])
     if not isinstance(reason, str) or not reason.strip() or not isinstance(issues, list) or not all(isinstance(i, str) for i in issues):
         return _hold("the reviewer's answer was incomplete")
-    reason = redaction.redact_pii(reason).strip()[:MAX_REASON]
+    reason = _cut(redaction.redact_pii(reason).strip(), MAX_REASON)
     issues = [redaction.redact_pii(i).strip()[:MAX_REASON] for i in issues][:6]
     if data["verdict"] == "send" and issues:
         return _hold(reason, issues)

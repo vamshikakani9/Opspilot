@@ -164,6 +164,54 @@ def test_photo_replies_do_not_use_up_the_days_chat_answers(world, monkeypatch):
     assert live_chat._answers_today(world["a"]["id"]) == 0
 
 
+def test_a_photo_that_does_not_match_what_the_customer_wrote_says_what_is_seen_and_hands_over_with_a_note_for_staff(world, monkeypatch, api):
+    """'Frame cracked' with a photo of a cracked lens: the reply says what is seen and offers Create a ticket with no cover claim; staff see the mismatch note on the ticket."""
+    _ai(monkeypatch, assess(damage_type="a crack", location="left lens near the hinge", matches_customer_description="no"), verdict())
+    r = _send(world, msg="my frame is cracked").json()
+    reply = r["messages"][1]["body"]
+    assert "In your photo I can see a crack on the left lens near the hinge" in reply and "Create a ticket" in reply and "covered" not in reply and "limited warranty" not in reply
+    assert r["offer_handoff"] is True
+    tid = world["client"].post(f"/api/portal/chat/sessions/{r['session_id']}/handoff").json()["ticket_id"]
+    card = api.get(f"/api/tickets/{tid}").json()["photo_assessments"][0]
+    assert card["suggested_next_step"].startswith("Check first: the photo may not match what the customer described.")
+
+
+def test_with_no_words_the_match_is_ignored_even_if_the_ai_says_no(world, monkeypatch):
+    """A photo alone cannot mismatch anything: the normal reply with the warranty line is given."""
+    _ai(monkeypatch, assess(matches_customer_description="no"), verdict())
+    reply = _send(world, msg="").json()["messages"][1]["body"]
+    assert "limited warranty covers manufacturing faults until" in reply
+
+
+def test_an_order_not_delivered_yet_never_says_so_in_the_photo_reply(world, monkeypatch):
+    """With only an undelivered order the warranty sentence is left out and the team is said to check the order details; the stored warranty is empty."""
+    db.execute("UPDATE orders SET status='shipped', delivered_at=NULL WHERE customer_id=?", (world["a"]["id"],))
+    _ai(monkeypatch, assess(), verdict())
+    reply = _send(world).json()["messages"][1]["body"]
+    assert "not been delivered" not in reply and "warranty" not in reply.lower() and ("check your order details" in reply or "details of your order" in reply)
+    assert "Create a ticket" in reply
+    assert db.query("SELECT a.warranty FROM photo_assessments a JOIN damage_photos p ON p.id=a.photo_id WHERE p.customer_user_id=?", (world["a"]["id"],))[0]["warranty"] is None
+
+
+def test_a_photo_sent_without_words_is_shown_with_no_caption(world, monkeypatch):
+    """The stored and returned customer message has an empty body, not an invented caption; the team's transcript still notes the photo."""
+    _ai(monkeypatch, assess(), verdict())
+    r = _send(world, msg="").json()
+    assert r["messages"][0]["body"] == "" and r["messages"][0]["photo_id"] and "Photo of my glasses" not in json.dumps(r)
+    tid = world["client"].post(f"/api/portal/chat/sessions/{r['session_id']}/handoff").json()["ticket_id"]
+    assert chat_transcript.for_ticket(tid).count("Customer: [the customer attached a photo]") == 1
+
+
+def test_a_long_reviewer_reason_is_kept_whole_or_cut_at_a_word_with_an_ellipsis(world, monkeypatch, api):
+    """The reason shown on the assessment card is never cut mid-word."""
+    long = "The reply mentions a warranty period but the record " + "shows something different about damage and the customer. " * 8
+    _ai(monkeypatch, assess(), verdict(json.dumps({"verdict": "hold", "reason": long, "issues": []})))
+    sid = _send(world).json()["session_id"]
+    tid = world["client"].post(f"/api/portal/chat/sessions/{sid}/handoff").json()["ticket_id"]
+    reason = api.get(f"/api/tickets/{tid}").json()["photo_assessments"][0]["reviewer"]["reason"]
+    assert reason.endswith("…") and len(reason) <= 300 and reason[:-1] in long and long[len(reason) - 1] == " "
+
+
 # ------------------------------------------------------------------ unusable photos
 def test_a_blurry_photo_asks_for_a_clearer_one_and_after_two_tries_hands_over(world, monkeypatch):
     """The first unusable photo asks for a clearer one, the second hands over with Create a ticket and no claim; no reply says anything about cover."""

@@ -13,6 +13,6 @@
   "reviewer_system": "v2",
   "reviewer_user": "v1",
   "chat_classify": "v2",
-  "photo_check_system": "v1",
+  "photo_check_system": "v2",
   "photo_check_user": "v1"
 }

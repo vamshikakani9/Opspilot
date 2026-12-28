@@ -51,7 +51,7 @@ function Bubble({ m }) {
   return (
     <div className={`chat-msg ${mine ? "chat-mine" : "chat-theirs"}`}>
       {(m.preview || m.photo_id) && <img className="chat-photo" src={m.preview || `/api/portal/photos/${m.photo_id}`} alt="Your photo" />}
-      <p>{m.body}</p>
+      {m.body && <p>{m.body}</p>}
       {m.role === "ai" && <small className="chat-ai-line">{AI_LINE}</small>}
     </div>
   );
@@ -113,7 +113,7 @@ function Panel({ onClose, photoOn }) {
   const sendPhoto = useCallback(async () => {
     const file = shot.photo;
     const body = text.trim();
-    const temp = { id: `tmp-${Date.now()}`, role: "customer", body: body || "Photo of my glasses", preview: shot.preview };
+    const temp = { id: `tmp-${Date.now()}`, role: "customer", body, preview: shot.preview };
     setProblem("");
     setSending(true);
     setChecking(true);

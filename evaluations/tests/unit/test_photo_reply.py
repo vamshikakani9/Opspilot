@@ -83,11 +83,53 @@ def test_retry_and_handoff_wordings_are_clean_and_offer_the_right_next_step(monk
         assert "Create a ticket" not in text and "team" in text
 
 
+def test_what_is_seen_is_worded_neutrally_as_in_your_photo(monkeypatch):
+    """Every case says 'In your photo I can see ...' rather than claiming anything about the customer's own words."""
+    for cause in pc.CAUSES:
+        for text in _every_wording(monkeypatch, lambda c=cause: pc.compose(_a(likely_cause=c), WARRANTY)[1]):
+            assert "In your photo I can see a crack on the left hinge" in text
+
+
+def test_a_photo_that_does_not_match_the_description_hands_over_with_no_warranty_or_cover_claim(monkeypatch):
+    """The reply says what is seen, that it may differ from the description and offers Create a ticket; no warranty sentence, no 'covered', whatever the cause."""
+    for cause in pc.CAUSES:
+        for text in _every_wording(monkeypatch, lambda c=cause: pc.compose(_a(likely_cause=c, matches_customer_description="no"), WARRANTY)[1]):
+            assert "In your photo I can see a crack on the left hinge" in text and "you described" in text
+            assert "Create a ticket" in text and "covered" not in text and WARRANTY not in text and pc.reply_problem(text) is None
+    for text in _every_wording(monkeypatch, lambda: pc.compose(_a(matches_customer_description="no"), None, ticket=True)[1]):
+        assert "Create a ticket" not in text and "team" in text
+
+
+def test_the_match_with_the_description_is_only_used_when_the_customer_wrote_something_and_the_photo_is_good():
+    """No words or an unusable photo means 'unclear'; a mismatch puts a note for staff first in the suggested next step and stays within 400 characters."""
+    raw = {**_a(), "matches_customer_description": "no", "suggested_next_step": "x" * 500}
+    assert pc.validate(raw, "my frame is cracked")["matches_customer_description"] == "no"
+    assert pc.validate(raw, "my frame is cracked")["suggested_next_step"].startswith("Check first: the photo may not match what the customer described.")
+    assert len(pc.validate(raw, "my frame is cracked")["suggested_next_step"]) <= 400
+    assert pc.validate(raw, "")["matches_customer_description"] == "unclear" and pc.validate(raw, "  ")["suggested_next_step"] == "x" * 400
+    assert pc.validate({**raw, "image_quality": "poor"}, "cracked")["matches_customer_description"] == "unclear"
+    assert pc.validate({**raw, "matches_customer_description": "maybe"}, "cracked")["matches_customer_description"] == "unclear"
+    assert pc.validate(_a(), "cracked")["matches_customer_description"] == "unclear"
+
+
+def test_an_order_not_delivered_yet_gets_no_warranty_sentence_and_says_the_team_checks_the_order(monkeypatch):
+    """With undelivered orders the warranty line is replaced by 'our team will check your order details'; nothing says the glasses are not delivered."""
+    for cause in ("manufacturing_defect", "accidental"):
+        for text in _every_wording(monkeypatch, lambda c=cause: pc.compose(_a(likely_cause=c), None, undelivered=True)[1]):
+            assert "order" in text and "team" in text and "delivered" not in text and "warranty" not in text and "covered" not in text and pc.reply_problem(text) is None
+
+
+def test_the_hand_over_wordings_are_all_in_the_warm_voice_and_none_says_the_team_must_look_themselves():
+    """Each hand-over variant offers Create a ticket and takes it from here; the old 'need to look at it themselves' and 'I can't judge' are gone."""
+    for line in pc.HANDOFF:
+        assert "Create a ticket" in line and "themselves" not in line and "judge" not in line and line.startswith(("Thanks", "Thank you"))
+
+
 def test_the_tool_schema_is_strict_and_the_answer_is_checked():
     """The assessment tool is a strict closed schema; an unknown cause, quality or a non-numeric confidence is an unusable answer, and confidence is kept between 0 and 1."""
     schema = pc.TOOL["input_schema"]
     assert pc.TOOL["strict"] is True and schema["additionalProperties"] is False and set(schema["required"]) == set(schema["properties"])
     assert schema["properties"]["likely_cause"]["enum"] == ["manufacturing_defect", "accidental", "wear", "unclear"]
-    assert schema["properties"]["image_quality"]["enum"] == ["good", "poor", "not_glasses"]
+    assert schema["properties"]["image_quality"]["enum"] == ["good", "poor", "not_glasses"] and schema["properties"]["matches_customer_description"]["enum"] == ["yes", "no", "unclear"]
     assert pc.validate(_a(likely_cause="fraud")) is None and pc.validate(_a(image_quality="great")) is None and pc.validate(_a(confidence="high")) is None
     assert pc.validate(_a(confidence=7))["confidence"] == 1.0 and pc.validate(_a(confidence=-3))["confidence"] == 0.0 and pc.validate("text") is None

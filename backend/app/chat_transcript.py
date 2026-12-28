@@ -8,7 +8,7 @@ HEAD = "The live chat before the customer asked to talk to our team (earlier mes
 
 def for_session(sid: int) -> str:
     """Writes one chat as plain text, keeping the newest messages when it is long and saying how many were left out."""
-    lines = [f"{SPEAKERS[r['role']]}: {r['body']}" + (" [the customer attached a photo]" if r["photo_id"] else "")
+    lines = [f"{SPEAKERS[r['role']]}: " + " ".join(x for x in (r["body"], "[the customer attached a photo]" if r["photo_id"] else "") if x)
              for r in db.query("SELECT role, body, photo_id FROM chat_messages WHERE session_id=? ORDER BY id", (sid,))]
     kept: list[str] = []
     size = len(HEAD)

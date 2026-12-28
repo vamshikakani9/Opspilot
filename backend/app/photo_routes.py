@@ -15,7 +15,6 @@ router = APIRouter(prefix="/api", tags=["photo-check"])
 CUSTOMER = Depends(auth.require_customer)
 OPS = Depends(auth.require_ops)
 NEEDS_TICK = "Please tick \"Let our AI look at this photo\" to send it."
-PHOTO_ONLY = "Photo of my glasses"
 PREFIX = "photo: "   # marks a photo reply's team-only outcome, so it never counts toward the day's chat answers
 
 
@@ -59,7 +58,7 @@ async def chat_photo(file: UploadFile = File(...), message: str = Form(""), sess
         if allow_ai:
             db.execute("UPDATE chat_sessions SET photo_consent=1 WHERE id=?", (sid,))
         pid = photo_store.save(user["id"], data, media, session_id=sid)
-        saved = [live_chat._store(sid, "customer", text or PHOTO_ONLY, photo_id=pid)]
+        saved = [live_chat._store(sid, "customer", text, photo_id=pid)]
         if photo_check.checks_today(user["id"]) >= config.PHOTO_DAILY_CAP:
             result = _stopped("daily_cap", "The customer reached today's limit of photo checks")
         elif cost_cap.reached():

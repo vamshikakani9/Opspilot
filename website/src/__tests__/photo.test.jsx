@@ -69,6 +69,23 @@ describe("attaching a photo in the chat", () => {
     expect(screen.getAllByAltText("Your photo").some((i) => i.getAttribute("src") === "/api/portal/photos/9")).toBe(true);
   });
 
+  it("shows a photo sent without words with no caption, while it is checking and afterwards", async () => {
+    let finish;
+    api.chatPhoto.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    site();
+    await openChat();
+    await userEvent.upload(screen.getByLabelText("Choose a photo"), jpg());
+    await userEvent.click(screen.getByRole("checkbox", { name: "Let our AI look at this photo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send photo" }));
+    await screen.findByRole("status");
+    expect(screen.queryByText("Photo of my glasses")).toBeNull();
+    expect(screen.getAllByAltText("Your photo").length).toBe(1);
+    finish({ ...ANSWERED, messages: [{ ...ASKED, body: "" }, FOUND] });
+    await screen.findByText(/I can see a crack/);
+    expect(screen.queryByText("Photo of my glasses")).toBeNull();
+    expect(screen.getAllByAltText("Your photo").length).toBe(1);
+  });
+
   it("does not ask for the tick again in the same chat, and asks again in a fresh one", async () => {
     api.chatSession.mockResolvedValue({ session_id: 9, photo_consent: true, messages: [ASKED, FOUND] });
     api.chatPhoto.mockResolvedValue(ANSWERED);

@@ -23,6 +23,8 @@ ACTOR = "photo_check"
 TOOL_NAME = "record_photo_assessment"
 CAUSES = ("manufacturing_defect", "accidental", "wear", "unclear")
 QUALITIES = ("good", "poor", "not_glasses")
+MATCHES = ("yes", "no", "unclear")
+MISMATCH_NOTE = "Check first: the photo may not match what the customer described. "
 MAX_TRIES = 2          # unusable photos one chat may send before a person takes over
 MIN_DEFECT_CONFIDENCE = 0.6
 TOOL = {
@@ -36,9 +38,10 @@ TOOL = {
             "confidence": {"type": "number", "description": "From 0 to 1: how sure you are of likely_cause."},
             "visible_evidence": {"type": "array", "items": {"type": "string"}, "description": "Up to four short plain fragments about what is visible."},
             "image_quality": {"type": "string", "enum": list(QUALITIES)},
+            "matches_customer_description": {"type": "string", "enum": list(MATCHES), "description": "Whether the damage seen matches what the customer wrote; unclear when they wrote nothing."},
             "suggested_next_step": {"type": "string", "description": "One short sentence for the support team."},
         },
-        "required": ["damage_type", "location", "likely_cause", "confidence", "visible_evidence", "image_quality", "suggested_next_step"],
+        "required": ["damage_type", "location", "likely_cause", "confidence", "visible_evidence", "image_quality", "matches_customer_description", "suggested_next_step"],
     },
 }
 
@@ -56,6 +59,10 @@ CLOSE_DEFECT = ("Tap Create a ticket and our team will confirm the next steps.",
                 "Tap Create a ticket and our team will take it from here and confirm the next steps.")
 CLOSE_OTHER = ("If you'd like our team to look at this and explain your options, tap Create a ticket.", "Our team can look at this and explain your options. Just tap Create a ticket.",
                "To have our team look at this and talk you through your options, tap Create a ticket.")
+CHECK_ORDER = ("Our team will check your order details for you too.", "Our team will also check the details of your order.")
+MISMATCH = ("That may be a little different from what you described, so we'd like a person to compare the two.", "That might not be quite what you described, so we'd like our team to look at both.")
+CLOSE_MISMATCH = ("Tap Create a ticket and our team will take a proper look.", "If you tap Create a ticket, our team will take it from here.")
+CLOSE_MISMATCH_TICKET = ("Our team will take a proper look and get back to you.", "Our team will compare the two and get back to you.")
 CLOSE_DEFECT_TICKET = ("Our team will look at it and confirm the next steps.", "Our team will take a look and confirm what happens next.")
 CLOSE_OTHER_TICKET = ("Our team will look at this and explain your options.", "Our team will take a look and talk you through your options.")
 RETRY_POOR = ("I couldn't quite make that photo out. Could you send a clearer one, closer to the glasses and in good light?",
@@ -63,11 +70,11 @@ RETRY_POOR = ("I couldn't quite make that photo out. Could you send a clearer on
               "I can't see enough detail in that photo. Could you send a sharper one, with the damaged part in the middle?")
 RETRY_NOT_GLASSES = ("That doesn't look like a photo of glasses to me. Could you send a clear photo of the damaged part of your Lumo glasses?",
                      "I can't see any glasses in that photo. Could you send one that shows the damaged part of your Lumo glasses?")
-HANDOFF = ("Thanks for the photo. I can't judge it myself, so our team will take a proper look. Tap Create a ticket and we'll take it from here.",
-           "Thanks for sending that. Our team will need to look at it themselves. Tap Create a ticket and we'll take it from here.",
-           "Thank you for the photo. Our team can sort this out for you: tap Create a ticket and we'll take it from here.")
+HANDOFF = ("Thanks for the photo. Our team can sort this out for you. Tap Create a ticket and we'll take it from here.",
+           "Thank you for sending that. Our team will take a proper look. Tap Create a ticket and we'll take it from here.",
+           "Thanks for the photo. Our team can take it from here: tap Create a ticket and we'll sort it out for you.")
 HANDOFF_TICKET = ("Thanks for the photo. Our team will take a proper look and get back to you.", "Thank you for the photo. Our team will look at it and get back to you.")
-ALL_REPLY_LINES = (OPENERS, DEFECT_TAILS, COVER, CHECK_WARRANTY, CLOSE_DEFECT, CLOSE_OTHER, CLOSE_DEFECT_TICKET, CLOSE_OTHER_TICKET, RETRY_POOR, RETRY_NOT_GLASSES, HANDOFF, HANDOFF_TICKET)
+ALL_REPLY_LINES = (OPENERS, DEFECT_TAILS, COVER, CHECK_WARRANTY, CHECK_ORDER, MISMATCH, CLOSE_MISMATCH, CLOSE_MISMATCH_TICKET, CLOSE_DEFECT, CLOSE_OTHER, CLOSE_DEFECT_TICKET, CLOSE_OTHER_TICKET, RETRY_POOR, RETRY_NOT_GLASSES, HANDOFF, HANDOFF_TICKET)
 
 
 # ------------------------------------------------------------------ limits and counts
@@ -100,17 +107,21 @@ def phrase(text, limit: int = 60) -> str:
     return t
 
 
-def validate(raw: dict | None) -> dict | None:
-    """Checks the tool answer: known enums, a number from 0 to 1, text fields cleaned. An unusable answer returns None (a hand-over)."""
+def validate(raw: dict | None, message: str = "") -> dict | None:
+    """Checks the tool answer: known enums, a number from 0 to 1, text fields cleaned. An unusable answer returns None (a hand-over).
+    The match with the customer's words is "unclear" unless they wrote something; a mismatch puts a note for staff first in the next step."""
     if not isinstance(raw, dict):
         return None
     cause, quality, conf = raw.get("likely_cause"), raw.get("image_quality"), raw.get("confidence")
     evidence = raw.get("visible_evidence")
     if cause not in CAUSES or quality not in QUALITIES or isinstance(conf, bool) or not isinstance(conf, (int, float)) or not isinstance(evidence, list):
         return None
+    match = raw.get("matches_customer_description")
+    match = match if match in MATCHES and message.strip() and quality == "good" else "unclear"
+    step = _plain(raw.get("suggested_next_step"), 400 - len(MISMATCH_NOTE) if match == "no" else 400)
     return {"damage_type": _plain(raw.get("damage_type"), 120), "location": _plain(raw.get("location"), 120), "likely_cause": cause,
             "confidence": round(min(1.0, max(0.0, float(conf))), 2), "visible_evidence": [_plain(e, 200) for e in evidence[:4] if _plain(e, 200)],
-            "image_quality": quality, "suggested_next_step": _plain(raw.get("suggested_next_step"), 400)}
+            "image_quality": quality, "matches_customer_description": match, "suggested_next_step": (MISMATCH_NOTE + step) if match == "no" else step}
 
 
 def assess(data: bytes, media: str, message: str) -> tuple[dict | None, str]:
@@ -123,14 +134,20 @@ def assess(data: bytes, media: str, message: str) -> tuple[dict | None, str]:
                {"type": "text", "text": user}]
     resp = claude.create("photo_check", system=system, tools=[TOOL], messages=[{"role": "user", "content": content}])
     raw = next((b.input for b in resp.content if b.type == "tool_use" and b.name == TOOL_NAME), None)
-    return validate(raw), f"photo_check_system:{sv},photo_check_user:{uv}"
+    return validate(raw, message), f"photo_check_system:{sv},photo_check_user:{uv}"
 
 
 # ------------------------------------------------------------------ the customer reply
-def warranty_text(customer_id: int, message: str, ticket_id: int | None = None) -> str | None:
-    """Returns the existing fixed warranty sentence(s) for the customer's own orders, or None when a person must check (no order, ended, odd order)."""
+def warranty_text(customer_id: int, message: str, ticket_id: int | None = None) -> tuple[str | None, bool]:
+    """Returns (the existing fixed warranty sentence(s), whether an order is not delivered yet); the sentence is None when a person must check
+    (no order, ended, odd order) and also when any order is undelivered, since a photo of damage cannot be about glasses not yet received."""
     _, result, _ = warranty_reply.evaluate(customer_id, message, ACTOR, ticket_id=ticket_id)
-    return result["body"].split("\n\n")[0] if result else None   # without the damage note: the photo is the damage report
+    if not result:
+        return None, False
+    marks = ",".join("?" * len(result["orders"]))
+    if db.query(f"SELECT 1 AS x FROM orders WHERE customer_id=? AND order_number IN ({marks}) AND status <> 'delivered'", (customer_id, *result["orders"])):
+        return None, True
+    return result["body"].split("\n\n")[0], False   # without the damage note: the photo is the damage report
 
 
 def _sees(a: dict) -> str:
@@ -142,16 +159,19 @@ def _sees(a: dict) -> str:
     return f"{seen}{more}"
 
 
-def compose(a: dict, warranty: str | None, ticket: bool = False) -> tuple[str, str]:
+def compose(a: dict, warranty: str | None, ticket: bool = False, undelivered: bool = False) -> tuple[str, str]:
     """Builds the customer reply for a usable photo from fixed sentences and the checked fields; returns (kind, text).
-    A likely manufacturing fault (confidence high enough) is called possibly covered; every other cause says the team will look and explain options."""
+    A likely manufacturing fault (confidence high enough) is called possibly covered; every other cause says the team will look and explain options.
+    A photo that does not match the customer's words, or an order not delivered yet, gets no cover or warranty claim, only the team's look."""
     defect = a["likely_cause"] == "manufacturing_defect" and a["confidence"] >= MIN_DEFECT_CONFIDENCE
-    opener = _pick(OPENERS)
-    if defect:
-        parts = [f"{opener} I can see {_sees(a)}, {_pick(DEFECT_TAILS)}", f"{warranty} {_pick(COVER)}" if warranty else _pick(CHECK_WARRANTY),
-                 _pick(CLOSE_DEFECT_TICKET if ticket else CLOSE_DEFECT)]
+    opener, seen = _pick(OPENERS), f"In your photo I can see {_sees(a)}"
+    check = _pick(CHECK_ORDER if undelivered else CHECK_WARRANTY)
+    if a.get("matches_customer_description") == "no":
+        parts = [f"{opener} {seen}.", _pick(MISMATCH), _pick(CLOSE_MISMATCH_TICKET if ticket else CLOSE_MISMATCH)]
+    elif defect:
+        parts = [f"{opener} {seen}, {_pick(DEFECT_TAILS)}", f"{warranty} {_pick(COVER)}" if warranty else check, _pick(CLOSE_DEFECT_TICKET if ticket else CLOSE_DEFECT)]
     else:
-        parts = [f"{opener} I can see {_sees(a)}.", warranty or _pick(CHECK_WARRANTY), _pick(CLOSE_OTHER_TICKET if ticket else CLOSE_OTHER)]
+        parts = [f"{opener} {seen}.", warranty or check, _pick(CLOSE_OTHER_TICKET if ticket else CLOSE_OTHER)]
     return "answer", " ".join(parts)
 
 
@@ -174,7 +194,7 @@ def reply_problem(text: str) -> str | None:
 def _snippets(a: dict, warranty: str | None) -> list[dict]:
     """Writes the two records the reviewer may rely on: the AI assessment and the warranty lookup."""
     content = (f"Damage: {a['damage_type'] or 'not clear'}. Location: {a['location'] or 'not clear'}. Likely cause: {a['likely_cause'].replace('_', ' ')} "
-               f"(confidence {a['confidence']}). Photo quality: {a['image_quality']}. Evidence: {'; '.join(a['visible_evidence']) or 'none noted'}.")
+               f"(confidence {a['confidence']}). Photo quality: {a['image_quality']}. Matches what the customer wrote: {a['matches_customer_description']}. Evidence: {'; '.join(a['visible_evidence']) or 'none noted'}.")
     return [{"title": "AI photo assessment", "content": content}, {"title": "Warranty record", "content": warranty or "No warranty statement is available; a person checks it."}]
 
 
@@ -213,8 +233,8 @@ def run(customer_id: int, photo_id: int, data: bytes, media: str, message: str, 
                 return _result("retry", retry_text(a["image_quality"]), f"photo not usable ({a['image_quality']}): asked for a clearer photo, try {tries} of {MAX_TRIES}", aid, info)
             _finish(aid, "handoff", None, None)
             return _result("handoff", handoff_text(ticket), f"handoff: photo not usable ({a['image_quality']}) after {tries} tr{'y' if tries == 1 else 'ies'}", aid, info)
-        warranty = warranty_text(customer_id, message, ticket_id)
-        _, body = compose(a, warranty, ticket)
+        warranty, undelivered = warranty_text(customer_id, message, ticket_id)
+        _, body = compose(a, warranty, ticket, undelivered)
         problem = reply_problem(body)
         if problem:
             _finish(aid, "handoff", warranty, None)
@@ -225,7 +245,8 @@ def run(customer_id: int, photo_id: int, data: bytes, media: str, message: str, 
             _finish(aid, "handoff", warranty, verdict)
             return _result("handoff", handoff_text(ticket), f"handoff: held by the reviewer: {verdict['reason'].rstrip('.')}", aid, info)
         _finish(aid, "assessment", warranty, verdict)
-        return _result("answer", body, f"assessment: {a['likely_cause'].replace('_', ' ')} ({a['confidence']}); warranty {'found' if warranty else 'needs a person'}; reviewer approved", aid, info)
+        return _result("answer", body, f"assessment: {a['likely_cause'].replace('_', ' ')} ({a['confidence']}){'; photo may not match the description' if a['matches_customer_description'] == 'no' else ''}; "
+                       f"warranty {'found' if warranty else 'order not delivered, a person checks' if undelivered else 'needs a person'}; reviewer approved", aid, info)
     except Exception as e:  # noqa: BLE001  (any failure is a hand-over, never an error page for the customer)
         log.warning("photo check failed: %s: %s", type(e).__name__, e)
         try:
