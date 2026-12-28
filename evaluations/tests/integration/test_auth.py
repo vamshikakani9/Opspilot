@@ -35,7 +35,8 @@ CUSTOMER_ONLY = {("GET", "/api/portal/tickets"), ("GET", "/api/portal/tickets/{t
                  ("POST", "/api/portal/address-actions/{aid}/undo"), ("POST", "/api/portal/orders/{order_number}/address"),
                  ("POST", "/api/portal/invoice-actions/{aid}/confirm"), ("POST", "/api/portal/invoice-actions/{aid}/decline"),
                  ("POST", "/api/portal/invoices/{invoice_number}/send"),
-                 ("GET", "/api/portal/chat/session"), ("POST", "/api/portal/chat/sessions/{sid}/handoff"), ("GET", "/api/portal/chat/sessions/{sid}"), ("POST", "/api/portal/chat/messages")}
+                 ("GET", "/api/portal/chat/session"), ("POST", "/api/portal/chat/sessions/{sid}/handoff"), ("GET", "/api/portal/chat/sessions/{sid}"), ("POST", "/api/portal/chat/messages"),
+                 ("POST", "/api/portal/chat/photo"), ("GET", "/api/portal/photos/{pid}")}
 
 
 @pytest.fixture(autouse=True)
