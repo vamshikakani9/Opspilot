@@ -1,5 +1,6 @@
 """What a customer can read from the photo check (no database): every wording, every case, and the denial and money guard."""
 import itertools
+import random
 import re
 
 import pytest
@@ -175,3 +176,43 @@ def test_the_covered_hint_needs_a_manufacturing_fault_at_confidence_070_or_more(
 def test_the_reply_for_a_photo_that_differs_from_the_description_is_never_composed_so_it_cannot_contradict_the_customer():
     """The mismatch is handled before any wording is built (see the integration test); compose has no mismatch branch and the hand-over is the warm fixed line."""
     assert not hasattr(pc, "MISMATCH") and any(line.startswith("Thanks for the photo. Our team will take a proper look. Tap Create a ticket and we'll take it from here.") for line in pc.HANDOFF)
+
+
+CASES = {"defect": ("manufacturing_defect", 0.85), "unclear": ("unclear", 0.4), "accidental": ("accidental", 0.9), "wear": ("wear", 0.8)}
+
+
+def _sentences(text: str) -> list[str]:
+    """Splits a reply into sentences at a full stop, question mark or exclamation mark followed by a space."""
+    return re.split(r"(?<=[.!?]) ", text)
+
+
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("order", ["delivered", "undelivered", "no warranty"])
+@pytest.mark.parametrize("ticket", [False, True])
+def test_no_sentence_starts_with_the_same_three_words_as_the_one_before_in_any_case_or_wording(monkeypatch, case, order, ticket):
+    """Every cause, delivered or not, chat or ticket, across 80 random wording choices: no back-to-back repeated openings such as 'Our team will check ... Our team will review ...'."""
+    cause, conf = CASES[case]
+    a = _a(likely_cause=cause, confidence=conf, damage_type="many fine scratches across both lenses", location="",
+           visible_evidence=["scratches across both lenses", "right lens has more scratches than left", "no marks on the frame"])
+    warranty, undelivered = (WARRANTY, False) if order == "delivered" else (None, order == "undelivered")
+    for seed in range(80):
+        monkeypatch.setattr(pc, "_pick", random.Random(seed).choice)
+        text = pc.compose(a, warranty, ticket, undelivered)[1]
+        starts = [" ".join(x.lower().split()[:3]) for x in _sentences(text)]
+        assert all(x != y for x, y in zip(starts, starts[1:], strict=False)), text
+        assert pc.reply_problem(text) is None and (case != "defect" or "manufacturing fault" in text) and (case == "defect" or "manufacturing fault" not in text.replace(WARRANTY, ""))
+        if undelivered:
+            assert text.count("check your order details") == 1 and "delivered" not in text
+
+
+def test_undelivered_and_not_a_defect_is_one_sentence_about_checking_reviewing_and_explaining(monkeypatch):
+    """The order check and the review are merged: 'Our team will check your order details, review this and explain your options.'"""
+    for text in _every_wording(monkeypatch, lambda: pc.compose(_a(likely_cause="accidental"), None, False, True)[1]):
+        assert "check your order details, review this and explain your options" in text and "Our team will review this" not in text
+
+
+def test_evidence_that_restates_the_damage_is_dropped_and_one_that_adds_something_is_kept():
+    """With damage 'many fine scratches across both lenses': 'scratches across both lenses' goes, 'right lens has more scratches than left' stays; at most two are kept and a repeat of a kept one goes."""
+    a = _a(damage_type="many fine scratches across both lenses", location="", visible_evidence=["scratches across both lenses", "right lens has more scratches than left", "the right lens has more scratches than the left", "no marks on the frame", "hinges look intact"])
+    assert pc._evidence(a) == ["Right lens has more scratches than left.", "No marks on the frame."]
+    assert pc._evidence(_a(damage_type="a crack", location="left hinge", visible_evidence=["crack by the left hinge", "a clean break line"])) == ["A clean break line."]

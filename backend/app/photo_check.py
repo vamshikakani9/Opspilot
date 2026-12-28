@@ -60,7 +60,14 @@ CLOSE_DEFECT = ("Tap Create a ticket and our team will confirm the next steps.",
 CLOSE_OTHER = ("Our team will review this and explain your options. Tap Create a ticket and we'll take it from here.",
                "Our team will review this and explain your options. Just tap Create a ticket to get started.",
                "Tap Create a ticket and our team will review this and explain your options.")
-CHECK_ORDER = ("Our team will check your order details.", "Our team will also check the details of your order.")
+# Used when the order is not delivered yet: the order check is folded into the closing sentence so no two sentences in a row start "Our team will".
+CLOSE_DEFECT_ORDER = ("Tap Create a ticket and our team will check your order details and confirm the next steps.",
+                      "If you tap Create a ticket, our team will check your order details and confirm what happens next.")
+CLOSE_OTHER_ORDER = ("Our team will check your order details, review this and explain your options. Tap Create a ticket and we'll take it from here.",
+                     "Our team will check your order details, review this and explain your options. Just tap Create a ticket to get started.",
+                     "Tap Create a ticket and our team will check your order details, review this and explain your options.")
+CLOSE_DEFECT_ORDER_TICKET = ("Our team will check your order details and confirm the next steps.", "Our team will check your order details and confirm what happens next.")
+CLOSE_OTHER_ORDER_TICKET = ("Our team will check your order details, review this and explain your options.", "Our team will check your order details, then review this and talk you through your options.")
 CLOSE_DEFECT_TICKET = ("Our team will look at it and confirm the next steps.", "Our team will take a look and confirm what happens next.")
 CLOSE_OTHER_TICKET = ("Our team will look at this and explain your options.", "Our team will take a look and talk you through your options.")
 RETRY_POOR = ("I couldn't quite make that photo out. Could you send a clearer one, closer to the glasses and in good light?",
@@ -73,7 +80,7 @@ HANDOFF = ("Thanks for the photo. Our team will take a proper look. Tap Create a
            "Thank you for sending that. Our team will take a proper look. Tap Create a ticket and we'll take it from here.",
            "Thanks for the photo. Our team can take it from here: tap Create a ticket and we'll sort it out for you.")
 HANDOFF_TICKET = ("Thanks for the photo. Our team will take a proper look and get back to you.", "Thank you for the photo. Our team will look at it and get back to you.")
-ALL_REPLY_LINES = (OPENERS, DEFECT_TAILS, COVER, CHECK_WARRANTY, CHECK_ORDER, CLOSE_DEFECT, CLOSE_OTHER, CLOSE_DEFECT_TICKET, CLOSE_OTHER_TICKET, RETRY_POOR, RETRY_NOT_GLASSES, HANDOFF, HANDOFF_TICKET)
+ALL_REPLY_LINES = (OPENERS, DEFECT_TAILS, COVER, CHECK_WARRANTY, CLOSE_DEFECT_ORDER, CLOSE_OTHER_ORDER, CLOSE_DEFECT_ORDER_TICKET, CLOSE_OTHER_ORDER_TICKET, CLOSE_DEFECT, CLOSE_OTHER, CLOSE_DEFECT_TICKET, CLOSE_OTHER_TICKET, RETRY_POOR, RETRY_NOT_GLASSES, HANDOFF, HANDOFF_TICKET)
 
 
 # ------------------------------------------------------------------ limits and counts
@@ -177,14 +184,22 @@ def _place(what: str, where: str) -> str:
     return f"{word} {where}" if first in ("the", "a", "an", "both", "all", "each", "two") else f"{word} the {where}"
 
 
+def _words(text: str) -> set[str]:
+    """Returns the stems of the longer words in a phrase, for comparing what two phrases say."""
+    return {_stem(w) for w in re.findall(r"[A-Za-z]+", text) if len(w) > 3}
+
+
 def _evidence(a: dict) -> list[str]:
-    """Returns up to two evidence fragments as their own short sentences (capitalised, full stop); a fragment that fails the phrase check, is under three
-    words or only repeats the damage is dropped, and a leading 'plus' or 'and' is removed."""
-    out, seen = [], phrase(a["damage_type"]).lower()
+    """Returns up to two evidence fragments as their own short sentences (capitalised, full stop). A fragment is dropped when it fails the phrase check, has under
+    three words, or mostly restates the damage description, the place or an earlier fragment (60 percent or more of its longer words already said); a leading 'plus' or 'and' is removed."""
+    out, said = [], [_words(f"{phrase(a['damage_type'])} {phrase(a['location'])}")]
     for raw in a["visible_evidence"]:
         text = EVIDENCE_LEAD.sub("", phrase(raw, 90))
-        if len(text.split()) >= 3 and text.lower() != seen and text.lower() not in (o[:-1].lower() for o in out):
-            out.append(text[0].upper() + text[1:] + ".")
+        mine = _words(text)
+        if len(text.split()) < 3 or any(mine and len(mine & old) / len(mine) >= 0.6 for old in said):
+            continue
+        out.append(text[0].upper() + text[1:] + ".")
+        said.append(mine)
     return out[:2]
 
 
@@ -203,12 +218,17 @@ def compose(a: dict, warranty: str | None, ticket: bool = False, undelivered: bo
     An order not delivered yet gets no warranty sentence, only that the team checks the order."""
     defect = a["likely_cause"] == "manufacturing_defect" and a["confidence"] >= MIN_DEFECT_CONFIDENCE
     opener, seen, notes = _pick(OPENERS), f"In your photo I can see {_sees(a)}", " ".join(_evidence(a))
-    check = _pick(CHECK_ORDER if undelivered else CHECK_WARRANTY)
-    if defect:
-        parts = [f"{opener} {seen}. {notes}".strip(), f"{_pick(DEFECT_TAILS)} {warranty} {_pick(COVER)}" if warranty else f"{_pick(DEFECT_TAILS)} {check}",
+    first = f"{opener} {seen}. {notes}".strip()
+    if undelivered:   # no warranty sentence; the order check is part of the closing sentence
+        if defect:
+            parts = [first, _pick(DEFECT_TAILS), _pick(CLOSE_DEFECT_ORDER_TICKET if ticket else CLOSE_DEFECT_ORDER)]
+        else:
+            parts = [first, _pick(CLOSE_OTHER_ORDER_TICKET if ticket else CLOSE_OTHER_ORDER)]
+    elif defect:
+        parts = [first, f"{_pick(DEFECT_TAILS)} {warranty} {_pick(COVER)}" if warranty else f"{_pick(DEFECT_TAILS)} {_pick(CHECK_WARRANTY)}",
                  _pick(CLOSE_DEFECT_TICKET if ticket else CLOSE_DEFECT)]
     else:
-        parts = [f"{opener} {seen}. {notes}".strip(), warranty or check, _pick(CLOSE_OTHER_TICKET if ticket else CLOSE_OTHER)]
+        parts = [first, warranty or _pick(CHECK_WARRANTY), _pick(CLOSE_OTHER_TICKET if ticket else CLOSE_OTHER)]
     return "answer", " ".join(parts)
 
 
