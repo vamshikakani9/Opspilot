@@ -16,7 +16,7 @@ vi.mock("../api.js", () => ({
 const CUSTOMER = { id: 5, username: "pat", display_name: "Pat", role: "customer" };
 const ANSWER = { id: 12, role: "ai", body: "The desk is open on weekdays, 9am to 5pm.", created_at: "2027-01-01T10:00:00Z" };
 const ASKED = { id: 11, role: "customer", body: "When is the desk open?", created_at: "2027-01-01T10:00:00Z" };
-const SAFE = { id: 14, role: "system", body: "I can't help with that here. Tap Create a ticket and our team will take it from here.", created_at: "2027-01-01T10:01:00Z" };
+const SAFE = { id: 14, role: "system", body: "Our team can sort this out for you. Tap Create a ticket and we'll take it from here.", created_at: "2027-01-01T10:01:00Z" };
 
 /** Builds an error like the real client's, with an HTTP status and a customer-safe message. */
 function fail(status, message) {
@@ -199,5 +199,13 @@ describe("the look", () => {
     expect(css).toMatch(/@media \(max-width: 480px\)[\s\S]*\.chat-panel/);
     expect(css).toMatch(/\.chat-mine \{[^}]*var\(--lime\)/);
     expect(css).toMatch(/\.chat-theirs \{[^}]*var\(--white\)/);
+  });
+
+  it("puts Create a ticket on the customer's side (right) and the confirmation on the team's side (left)", () => {
+    const css = readFileSync(join(__dirname, "..", "styles.css"), "utf8");
+    expect(css).toMatch(/\.chat-offer \{[^}]*justify-content: flex-end/);
+    expect(css).toMatch(/\.chat-team-link \{[^}]*align-self: flex-end/);
+    expect(css).toMatch(/\.chat-mine \{[^}]*align-self: flex-end/);
+    expect(css).toMatch(/\.chat-done \{[^}]*align-self: flex-start/);
   });
 });
