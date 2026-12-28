@@ -260,6 +260,19 @@ describe("Signing in and roles", () => {
     expect(screen.queryByText("Delete")).toBeNull();
   });
 
+  it("shows AI Health under Insights to a specialist as well as the lead, and it opens read-only with no controls", async () => {
+    api.aiHealth = vi.fn().mockResolvedValue({ period: "7d", label: "Last 7 days (UTC)", min_sample: 10, summary: "Not enough data yet to judge the AI", attention: [], empty: true, measuring_since: null, tiles: [], by_version: [], hold_reasons: [], handoff_reasons: [], response_times: [] });
+    api.me.mockResolvedValue(SPECIALIST);
+    const { unmount } = render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "AI Health" }));
+    expect(await screen.findByRole("heading", { name: "AI Health" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Usage" })).toBeNull();
+    unmount();
+    api.me.mockResolvedValue({ id: 5, username: "sara.lead", display_name: "Sara Thomas", role: "ops_lead" });
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "AI Health" })).toBeTruthy();
+  });
+
   it("does not open a lead-only page for a specialist even if it was the last page used", async () => {
     localStorage.setItem("opspilot.tab", "audit");
     api.me.mockResolvedValue(SPECIALIST);

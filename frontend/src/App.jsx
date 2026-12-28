@@ -8,6 +8,7 @@ import Audit from "./pages/Audit.jsx";
 import Analytics from "./pages/Analytics.jsx";
 import AskDocs from "./pages/AskDocs.jsx";
 import Usage from "./pages/Usage.jsx";
+import AIHealth from "./pages/AIHealth.jsx";
 import Login from "./pages/Login.jsx";
 import Settings from "./pages/Settings.jsx";
 import Portal from "./pages/Portal.jsx";
@@ -17,7 +18,7 @@ export const ROLE_LABEL = { ops_specialist: "Specialist", ops_lead: "Ops lead", 
 const NAV = [
   ["Support", [["tickets", "Tickets"], ["outbox", "Outbox"]]],
   ["Knowledge", [["documents", "Documents"], ["askdocs", "Ask Docs"]]],
-  ["Insights", [["analytics", "Analytics", "lead"], ["usage", "Usage", "lead"]]],
+  ["Insights", [["analytics", "Analytics", "lead"], ["usage", "Usage", "lead"], ["aihealth", "AI Health"]]],
   ["System", [["audit", "Audit log", "lead"], ["settings", "Settings", "lead"]]],
 ];
 
@@ -66,7 +67,7 @@ function Shell({ user, onSignOut }) {
   const page = {
     tickets: <Tickets user={user} openId={openTicket} onOpened={() => setOpenTicket(null)} />, documents: <Documents canEdit={isLead} />,
     askdocs: <AskDocs go={setTab} canUpload={isLead} onOpenTicket={(id) => { setOpenTicket(id); setTab("tickets"); }} />, outbox: <Outbox isLead={isLead} />,
-    audit: <Audit />, analytics: <Analytics />, usage: <Usage />, settings: <Settings />,
+    audit: <Audit />, analytics: <Analytics />, usage: <Usage />, aihealth: <AIHealth onOpenTicket={(id) => { setOpenTicket(id); setTab("tickets"); }} />, settings: <Settings />,
   }[current];
 
   return (

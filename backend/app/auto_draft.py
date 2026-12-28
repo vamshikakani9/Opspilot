@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from llm.errors import translate
 from security import untrusted
+from usage_tracking import usage_context
 
 from . import agent, auth, config, cost_cap, db
 from .prompts import active_version
@@ -69,6 +70,7 @@ def _record(tid: int, state: str, reason: str | None, reply_id: int | None = Non
                (state, reason, reply_id, tid))
 
 
+@usage_context.for_ticket("tid")
 def consider(tid: int, reopened: bool = False, why: str | None = None) -> None:
     """Drafts a reply for the ticket unless a skip rule applies, once per ticket (once per reopen: the reopen route clears the state); never raises.
     A failure leaves the manual Draft reply button and is audited as auto_draft_failed; a draft after a reopen is audited as auto_draft_after_reopen, with `why` (the reason a person takes over) shown with it."""

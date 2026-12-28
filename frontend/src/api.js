@@ -141,5 +141,7 @@ export const api = {
   setActionSwitch: (action, enabled) => req(`/settings/actions/${action}`, { method: "PUT", body: { enabled } }),
   usage: (days = 30) => req(`/usage/summary?days=${days}`),
   analyticsOverview: () => req("/analytics/overview"),
+  aiHealth: (period = "7d") => req(`/ai-health?period=${encodeURIComponent(period)}`),
+  aiHealthExamples: (metric, period = "7d") => req(`/ai-health/examples?metric=${encodeURIComponent(metric)}&period=${encodeURIComponent(period)}`),
   ask: (question) => req("/analytics/ask", { method: "POST", body: { question } }),
 };

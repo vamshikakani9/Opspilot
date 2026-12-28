@@ -9,6 +9,7 @@ import re
 
 FEATURES = {
     "auth": "Sign-in, sessions, lockout, roles and the origin guard",
+    "ai_health": "AI Health page: reviewer, edit, reopen, hand-off, cost, speed, cache and safety numbers per period with traffic lights, prompt-version split, drill-down; cost attribution and the saved AI original draft",
     "photo_check": "Photo damage check: a customer photo in the live chat or a new ticket, the AI assessment, the warranty status, the reply built in code, staff confirm or override, the Photo checks tile",
     "live_chat": "Live chat on the Lumo website: chat tables (migration 025), the switch, answers, hand-over to a person",
     "portal": "Customer portal: own-ticket shapes, ownership, hidden fields, rate limit, ops customer dropdown, migration 011",
@@ -85,6 +86,8 @@ FILE_FEATURE = {
     "test_reviewer_sources.py": "auto_reply",
     "test_billing_info.py": "auto_reply",
     "test_auto_reply_evaluate.py": "auto_reply",
+    "test_ai_health_metrics.py": "ai_health",
+    "test_ai_health.py": "ai_health",
     "test_photo_store.py": "photo_check",
     "test_photo_reply.py": "photo_check",
     "test_photo_check.py": "photo_check",

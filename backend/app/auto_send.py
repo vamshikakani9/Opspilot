@@ -41,9 +41,9 @@ def hold(tid: int) -> int | None:
         fixed = (t["auto_reply_prompt"] or "").startswith("fixed:")   # a reply written in code (an action message or the off-topic reply), not by the AI
         text = t["auto_reply_text"]
         ids = [s["id"] for s in json.loads(t["auto_reply_sources"] or "[]")]
-        rid = db.execute("INSERT replies (ticket_id, draft, sources, status, source, send_after, fixed) "
-                         "VALUES (?,?,?, 'held', 'ai', DATEADD(MINUTE, ?, SYSUTCDATETIME()), ?)",
-                         (tid, text, json.dumps(ids), config.AUTO_REPLY_HOLD_MINUTES, fixed))
+        rid = db.execute("INSERT replies (ticket_id, draft, sources, status, source, send_after, fixed, ai_original_draft) "
+                         "VALUES (?,?,?, 'held', 'ai', DATEADD(MINUTE, ?, SYSUTCDATETIME()), ?, ?)",
+                         (tid, text, json.dumps(ids), config.AUTO_REPLY_HOLD_MINUTES, fixed, None if fixed else text))
         if config.AUTO_REPLY_HOLD_MINUTES == 0:   # no hold set: no held step, the same atomic claim sends it right now
             send_due(only=rid)
             return rid

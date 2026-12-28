@@ -10,6 +10,7 @@ import re
 from llm import client as claude
 from llm.errors import translate
 from security import redaction, untrusted
+from usage_tracking import usage_context
 
 from . import (
     address_actions,
@@ -266,6 +267,7 @@ def _blocked(tid: int, checks: list[dict], reason: str, audited: bool, confidenc
         db.audit(ACTOR, "auto_reply_blocked", f"ticket={tid} confidence={confidence}", ticket_id=tid, outcome=reason)
 
 
+@usage_context.for_ticket("tid")
 def consider(tid: int, followup: dict | None = None) -> None:
     """Decides once whether a freshly analysed ticket is eligible for an automatic reply, and stores the outcome. Never raises.
     With the switch off it stores the state and reason only (no audit row, no other check); nothing is ever sent from here.

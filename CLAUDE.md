@@ -63,6 +63,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - `feature-analytics`: analytics API, table and chart.
 - `feature-attachments`: ticket attachments, consent, attachment evals.
 - `feature-photo-check`: AI photo damage check, reply built in code, photo storage, staff decisions.
+- `feature-ai-health`: AI Health page (quality, cost, speed, safety numbers), traffic lights and thresholds, cost attribution, saved original draft.
 - `repo-tooling`: Claude Code hooks, plugin, scoped rules, project skills.
 - `code-comments`: the comment rule below, in full.
 

@@ -13,6 +13,7 @@ import re
 from llm import client as claude
 from llm.errors import translate
 from security import redaction, untrusted
+from usage_tracking import usage_context
 
 from . import action_settings, config, db, reviewer_agent, warranty_reply
 from .prompts import render
@@ -317,6 +318,7 @@ def run(customer_id: int, photo_id: int, data: bytes, media: str, message: str, 
 
 
 # ------------------------------------------------------------------ a photo sent while raising a ticket
+@usage_context.for_ticket("ticket_id")
 def after_ticket(ticket_id: int, customer_id: int, photo_id: int, data: bytes, media: str, message: str) -> None:
     """Runs in the background after a ticket with a photo is raised: the normal analysis and assignment first, then the photo check.
     A good assessment becomes an ordinary pending draft for the assignee or lead (never sent); with a draft already there, only the assessment is saved."""
@@ -331,7 +333,7 @@ def after_ticket(ticket_id: int, customer_id: int, photo_id: int, data: bytes, m
         db.audit(ACTOR, "photo_check", json.dumps({"assessment_id": result["assessment_id"], **result["detail"]}), ticket_id=ticket_id, outcome=result["outcome"])
         if result["kind"] != "answer" or db.query("SELECT 1 AS x FROM replies WHERE ticket_id=? AND status='pending'", (ticket_id,)):
             return
-        reply_id = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)", (ticket_id, result["body"], "[]"))
+        reply_id = db.execute("INSERT replies (ticket_id, draft, sources, ai_original_draft) VALUES (?,?,?,?)", (ticket_id, result["body"], "[]", result["body"]))
         if db.query("UPDATE tickets SET status='drafted', auto_draft_state='drafted', auto_draft_reason=NULL, auto_draft_reply_id=?, auto_draft_at=SYSUTCDATETIME() "
                     "OUTPUT inserted.id AS id WHERE id=? AND status='triaged'", (reply_id, ticket_id)):
             db.audit(ACTOR, "photo_check_draft_attached", f"ticket={ticket_id} reply={reply_id}", ticket_id=ticket_id,

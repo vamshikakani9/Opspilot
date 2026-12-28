@@ -8,6 +8,8 @@ import logging
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from usage_tracking import usage_context
+
 from . import auth, config, cost_cap, db, live_chat, photo_check, photo_store, team
 
 log = logging.getLogger("opspilot")
@@ -64,7 +66,8 @@ async def chat_photo(file: UploadFile = File(...), message: str = Form(""), sess
         elif cost_cap.reached():
             result = _stopped("cost_cap", "The daily automatic cost cap is reached")
         else:
-            result = photo_check.run(user["id"], pid, data, media, text, session_id=sid)
+            with usage_context.bound(chat_session_id=sid):
+                result = photo_check.run(user["id"], pid, data, media, text, session_id=sid)
         answered = result["kind"] in ("answer", "retry")
         saved.append(live_chat._store(sid, "ai" if answered else "system", result["body"], PREFIX + result["outcome"]))
         if result["kind"] == "answer":
