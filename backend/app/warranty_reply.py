@@ -17,7 +17,7 @@ NOT_DELIVERED = ("placed", "packed", "shipped", "out_for_delivery", "delayed")
 # Wording that means the glasses were damaged rather than faulty; the reply then adds the warranty article's "a person looks at it" sentence.
 DAMAGE = re.compile(r"\b(water|wet|rain|splash\w*|spill\w*|swim\w*|shower\w*|drop|dropped|dropping|crack\w*|broke|broken|smash\w*|accident\w*|damag\w*|scratch\w*)\b", re.I)
 DAMAGE_NOTE = "Damage from drops or from water is a different case from a fault. Tell us what happened and a person will look at it."
-NO_ORDER_CHAT = "I couldn't find an order on your account, so I can't check a warranty here. If you think that is a mistake, our team can look into it."
+NO_ORDER_CHAT = "I couldn't find an order on your account, so I can't check a warranty here. If you think that is a mistake, tap Create a ticket and our team can look into it."
 
 
 def intent(t: dict) -> bool:

@@ -25,7 +25,7 @@ ENDED = "This chat has ended. Please start a new chat."
 BUSY = "Please wait for the answer to your last message."
 OPEN_STATUSES = ("open", "answered")
 HANDOFF_REASON = "Came from live chat: a person answers"   # shown to the team on the ticket; the AI never answers it a second time
-TEAM_REPLY = "Our team will reply here and by email."
+CREATED = "Ticket #{id} created – our team will reply by email and in your tickets."   # shown in the chat after the one-click button
 SHORT_BODY_NOTE = "Came from live chat — the full conversation is in the Live chat panel."
 _registry = threading.Lock()
 _busy: set[int] = set()    # sessions with a message in progress; one process serves the app, so memory is enough
@@ -169,7 +169,7 @@ def _usable(text: str) -> bool:
 
 
 def _stopped(user: dict, sid: int | None, text: str, gate: str, why: str) -> dict:
-    """Ends a message at a gate with one fixed customer message and the offer to talk to the team.
+    """Ends a message at a gate with one fixed customer message and the offer to create a ticket.
     The customer's question is kept for the team; the real reason goes to the team-only outcome and the audit log."""
     sid = _resolve(user, sid)
     saved = [_store(sid, "customer", text)] if _usable(text) else []
@@ -228,7 +228,7 @@ def post_message(body: MessageIn, user: dict = CUSTOMER):
     return {"session_id": sid, "answered": answered, "offer_handoff": result["kind"] == "handoff", "label": chat_pipeline.AI_LABEL if answered else None, "messages": saved}
 
 
-# ------------------------------------------------------------------ "Talk to our team"
+# ------------------------------------------------------------------ "Create a ticket" (one click, one ticket per chat)
 def for_ticket(tid: int) -> dict | None:
     """Returns the chat linked to a ticket for the ops page (every message with its team-only outcome), or None when the ticket did not come from a chat."""
     rows = db.query("SELECT id, last_at FROM chat_sessions WHERE ticket_id=?", (tid,))
@@ -247,7 +247,7 @@ def _subject(latest: str) -> str:
 
 def _handed(tid: int) -> dict:
     """Builds the customer's answer to a hand-over: the ticket number, what happens next and where to find it; nothing internal."""
-    return {"ticket_id": tid, "message": TEAM_REPLY, "my_tickets_path": "/tickets", "ticket_path": f"/tickets/{tid}"}
+    return {"ticket_id": tid, "message": CREATED.format(id=tid), "my_tickets_path": "/tickets", "ticket_path": f"/tickets/{tid}"}
 
 
 def _after_handoff(tid: int, reply_id: int | None) -> None:
@@ -293,7 +293,7 @@ def handoff(sid: int, background: BackgroundTasks, user: dict = CUSTOMER):
             reply_id = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)", (tid, held[0]["held_draft"], json.dumps(ids)))
         db.execute("UPDATE chat_sessions SET ticket_id=?, status='handed_off', last_at=SYSUTCDATETIME() WHERE id=?", (tid, sid))
         db.audit(user["username"], "live_chat_handed_off", json.dumps({"session_id": sid, "ticket_id": tid, "held_reply": reply_id}), ticket_id=tid,
-                 outcome="The customer chose to talk to a person; the chat is the ticket text" + (" and the AI's held reply is the draft" if reply_id else ""))
+                 outcome="The customer pressed Create a ticket in the chat; the chat is the ticket text" + (" and the AI's held reply is the draft" if reply_id else ""))
     finally:
         _release(sid)
     from . import main  # late import: main includes this router, and its tests patch AUTO_TRIAGE
