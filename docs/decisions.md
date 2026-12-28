@@ -293,3 +293,9 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - **Switch:** "Warranty lookup" in Settings, **off by default even in development** (`action_settings.DEFAULT_OFF`). With it off the ticket is handled exactly as before (the intent is ignored, no lookup row is written).
 - **AI side:** `action_intent` gains `warranty_lookup` (static triage schema), new prompts `triage` v9 and `chat_classify` v2 (v8 and v1 are kept), migration 026 widens the check constraint on `tickets.action_intent` by one value. A prompt change is unverified until a live eval is run (with approval and a cost estimate).
 - **Help article:** `warranty.md` now says the warranty is 1 year from delivery (the reply states it). The Documents table is refreshed with `db\load_help_articles.py`.
+
+## Live chat: one-click "Create a ticket" (branch feat/create-ticket)
+
+- **What changed:** the chat's "Talk to our team" button is now "Create a ticket". One click creates one ticket from the chat with the existing hand-over code (the transcript goes to the AI as context, same triage, assignment and team routing); the chat then shows "Ticket #N created – our team will reply by email and in your tickets" with a link to that ticket (`/tickets/N`). The API route (`/api/portal/chat/sessions/{id}/handoff`), the audit action (`live_chat_handed_off`) and the ticket's "Came from live chat" reason are unchanged.
+- **One ticket per chat:** pressing the button again returns the same ticket and creates nothing; a refused click (daily ticket limit) changes nothing.
+- **Wording:** every customer-facing line that offered "our team" now offers Create a ticket (the fixed hand-over message, the no-order warranty message, the chat greeting). The ops page note says the customer pressed Create a ticket. The AI-facing transcript heading (`chat_transcript.HEAD`) is unchanged.

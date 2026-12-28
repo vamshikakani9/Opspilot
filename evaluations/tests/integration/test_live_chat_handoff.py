@@ -1,4 +1,4 @@
-"""Live chat hand-over ("Talk to our team"): one normal ticket from the triggering message, closed to auto-reply, the held reply as its draft."""
+"""Live chat hand-over (the one-click "Create a ticket" button): one normal ticket from the triggering message, closed to auto-reply, the held reply as its draft."""
 import json
 
 import pytest
@@ -78,7 +78,7 @@ BASIC = [("customer", FIRST, None, None), ("ai", "The desk opens at 9am.", None,
 
 
 def _go(world, sid):
-    """Presses "Talk to our team" for a chat as the test customer."""
+    """Presses the Create a ticket button for a chat as the test customer."""
     return world["client"].post(f"/api/portal/chat/sessions/{sid}/handoff")
 
 
@@ -109,12 +109,43 @@ def test_the_customer_gets_the_ticket_number_and_nothing_internal(world):
     """The answer has the ticket number, the fixed reply promise and the My tickets link; the ticket page shows no internal field."""
     sid = _chat(world["a"]["id"], BASIC)
     body = _go(world, sid).json()
-    assert set(body) == {"ticket_id", "message", "my_tickets_path", "ticket_path"} and body["message"] == "Our team will reply here and by email."
+    assert set(body) == {"ticket_id", "message", "my_tickets_path", "ticket_path"} and body["message"] == f"Ticket #{body['ticket_id']} created – our team will reply by email and in your tickets."
     assert body["my_tickets_path"] == "/tickets" and body["ticket_path"] == f"/tickets/{body['ticket_id']}"
     detail = world["client"].get(f"/api/portal/tickets/{body['ticket_id']}")
     seen = (json.dumps(body) + detail.text).lower()
     assert detail.status_code == 200 and not [w for w in LEAKS if w.lower() in seen]
     assert detail.json()["pending_message"] == "Thanks, our team will reply."
+
+
+def test_one_click_creates_one_ticket_with_the_chat_attached_and_a_second_click_adds_none(world):
+    """One click gives exactly one ticket whose AI context holds the chat transcript; clicking again returns the same answer and no second ticket."""
+    from app import chat_transcript
+    sid = _chat(world["a"]["id"], BASIC)
+    assert _tickets(world["a"]["id"]) == []
+    first = _go(world, sid)
+    assert first.status_code == 200 and len(_tickets(world["a"]["id"])) == 1
+    tid = first.json()["ticket_id"]
+    transcript = chat_transcript.for_ticket(tid)
+    assert f"Customer: {FIRST}" in transcript and "AI assistant: The desk opens at 9am." in transcript and "Customer: Thanks, and on Sundays?" in transcript
+    again = _go(world, sid)
+    assert again.status_code == 200 and again.json() == first.json() and len(_tickets(world["a"]["id"])) == 1
+    assert db.query("SELECT COUNT(*) AS n FROM audit_log WHERE action='ticket_created' AND ticket_id=?", (tid,))[0]["n"] == 1
+
+
+def test_the_link_in_the_answer_opens_the_customers_own_ticket_and_nobody_elses(world):
+    """ticket_path ends in the new ticket's id; the owner can open it through the portal and another customer gets a 404."""
+    sid = _chat(world["a"]["id"], BASIC)
+    body = _go(world, sid).json()
+    assert body["ticket_path"] == f"/tickets/{body['ticket_id']}" and f"#{body['ticket_id']} created" in body["message"]
+    assert world["client"].get(f"/api/portal{body['ticket_path']}").status_code == 200
+    assert signed_in_client(world["b"]).get(f"/api/portal{body['ticket_path']}").status_code == 404
+
+
+def test_every_customer_message_that_hands_over_offers_create_a_ticket_not_talk_to_a_team(world):
+    """The fixed hand-over message and the no-order warranty message point at Create a ticket and never at a talk-to-the-team button."""
+    from app import warranty_reply
+    for line in (chat_pipeline.HANDOFF, warranty_reply.NO_ORDER_CHAT):
+        assert "Create a ticket" in line and "talk to our team" not in line.lower()
 
 
 def test_a_long_triggering_message_is_trimmed_to_a_one_line_subject(world):

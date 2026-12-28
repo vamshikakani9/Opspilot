@@ -123,7 +123,7 @@ export default function Settings() {
         <SettingSwitch id="live-chat" title="Live chat on Lumo" on={lc.enabled} busy={busy} onToggle={toggleLiveChat}
           facts={["A chat bubble for signed-in customers on the Lumo website", "Same help documents, safety checks and AI reviewer as AI auto-reply", "Anything it cannot answer is offered to a person as a ticket with the chat attached"]}>
           When on, a signed-in customer can ask a question in a chat on Lumo and get an answer from the AI within seconds. Money, upset customers, questions about their own account,
-          low confidence and anything the reviewer holds are never answered by the AI: the customer can press Talk to our team, which creates a normal ticket with the whole chat.
+          low confidence and anything the reviewer holds are never answered by the AI: the customer can press Create a ticket, which creates a normal ticket with the whole chat.
           This only works while AI auto-reply is on. When off, the chat bubble is hidden.
         </SettingSwitch>
       )}

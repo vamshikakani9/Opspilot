@@ -4,7 +4,7 @@ import { api } from "./api.js";
 import { useAuth } from "./auth.jsx";
 
 const AI_LINE = "Answered by our AI assistant";
-const TEAM_LINE = "Our team will reply here and by email.";
+const TEAM_LINE = "our team will reply by email and in your tickets.";
 
 /** Turns an API failure into one friendly line: our own plain messages for a long or busy message, a short generic line for the rest, never a reason. */
 function friendly(e) {
@@ -36,7 +36,7 @@ function Bubble({ m }) {
   );
 }
 
-/** The chat panel: the message list, the typing indicator, the input and the Talk to our team hand-over. */
+/** The chat panel: the message list, the typing indicator, the input and the one-click Create a ticket button. */
 function Panel({ onClose }) {
   const [messages, setMessages] = useState([]);
   const [sessionId, setSessionId] = useState(null);
@@ -83,7 +83,7 @@ function Panel({ onClose }) {
     setSending(false);
   }, [text, sending, sessionId]);
 
-  /** Hands the chat to the team: shows the ticket number, or one friendly line. */
+  /** Creates the ticket from this chat with one click: shows the ticket number and its link, or one friendly line. */
   const handOver = useCallback(async () => {
     setHanding(true);
     setProblem("");
@@ -99,21 +99,20 @@ function Panel({ onClose }) {
         <button type="button" className="chat-x" aria-label="Close chat" onClick={onClose}>×</button>
       </header>
       <div className="chat-list" ref={list} role="log" aria-live="polite">
-        {messages.length === 0 && !sending && <p className="chat-hello">Hi! Ask us anything about Lumo. If we can't answer, our team can.</p>}
+        {messages.length === 0 && !sending && <p className="chat-hello">Hi! Ask us anything about Lumo. If we can't answer, you can create a ticket and our team will.</p>}
         {messages.map((m) => <Bubble key={m.id} m={m} />)}
         {sending && <p className="chat-typing" role="status">Lumo is typing…</p>}
         {ticket && (
           <div className="chat-done" role="status">
-            <strong>Ticket #{ticket.ticket_id}</strong>
-            <p>{ticket.message || TEAM_LINE}</p>
-            <Link to={ticket.my_tickets_path || "/tickets"} className="pill p-lime chat-link">Go to My tickets</Link>
+            <p>{ticket.message || `Ticket #${ticket.ticket_id} created – ${TEAM_LINE}`}</p>
+            <Link to={ticket.ticket_path || ticket.my_tickets_path || "/tickets"} className="pill p-lime chat-link">View ticket #{ticket.ticket_id}</Link>
           </div>
         )}
       </div>
       {problem && <p className="chat-error" role="alert">{problem}</p>}
       {!ticket && offer && (
         <div className="chat-offer">
-          <button type="button" className="pill p-lime" disabled={handing || sending} onClick={handOver}>Talk to our team</button>
+          <button type="button" className="pill p-lime" disabled={handing || sending} onClick={handOver}>Create a ticket</button>
         </div>
       )}
       {!ticket && (
@@ -122,7 +121,7 @@ function Panel({ onClose }) {
           <button type="submit" className="pill p-lime" disabled={sending || !text.trim()}>Send</button>
         </form>
       )}
-      {canHandOver && !offer && <button type="button" className="chat-team-link" disabled={handing || sending} onClick={handOver}>Talk to our team</button>}
+      {canHandOver && !offer && <button type="button" className="chat-team-link" disabled={handing || sending} onClick={handOver}>Create a ticket</button>}
     </section>
   );
 }

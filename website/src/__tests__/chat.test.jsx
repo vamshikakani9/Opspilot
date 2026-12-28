@@ -16,7 +16,7 @@ vi.mock("../api.js", () => ({
 const CUSTOMER = { id: 5, username: "pat", display_name: "Pat", role: "customer" };
 const ANSWER = { id: 12, role: "ai", body: "The desk is open on weekdays, 9am to 5pm.", created_at: "2027-01-01T10:00:00Z" };
 const ASKED = { id: 11, role: "customer", body: "When is the desk open?", created_at: "2027-01-01T10:00:00Z" };
-const SAFE = { id: 14, role: "system", body: "I can't help with that here — our team can.", created_at: "2027-01-01T10:01:00Z" };
+const SAFE = { id: 14, role: "system", body: "I can't help with that here. Tap Create a ticket and our team will take it from here.", created_at: "2027-01-01T10:01:00Z" };
 
 /** Builds an error like the real client's, with an HTTP status and a customer-safe message. */
 function fail(status, message) {
@@ -127,33 +127,34 @@ describe("sending a message", () => {
   });
 });
 
-describe("talking to the team", () => {
+describe("creating a ticket from the chat", () => {
   it("offers the button after a hand-over reply and shows the ticket number, the promise and the link, then closes the input", async () => {
     api.chatSend.mockResolvedValue({ session_id: 9, answered: false, offer_handoff: true, label: null, messages: [ASKED, SAFE] });
-    api.chatHandoff.mockResolvedValue({ ticket_id: 321, message: "Our team will reply here and by email.", my_tickets_path: "/tickets", ticket_path: "/tickets/321" });
+    api.chatHandoff.mockResolvedValue({ ticket_id: 321, message: "Ticket #321 created – our team will reply by email and in your tickets.", my_tickets_path: "/tickets", ticket_path: "/tickets/321" });
     site();
     await userEvent.type(await openChat(), "When is the desk open?{enter}");
     expect(await screen.findByText(SAFE.body)).toBeTruthy();
     expect(screen.queryByText("Answered by our AI assistant")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Talk to our team" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create a ticket" }));
     expect(api.chatHandoff).toHaveBeenCalledWith(9);
-    expect(await screen.findByText("Ticket #321")).toBeTruthy();
-    expect(screen.getByText("Our team will reply here and by email.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Go to My tickets" }).getAttribute("href")).toBe("/tickets");
+    expect(await screen.findByText("Ticket #321 created – our team will reply by email and in your tickets.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View ticket #321" }).getAttribute("href")).toBe("/tickets/321");
+    expect(screen.queryByRole("button", { name: "Create a ticket" })).toBeNull();
+    expect(screen.queryByText(/talk to our team/i)).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Your message" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
   });
 
-  it("offers a small Talk to our team link any time after the first message", async () => {
+  it("offers a small Create a ticket link any time after the first message", async () => {
     api.chatSend.mockResolvedValue({ session_id: 9, answered: true, offer_handoff: false, messages: [ASKED, ANSWER] });
-    api.chatHandoff.mockResolvedValue({ ticket_id: 322, message: "Our team will reply here and by email.", my_tickets_path: "/tickets", ticket_path: "/tickets/322" });
+    api.chatHandoff.mockResolvedValue({ ticket_id: 322, message: "Ticket #322 created – our team will reply by email and in your tickets.", my_tickets_path: "/tickets", ticket_path: "/tickets/322" });
     site();
     await openChat();
-    expect(screen.queryByRole("button", { name: "Talk to our team" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create a ticket" })).toBeNull();
     await userEvent.type(screen.getByRole("textbox", { name: "Your message" }), "When is the desk open?{enter}");
     await screen.findByText(ANSWER.body);
-    await userEvent.click(screen.getByRole("button", { name: "Talk to our team" }));
-    expect(await screen.findByText("Ticket #322")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Create a ticket" }));
+    expect(await screen.findByText(/Ticket #322 created/)).toBeTruthy();
   });
 
   it("says plainly when the ticket limit is reached and keeps the chat open", async () => {
@@ -161,7 +162,7 @@ describe("talking to the team", () => {
     api.chatHandoff.mockRejectedValue(fail(429, "You've reached today's limit of 10 tickets. You can raise more after midnight UTC."));
     site();
     await openChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Talk to our team" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Create a ticket" }));
     expect((await screen.findByRole("alert")).textContent).toContain("today's limit of 10 tickets");
     expect(screen.getByRole("textbox", { name: "Your message" })).toBeTruthy();
   });

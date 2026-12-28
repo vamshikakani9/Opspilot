@@ -2,7 +2,7 @@
 
 Steps: (1) the AI classifies the message (no ticket, roster or assignment), (2) auto_reply.run_checks and evaluate_reply run the
 same checks and the same reply writer as for a ticket, (3) the reviewer agent checks the reply, with the same switch rules.
-Only an answer that passes everything is shown; anything else becomes one fixed neutral message and the offer to talk to a person.
+Only an answer that passes everything is shown; anything else becomes one fixed neutral message and the offer to create a ticket.
 Nothing here writes to the database or sends anything: it returns a result and the chat code stores it. Any error is a hand-over."""
 import logging
 import re
@@ -19,7 +19,7 @@ TOOL_NAME = "record_chat_classification"
 FIELDS = ("category", "priority", "sentiment", "intent", "intent_confidence", "action_intent", "is_english", "injection_suspected")
 ACCOUNT_ACTIONS = ("password_reset", "plan_change", "address_change", "invoice_resend")
 # The one message for every reason the AI does not answer; the real reason stays with the team.
-HANDOFF = "I can't help with that here — our team can."
+HANDOFF = "I can't help with that here. Tap Create a ticket and our team will take it from here."
 ACCOUNT_POINTER = "You can do that yourself on your Account page. Nothing is changed from this chat."
 CHAT_ACTOR = "live_chat"
 AI_LABEL = "Answered by our AI assistant"
