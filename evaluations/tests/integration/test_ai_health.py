@@ -48,7 +48,7 @@ def test_both_ops_roles_can_read_the_page_and_the_drill_down_and_nobody_else(api
         assert r.status_code == 200 and {t["key"] for t in r.json()["tiles"]} == set(ai_health.cfg.THRESHOLDS) and r.json()["label"] == "Last 7 days (UTC)"
         assert client.get("/api/ai-health/examples?metric=reviewer_hold_rate&period=today").status_code == 200
     assert customer_api.get("/api/ai-health").status_code == 403 and customer_api.get("/api/ai-health/examples?metric=error_rate").status_code == 403
-    assert anon_api.get("/api/ai-health").status_code == 401
+    assert anon_api.get("/api/ai-health").status_code == 401 and anon_api.get("/api/ai-health/examples?metric=error_rate").status_code == 401
     assert lead_api.get("/api/ai-health?period=year").status_code == 422 and lead_api.get("/api/ai-health/examples?metric=nope").status_code == 422
 
 
