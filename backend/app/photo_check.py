@@ -26,7 +26,7 @@ QUALITIES = ("good", "poor", "not_glasses")
 MATCHES = ("yes", "no", "unclear")
 MISMATCH_NOTE = "Check first: the photo may not match what the customer described. "
 MAX_TRIES = 2          # unusable photos one chat may send before a person takes over
-MIN_DEFECT_CONFIDENCE = 0.6
+MIN_DEFECT_CONFIDENCE = 0.7
 TOOL = {
     "name": TOOL_NAME, "description": "Record what is visible in one customer photo of Lumo glasses.", "strict": True,
     "input_schema": {
@@ -51,18 +51,16 @@ DENIAL = re.compile(r"not covered|isn'?t covered|aren'?t covered|won'?t be cover
 _PHRASE = re.compile(r"^[A-Za-z0-9 ,'\-]+$")
 _pick = random.choice   # tests replace it to walk through every wording
 
-OPENERS = ("Thanks for the photo.", "Thanks for sending that over.", "Thank you for the photo.")
-DEFECT_TAILS = ("which usually points to a manufacturing fault.", "which can point to a manufacturing fault.", "so this may well be a manufacturing fault.")
+OPENERS = ("Thanks for sending that over.", "Thank you for sending that.", "Thanks, that helps.")
+DEFECT_TAILS = ("That usually points to a manufacturing fault.", "That can point to a manufacturing fault.", "So this may well be a manufacturing fault.")
 COVER = ("So this looks like it may be covered.", "So this may well be covered.", "That means this could be covered.")
 CHECK_WARRANTY = ("We'll check your warranty details too.", "We'll look up your warranty for you as well.")
 CLOSE_DEFECT = ("Tap Create a ticket and our team will confirm the next steps.", "If you tap Create a ticket, our team will confirm what happens next.",
                 "Tap Create a ticket and our team will take it from here and confirm the next steps.")
-CLOSE_OTHER = ("If you'd like our team to look at this and explain your options, tap Create a ticket.", "Our team can look at this and explain your options. Just tap Create a ticket.",
-               "To have our team look at this and talk you through your options, tap Create a ticket.")
-CHECK_ORDER = ("Our team will check your order details for you too.", "Our team will also check the details of your order.")
-MISMATCH = ("That may be a little different from what you described, so we'd like a person to compare the two.", "That might not be quite what you described, so we'd like our team to look at both.")
-CLOSE_MISMATCH = ("Tap Create a ticket and our team will take a proper look.", "If you tap Create a ticket, our team will take it from here.")
-CLOSE_MISMATCH_TICKET = ("Our team will take a proper look and get back to you.", "Our team will compare the two and get back to you.")
+CLOSE_OTHER = ("Our team will review this and explain your options. Tap Create a ticket and we'll take it from here.",
+               "Our team will review this and explain your options. Just tap Create a ticket to get started.",
+               "Tap Create a ticket and our team will review this and explain your options.")
+CHECK_ORDER = ("Our team will check your order details.", "Our team will also check the details of your order.")
 CLOSE_DEFECT_TICKET = ("Our team will look at it and confirm the next steps.", "Our team will take a look and confirm what happens next.")
 CLOSE_OTHER_TICKET = ("Our team will look at this and explain your options.", "Our team will take a look and talk you through your options.")
 RETRY_POOR = ("I couldn't quite make that photo out. Could you send a clearer one, closer to the glasses and in good light?",
@@ -70,11 +68,12 @@ RETRY_POOR = ("I couldn't quite make that photo out. Could you send a clearer on
               "I can't see enough detail in that photo. Could you send a sharper one, with the damaged part in the middle?")
 RETRY_NOT_GLASSES = ("That doesn't look like a photo of glasses to me. Could you send a clear photo of the damaged part of your Lumo glasses?",
                      "I can't see any glasses in that photo. Could you send one that shows the damaged part of your Lumo glasses?")
-HANDOFF = ("Thanks for the photo. Our team can sort this out for you. Tap Create a ticket and we'll take it from here.",
+HANDOFF = ("Thanks for the photo. Our team will take a proper look. Tap Create a ticket and we'll take it from here.",
+           "Thanks for the photo. Our team can sort this out for you. Tap Create a ticket and we'll take it from here.",
            "Thank you for sending that. Our team will take a proper look. Tap Create a ticket and we'll take it from here.",
            "Thanks for the photo. Our team can take it from here: tap Create a ticket and we'll sort it out for you.")
 HANDOFF_TICKET = ("Thanks for the photo. Our team will take a proper look and get back to you.", "Thank you for the photo. Our team will look at it and get back to you.")
-ALL_REPLY_LINES = (OPENERS, DEFECT_TAILS, COVER, CHECK_WARRANTY, CHECK_ORDER, MISMATCH, CLOSE_MISMATCH, CLOSE_MISMATCH_TICKET, CLOSE_DEFECT, CLOSE_OTHER, CLOSE_DEFECT_TICKET, CLOSE_OTHER_TICKET, RETRY_POOR, RETRY_NOT_GLASSES, HANDOFF, HANDOFF_TICKET)
+ALL_REPLY_LINES = (OPENERS, DEFECT_TAILS, COVER, CHECK_WARRANTY, CHECK_ORDER, CLOSE_DEFECT, CLOSE_OTHER, CLOSE_DEFECT_TICKET, CLOSE_OTHER_TICKET, RETRY_POOR, RETRY_NOT_GLASSES, HANDOFF, HANDOFF_TICKET)
 
 
 # ------------------------------------------------------------------ limits and counts
@@ -150,28 +149,66 @@ def warranty_text(customer_id: int, message: str, ticket_id: int | None = None) 
     return result["body"].split("\n\n")[0], False   # without the damage note: the photo is the damage report
 
 
+PLACE_STARTS = {"near", "at", "on", "in", "by", "around", "along", "across", "under", "above", "below", "next", "inside", "outside", "beside", "over", "behind", "between"}
+INSIDE_DAMAGE = {"crack", "cracks", "chip", "chips", "hole", "split", "tear", "break"}
+EVIDENCE_LEAD = re.compile(r"^(?:plus|and|also|with|then|but|so)\s+", re.I)
+
+
+def _stem(word: str) -> str:
+    """Reduces a word to a rough stem (lower case, no plural s or -ed/-ing) so 'lens' and 'lenses', 'cracked' and 'crack' match."""
+    w = word.lower()
+    for tail in ("ing", "ed", "es", "s"):
+        if w.endswith(tail) and len(w) - len(tail) >= 3:
+            return w[: -len(tail)]
+    return w
+
+
+def _place(what: str, where: str) -> str:
+    """Words the place of the damage as a phrase ("in the left lens, near the hinge"), or an empty string when the place repeats the damage's own noun
+    (so "a loose hinge" and "right hinge" never become "a loose hinge on the right hinge")."""
+    if not where:
+        return ""
+    first = where.split()[0].lower()
+    if {_stem(w) for w in what.split() if len(w) > 3} & {_stem(w) for w in where.split() if len(w) > 3}:
+        return ""
+    if first in PLACE_STARTS:
+        return where
+    word = "in" if INSIDE_DAMAGE & {w.lower() for w in what.split()} else "on"
+    return f"{word} {where}" if first in ("the", "a", "an", "both", "all", "each", "two") else f"{word} the {where}"
+
+
+def _evidence(a: dict) -> list[str]:
+    """Returns up to two evidence fragments as their own short sentences (capitalised, full stop); a fragment that fails the phrase check, is under three
+    words or only repeats the damage is dropped, and a leading 'plus' or 'and' is removed."""
+    out, seen = [], phrase(a["damage_type"]).lower()
+    for raw in a["visible_evidence"]:
+        text = EVIDENCE_LEAD.sub("", phrase(raw, 90))
+        if len(text.split()) >= 3 and text.lower() != seen and text.lower() not in (o[:-1].lower() for o in out):
+            out.append(text[0].upper() + text[1:] + ".")
+    return out[:2]
+
+
 def _sees(a: dict) -> str:
-    """Words what the AI sees from the checked phrases only: damage type, place and up to two evidence fragments; a failed phrase is dropped."""
+    """Words what the AI sees, from the checked damage type and place only: "a crack in the left lens, near the hinge"; a failed phrase is dropped."""
     what, where = phrase(a["damage_type"]), phrase(a["location"])
-    seen = (f"{what} on the {where}" if where else what) if what else (f"some damage on the {where}" if where else "some damage")
-    found = [e[0].lower() + e[1:] for e in (phrase(x, 90) for x in a["visible_evidence"]) if e][:2]
-    more = (f", and {found[0]}" + (f", plus {found[1]}" if len(found) > 1 else "")) if found else ""
-    return f"{seen}{more}"
+    if not what:
+        return f"some damage {_place('', where)}".strip() if where else "some damage"
+    return f"{what} {_place(what, where)}".strip()
 
 
 def compose(a: dict, warranty: str | None, ticket: bool = False, undelivered: bool = False) -> tuple[str, str]:
     """Builds the customer reply for a usable photo from fixed sentences and the checked fields; returns (kind, text).
     A likely manufacturing fault (confidence high enough) is called possibly covered; every other cause says the team will look and explain options.
-    A photo that does not match the customer's words, or an order not delivered yet, gets no cover or warranty claim, only the team's look."""
+    Only a likely manufacturing fault is hinted as covered; every other cause or low confidence gets what is visible, the warranty dates when delivered and the team's review.
+    An order not delivered yet gets no warranty sentence, only that the team checks the order."""
     defect = a["likely_cause"] == "manufacturing_defect" and a["confidence"] >= MIN_DEFECT_CONFIDENCE
-    opener, seen = _pick(OPENERS), f"In your photo I can see {_sees(a)}"
+    opener, seen, notes = _pick(OPENERS), f"In your photo I can see {_sees(a)}", " ".join(_evidence(a))
     check = _pick(CHECK_ORDER if undelivered else CHECK_WARRANTY)
-    if a.get("matches_customer_description") == "no":
-        parts = [f"{opener} {seen}.", _pick(MISMATCH), _pick(CLOSE_MISMATCH_TICKET if ticket else CLOSE_MISMATCH)]
-    elif defect:
-        parts = [f"{opener} {seen}, {_pick(DEFECT_TAILS)}", f"{warranty} {_pick(COVER)}" if warranty else check, _pick(CLOSE_DEFECT_TICKET if ticket else CLOSE_DEFECT)]
+    if defect:
+        parts = [f"{opener} {seen}. {notes}".strip(), f"{_pick(DEFECT_TAILS)} {warranty} {_pick(COVER)}" if warranty else f"{_pick(DEFECT_TAILS)} {check}",
+                 _pick(CLOSE_DEFECT_TICKET if ticket else CLOSE_DEFECT)]
     else:
-        parts = [f"{opener} {seen}.", warranty or check, _pick(CLOSE_OTHER_TICKET if ticket else CLOSE_OTHER)]
+        parts = [f"{opener} {seen}. {notes}".strip(), warranty or check, _pick(CLOSE_OTHER_TICKET if ticket else CLOSE_OTHER)]
     return "answer", " ".join(parts)
 
 
@@ -233,13 +270,16 @@ def run(customer_id: int, photo_id: int, data: bytes, media: str, message: str, 
                 return _result("retry", retry_text(a["image_quality"]), f"photo not usable ({a['image_quality']}): asked for a clearer photo, try {tries} of {MAX_TRIES}", aid, info)
             _finish(aid, "handoff", None, None)
             return _result("handoff", handoff_text(ticket), f"handoff: photo not usable ({a['image_quality']}) after {tries} tr{'y' if tries == 1 else 'ies'}", aid, info)
+        if a["matches_customer_description"] == "no":
+            _finish(aid, "handoff", None, None)
+            return _result("handoff", handoff_text(ticket), "handoff: the photo may not match what the customer described; a person compares the two", aid, info)
         warranty, undelivered = warranty_text(customer_id, message, ticket_id)
         _, body = compose(a, warranty, ticket, undelivered)
         problem = reply_problem(body)
         if problem:
             _finish(aid, "handoff", warranty, None)
             return _result("handoff", handoff_text(ticket), f"handoff: {problem}", aid, info)
-        verdict = reviewer_agent.review({"subject": "", "body": message.strip() or "A photo of my damaged Lumo glasses."}, body, _snippets(a, warranty))
+        verdict = reviewer_agent.review({"subject": "", "body": message.strip() or "(The customer sent a photo of their damaged Lumo glasses and no words.)"}, body, _snippets(a, warranty), photo=True)
         info["reviewer"] = {"verdict": verdict["verdict"], "reason": verdict["reason"], "issues": verdict["issues"], "prompts": verdict.get("prompts")}
         if verdict["verdict"] != "send":
             _finish(aid, "handoff", warranty, verdict)

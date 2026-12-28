@@ -132,7 +132,7 @@ def test_a_good_photo_gets_findings_and_the_warranty_and_no_ticket_exists_until_
     body = r.json()
     reply = body["messages"][1]["body"]
     assert r.status_code == 200 and body["answered"] is True and body["offer_handoff"] is True and body["label"] == "Answered by our AI assistant"
-    assert "I can see a crack on the left hinge" in reply and "manufacturing fault" in reply and "limited warranty covers manufacturing faults until" in reply
+    assert "I can see a crack in the left hinge." in reply and "manufacturing fault" in reply and "limited warranty covers manufacturing faults until" in reply
     assert "Create a ticket" in reply and "has been created" not in reply and not [w for w in LEAKS if w in json.dumps(body).lower()]
     assert body["messages"][0]["photo_id"] and "photo_id" not in body["messages"][1]
     assert _tickets(world["a"]["id"]) == [] and len(fake.calls) == 2
@@ -164,16 +164,31 @@ def test_photo_replies_do_not_use_up_the_days_chat_answers(world, monkeypatch):
     assert live_chat._answers_today(world["a"]["id"]) == 0
 
 
-def test_a_photo_that_does_not_match_what_the_customer_wrote_says_what_is_seen_and_hands_over_with_a_note_for_staff(world, monkeypatch, api):
-    """'Frame cracked' with a photo of a cracked lens: the reply says what is seen and offers Create a ticket with no cover claim; staff see the mismatch note on the ticket."""
-    _ai(monkeypatch, assess(damage_type="a crack", location="left lens near the hinge", matches_customer_description="no"), verdict())
+def test_a_photo_that_does_not_match_what_the_customer_wrote_gets_a_warm_hand_over_and_staff_get_the_note(world, monkeypatch, api):
+    """'Frame cracked' with a photo of a cracked lens: the customer reply does not contradict them or describe the photo, it hands over warmly; the card carries the mismatch note and the reviewer is not asked."""
+    fake = _ai(monkeypatch, assess(damage_type="a crack", location="left lens near the hinge", matches_customer_description="no"))
     r = _send(world, msg="my frame is cracked").json()
     reply = r["messages"][1]["body"]
-    assert "In your photo I can see a crack on the left lens near the hinge" in reply and "Create a ticket" in reply and "covered" not in reply and "limited warranty" not in reply
-    assert r["offer_handoff"] is True
+    assert reply in photo_check.HANDOFF and "I can see" not in reply and "covered" not in reply and "described" not in reply and "different" not in reply
+    assert r["offer_handoff"] is True and len(fake.calls) == 1
     tid = world["client"].post(f"/api/portal/chat/sessions/{r['session_id']}/handoff").json()["ticket_id"]
     card = api.get(f"/api/tickets/{tid}").json()["photo_assessments"][0]
-    assert card["suggested_next_step"].startswith("Check first: the photo may not match what the customer described.")
+    assert card["suggested_next_step"].startswith("Check first: the photo may not match what the customer described.") and card["reply_kind"] == "handoff"
+
+
+def test_the_photo_reply_is_reviewed_with_the_photo_aware_prompts_and_a_text_reply_keeps_the_old_ones(world, monkeypatch):
+    """The reviewer is told about the photo, the consent, the assessment as a source and the fixed Create a ticket offer; the stored prompt versions say which pair ran."""
+    from app import reviewer_agent
+    fake = _ai(monkeypatch, assess(), verdict())
+    _send(world)
+    system, user = fake.calls[1]["system"], fake.calls[1]["messages"][0]["content"]
+    assert "ticked the box" in system and "AI photo assessment" in system and "Create a ticket" in system and "Never hold because the reply has no other next step" in system
+    assert "AI photo assessment" in user and "Warranty record" in user and "Create a ticket" in user
+    stored = db.query("SELECT a.reviewer FROM photo_assessments a JOIN damage_photos p ON p.id=a.photo_id WHERE p.customer_user_id=?", (world["a"]["id"],))[0]["reviewer"]
+    assert json.loads(stored)["prompts"] == "reviewer_photo_system:v1,reviewer_photo_user:v1"
+    text_fake = _ai(monkeypatch, verdict())
+    out = reviewer_agent.review({"subject": "Hours", "body": "When are you open?"}, "We are open 9 to 5.", [{"title": "Hours", "content": "Open 9 to 5."}])
+    assert out["prompts"].startswith("reviewer_system:") and "ticked the box" not in text_fake.calls[0]["system"]
 
 
 def test_with_no_words_the_match_is_ignored_even_if_the_ai_says_no(world, monkeypatch):

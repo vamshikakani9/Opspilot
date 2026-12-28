@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -167,5 +167,19 @@ describe("a photo on the raise-a-ticket form", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send ticket" }));
     await waitFor(() => expect(api.createTicket).toHaveBeenCalledWith(expect.objectContaining({ subject: "Cracked hinge", photo: expect.any(File), photoAllowAi: true })));
     expect(await screen.findByText("Ticket #31")).toBeTruthy();
+  });
+});
+
+describe("the chat list after a photo", () => {
+  it("scrolls to the end again once the photo has loaded and made the list taller", async () => {
+    api.chatSession.mockResolvedValue({ session_id: 9, photo_consent: true, messages: [ASKED, FOUND] });
+    site();
+    await openChat();
+    const list = screen.getByRole("log");
+    let top = 0;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, value: 900 });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => top, set: (v) => { top = v; } });
+    fireEvent.load(screen.getAllByAltText("Your photo")[0]);
+    expect(top).toBe(900);
   });
 });

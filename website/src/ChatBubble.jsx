@@ -45,12 +45,12 @@ function usePhoto() {
   return { photo, preview, problem, pick, clear, setProblem };
 }
 
-/** One message in the chat: the customer's on the right in lime, answers on the left in white (AI answers carry a small grey line). */
-function Bubble({ m }) {
+/** One message in the chat: the customer's on the right in lime, answers on the left in white (AI answers carry a small grey line); a loaded photo asks the list to scroll to the end. */
+function Bubble({ m, onImage }) {
   const mine = m.role === "customer";
   return (
     <div className={`chat-msg ${mine ? "chat-mine" : "chat-theirs"}`}>
-      {(m.preview || m.photo_id) && <img className="chat-photo" src={m.preview || `/api/portal/photos/${m.photo_id}`} alt="Your photo" />}
+      {(m.preview || m.photo_id) && <img className="chat-photo" src={m.preview || `/api/portal/photos/${m.photo_id}`} alt="Your photo" onLoad={onImage} />}
       {m.body && <p>{m.body}</p>}
       {m.role === "ai" && <small className="chat-ai-line">{AI_LINE}</small>}
     </div>
@@ -83,8 +83,9 @@ function Panel({ onClose, photoOn }) {
     return () => { live = false; };
   }, []);
 
-  // Keeps the newest message in view.
-  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [messages, sending, ticket]);
+  // Keeps the newest message in view, again once a photo has loaded and made the list taller.
+  const toEnd = useCallback(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, []);
+  useEffect(toEnd, [toEnd, messages, sending, ticket]);
 
   /** Sends the typed message and shows the answer; a failure puts the text back so nothing typed is lost. */
   const send = useCallback(async (e) => {
@@ -152,7 +153,7 @@ function Panel({ onClose, photoOn }) {
       </header>
       <div className="chat-list" ref={list} role="log" aria-live="polite">
         {messages.length === 0 && !sending && <p className="chat-hello">Hi! Ask us anything about Lumo. If we can't answer, you can create a ticket and our team will.</p>}
-        {messages.map((m) => <Bubble key={m.id} m={m} />)}
+        {messages.map((m) => <Bubble key={m.id} m={m} onImage={toEnd} />)}
         {sending && <p className="chat-typing" role="status">{checking ? "Checking your photo…" : "Lumo is typing…"}</p>}
         {ticket && (
           <div className="chat-done" role="status">

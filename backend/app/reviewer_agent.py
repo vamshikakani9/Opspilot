@@ -108,19 +108,21 @@ def strip_fixed(draft: str) -> str:
     return draft.strip()
 
 
-def review(ticket: dict, draft: str, snippets: list[dict]) -> dict:
+def review(ticket: dict, draft: str, snippets: list[dict], photo: bool = False) -> dict:
     """Asks the independent reviewer whether the draft is safe to send; never raises, any failure is a hold.
-    It sees only the masked customer message, the draft and the snippets, never the triage analysis."""
+    It sees only the masked customer message, the draft and the snippets, never the triage analysis.
+    A reply to a customer photo uses the photo-aware prompts; every other reply keeps the original ones."""
     try:
         question = f"{ticket['subject']}\n{ticket['body']}"
         shown = [{"title": d["title"], "content": ask_docs.excerpt(d["content"], question)} for d in snippets]
-        system, sv = render("reviewer_system")
-        user, uv = render("reviewer_user", ticket=untrusted.wrap("ticket", redaction.redact_pii(question)),
+        name = "reviewer_photo" if photo else "reviewer"
+        system, sv = render(f"{name}_system")
+        user, uv = render(f"{name}_user", ticket=untrusted.wrap("ticket", redaction.redact_pii(question)),
                           draft=untrusted.wrap("draft_reply", strip_fixed(draft)), sources=untrusted.wrap_sources(shown))
         resp = claude.create("reviewer", system=system, messages=[{"role": "user", "content": user}], timeout=config.REVIEWER_TIMEOUT_S,
                             max_retries=config.REVIEWER_MAX_RETRIES)
         raw = "".join(b.text for b in resp.content if b.type == "text")
-        return {**parse(raw), "prompts": f"reviewer_system:{sv},reviewer_user:{uv}"}
+        return {**parse(raw), "prompts": f"{name}_system:{sv},{name}_user:{uv}"}
     except Exception as e:  # noqa: BLE001  (fail closed)
         log.warning("reviewer failed: %s: %s", type(e).__name__, e)
         try:
