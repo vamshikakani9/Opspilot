@@ -10,22 +10,24 @@ from contextlib import asynccontextmanager, contextmanager
 from app import db
 from security import redaction
 
-from . import cost_calculator, token_counter
+from . import cost_calculator, token_counter, usage_context
 from .usage_models import CostBreakdown, TokenUsage, UsageRecord
 
 log = logging.getLogger("usage_tracking")
 
 _INSERT = ("INSERT api_usage (feature, model, input_tokens, output_tokens, cache_read_tokens, "
-           "cache_creation_tokens, total_tokens, cost_usd, latency_ms, status, error, request_id) "
-           "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+           "cache_creation_tokens, total_tokens, cost_usd, latency_ms, status, error, request_id, ticket_id, chat_session_id) "
+           "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
 
 
 def record(rec: UsageRecord) -> None:
+    """Stores one call's usage with the ticket or chat it was made for (from usage_context); a failure is logged, never raised."""
     t = rec.tokens
     try:
+        ticket_id, chat_session_id = usage_context.current()
         db.execute(_INSERT, (rec.feature, rec.model, t.input_tokens, t.output_tokens, t.cache_read_tokens,
                              t.cache_creation_tokens, t.total_tokens, round(rec.cost.total_usd, 6),
-                             rec.latency_ms, rec.status, (rec.error or None) and redaction.scrub(rec.error, 500), rec.request_id))
+                             rec.latency_ms, rec.status, (rec.error or None) and redaction.scrub(rec.error, 500), rec.request_id, ticket_id, chat_session_id))
     except Exception:
         log.exception("failed to record usage")
 

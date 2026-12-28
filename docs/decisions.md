@@ -310,3 +310,14 @@ A short record of decisions that change how OpsPilot behaves. Newest first. Each
 - **Switch:** "Photo damage check", off by default; the chat path also needs live chat on.
 - **Staff side:** photo beside an AI assessment card; only the ticket's assignee or the lead may Confirm or Override (audited, records a decision only, no refund or order effect). Analytics shows a Photo checks tile from the view `photo_check_stats_v`.
 - **Migration 027** adds `damage_photos`, `photo_assessments`, `chat_messages.photo_id`, `chat_sessions.photo_consent` and the view.
+
+## AI Health page (branch feat/ai-health)
+
+- **What:** `GET /api/ai-health` and `/api/ai-health/examples`, page "AI Health" under INSIGHTS for both ops roles. Quality, efficiency and safety numbers per period (today, 7 days, 30 days, UTC) against the previous period, traffic lights, a split by prompt version, grouped hold and hand-off reasons, and a drill-down to tickets.
+- **Migration 028 (additive):** `replies.ai_original_draft`, `api_usage.ticket_id`, `api_usage.chat_session_id` (all NULL for old rows) and three indexes. No grants to `opspilot_ro`.
+- **Attribution:** `usage_tracking/usage_context.py` holds the ticket or chat id in a context variable that the usage logger reads. The AI requests themselves are unchanged (tested).
+- **Edit rate:** compares the sent text with `ai_original_draft`. Counted as edited or rejected when different. Sites that save the original: agent draft, reviewer hold, live-chat hand-off draft, photo draft, auto-send hold (not for fixed text). Not saved at `main.add_reply` (draft from documents): it is text a person chose and cannot be told apart from AI text.
+- **Small numbers:** a tile below `MIN_SAMPLE` (10) is hidden and named in a "Waiting for more data: ..." line under its section; it appears by itself once it has enough cases. A previous period below the minimum shows "Previous period too small to compare" instead of a change. There are no trend lines. Hold reasons ignore negated phrases ("promises nothing") before grouping.
+- **Thresholds:** one file, `ai_health_config.py` (hold rate amber above 15%, red above 25%; edit rate amber above 40%, red above 60%).
+- **Not measured:** drafts written before 028, retries made inside the SDK, `add_reply` drafts, early chat hand-offs that did not record the `chat_classify` version (shown as "unknown").
+- **Caching:** the draft loop's system block is marked for caching (tools plus system about 1,440 tokens; Sonnet 5.5 minimum is 512). Measured with the free count_tokens endpoint: other system prompts are 240 to 960 tokens; they are not marked because reuse within the cache lifetime is not guaranteed and a cache write costs more than a plain read.

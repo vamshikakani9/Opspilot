@@ -10,6 +10,7 @@ from hooks.context import current_ticket
 from llm import client as claude
 from llm.errors import AIError
 from security import redaction, untrusted
+from usage_tracking import usage_context
 
 from . import assignment, attachments, auto_assign, chat_transcript, db, history, reply_checks, search
 from .prompts import render
@@ -144,6 +145,7 @@ class InvalidClassification(AIError):
     """Claude's answer had no usable record_triage call (missing tool call or a value outside the allowed lists)."""
 
 
+@usage_context.for_ticket("ticket_id")
 def triage(ticket_id: int, task: str = "triage") -> dict:
     """Analyses one ticket with a live Claude call, stores the result and assigns it (see auto_assign).
     An invalid classification is retried once with the same request (a second paid call, logged in the ticket's
@@ -209,8 +211,8 @@ def _dispatch(name: str, i: dict, ticket_id: int, sv: str, uv: str):
     if name == "get_ticket":
         return history.past_ticket(i["ticket_id"])  # the validate_get_ticket hook already checked it is this customer's
     if name == "draft_reply":
-        rid = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)",
-                         (ticket_id, reply_checks.normalise(i["draft"]), json.dumps(i.get("source_doc_ids", []))))
+        text = reply_checks.normalise(i["draft"])
+        rid = db.execute("INSERT replies (ticket_id, draft, sources, ai_original_draft) VALUES (?,?,?,?)", (ticket_id, text, json.dumps(i.get("source_doc_ids", [])), text))
         db.execute("UPDATE tickets SET status='drafted' WHERE id=?", (ticket_id,))
         db.audit("agent", "draft_reply", f"ticket={ticket_id} reply={rid} prompts=draft_system:{sv},draft_user:{uv}",
                  ticket_id=ticket_id)
@@ -218,6 +220,7 @@ def _dispatch(name: str, i: dict, ticket_id: int, sv: str, uv: str):
     raise ValueError(f"unknown tool {name}")
 
 
+@usage_context.for_ticket("ticket_id")
 def draft(ticket_id: int, max_turns: int = 6, task: str = "draft") -> int:
     """Run the tool-using agent; returns the id of the pending reply.
     `task` picks the settings and usage name ("auto_draft" for the automatic run, whose spend is capped per day)."""
@@ -231,10 +234,16 @@ def draft(ticket_id: int, max_turns: int = 6, task: str = "draft") -> int:
         current_ticket.reset(token)
 
 
+def cached_system(text: str) -> list:
+    """Wraps a static system prompt as one block marked for prompt caching, so tools plus system are reused on every turn.
+    Used only where the prefix is over the model's 512-token minimum (draft: about 1,440 tokens with the tools)."""
+    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+
+
 def _draft_loop(ticket_id: int, system: str, sv: str, uv: str, messages: list, max_turns: int, task: str = "draft") -> int:
     """Runs the draft conversation until draft_reply stores a pending reply; raises when the AI never calls it."""
     for _ in range(max_turns):
-        resp = claude.create(task, system=system, tools=AGENT_TOOLS, messages=messages)
+        resp = claude.create(task, system=cached_system(system), tools=AGENT_TOOLS, messages=messages)
         messages.append({"role": "assistant", "content": resp.content})
         calls = [b for b in resp.content if b.type == "tool_use"]
         if not calls:

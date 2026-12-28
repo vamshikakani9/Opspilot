@@ -157,7 +157,7 @@ def holds(tid: int, ticket: dict, docs: list[dict], text: str, sources: list[dic
         checks.append({"key": "reviewer", "passed": True, "text": say})
         return False
     reason = f"Held by reviewer: {verdict['reason'].rstrip('.')}"
-    rid = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)", (tid, text, json.dumps([s["id"] for s in sources])))
+    rid = db.execute("INSERT replies (ticket_id, draft, sources, ai_original_draft) VALUES (?,?,?,?)", (tid, text, json.dumps([s["id"] for s in sources]), text))
     db.execute("UPDATE tickets SET status='drafted', auto_draft_state='drafted', auto_draft_reply_id=?, auto_draft_reason=NULL, "
                "auto_draft_at=SYSUTCDATETIME() WHERE id=?", (rid, tid))
     say = f"Reviewer agent: held – {verdict['reason'].rstrip('.')}. Sent to {_person(tid)} with the draft."

@@ -12,10 +12,12 @@ are the SDK's job (timeout and retry count come from config), so there is no ret
 
 `client` and `aclient` are module attributes on purpose: tests replace them with scripted fakes.
 """
+import re
+
 import anthropic
 
 from app.config import ANTHROPIC_API_KEY, CLAUDE_MAX_RETRIES, CLAUDE_TIMEOUT_S
-from usage_tracking import atracked_create, record_batch_result, tracked_create, tracked_stream
+from usage_tracking import atracked_create, record_batch_result, tracked_create, tracked_stream, usage_context
 
 from . import models
 from .errors import check_response
@@ -62,6 +64,12 @@ def batch_status(batch_id: str):
     return client.messages.batches.retrieve(batch_id)
 
 
+def _id_in(custom_id: str) -> int | None:
+    """Reads the ticket number at the end of a batch request id (for example "ticket-12"), or None when there is none."""
+    m = re.search(r"(\d+)$", custom_id or "")
+    return int(m.group(1)) if m else None
+
+
 def batch_results(batch_id: str, task: str):
     """Yields (custom_id, message, error) for each request of an ended batch and logs its usage at the batch price.
     Exactly one of message / error is set; check_response problems (refusal, cut off) are returned as the error."""
@@ -74,11 +82,13 @@ def batch_results(batch_id: str, task: str):
                 error = None
             except Exception as e:  # noqa: BLE001
                 error = getattr(e, "detail", str(e))
-            record_batch_result(task, model, result.message, error)
+            with usage_context.bound(ticket_id=_id_in(item.custom_id)):
+                record_batch_result(task, model, result.message, error)
             yield item.custom_id, (None if error else result.message), error
         else:
             reason = {"errored": "Claude returned an error for this request.",
                       "canceled": "The batch was canceled before this request ran.",
                       "expired": "The batch expired before this request ran."}.get(result.type, f"Request {result.type}.")
-            record_batch_result(task, model, None, reason)
+            with usage_context.bound(ticket_id=_id_in(item.custom_id)):
+                record_batch_result(task, model, None, reason)
             yield item.custom_id, None, reason

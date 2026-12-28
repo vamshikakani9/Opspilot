@@ -12,6 +12,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from usage_tracking import usage_context
+
 from . import action_settings, auth, chat_pipeline, config, cost_cap, db, photo_store, portal
 
 log = logging.getLogger("opspilot")
@@ -223,7 +225,8 @@ def post_message(body: MessageIn, user: dict = CUSTOMER):
     try:
         turns = _turns(sid)
         saved = [_store(sid, "customer", text)]
-        result = chat_pipeline.answer(user, text, turns, used)
+        with usage_context.bound(chat_session_id=sid):
+            result = chat_pipeline.answer(user, text, turns, used)
         answered = result["kind"] == "answer"
         saved.append(_store(sid, "ai" if answered else "system", result["body"], result["outcome"], result["held_draft"], result["sources"]))
         if answered:
@@ -256,6 +259,7 @@ def _handed(tid: int) -> dict:
     return {"ticket_id": tid, "message": CREATED.format(id=tid), "my_tickets_path": "/tickets", "ticket_path": f"/tickets/{tid}"}
 
 
+@usage_context.for_ticket("tid")
 def _after_handoff(tid: int, reply_id: int | None) -> None:
     """Runs the normal automatic analysis and assignment for the new ticket, then makes the held chat reply (if there is one) the draft.
     The held reply is already a pending reply, so no second draft is written; the ticket then shows as drafted for the assignee or the lead."""
@@ -296,7 +300,7 @@ def handoff(sid: int, background: BackgroundTasks, user: dict = CUSTOMER):
         reply_id = None
         if held:
             ids = [x["id"] for x in json.loads(held[0]["sources"] or "[]") if x.get("id") is not None]
-            reply_id = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)", (tid, held[0]["held_draft"], json.dumps(ids)))
+            reply_id = db.execute("INSERT replies (ticket_id, draft, sources, ai_original_draft) VALUES (?,?,?,?)", (tid, held[0]["held_draft"], json.dumps(ids), held[0]["held_draft"]))
         db.execute("UPDATE chat_sessions SET ticket_id=?, status='handed_off', last_at=SYSUTCDATETIME() WHERE id=?", (tid, sid))
         linked = photo_store.link_session_to_ticket(sid, tid)   # the chat's photos and their AI assessments now belong to the ticket
         db.audit(user["username"], "live_chat_handed_off", json.dumps({"session_id": sid, "ticket_id": tid, "held_reply": reply_id, "photos": linked}), ticket_id=tid,

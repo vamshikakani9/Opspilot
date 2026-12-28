@@ -24,6 +24,7 @@ from . import (
     action_settings,
     address_actions,
     agent,
+    ai_health,
     analytics,
     analytics_overview,
     ask_docs,
@@ -124,7 +125,8 @@ app.include_router(portal.ops_router)  # customer accounts for the ops New ticke
 app.include_router(team.router)         # team load and reassigning tickets
 app.include_router(auto_draft.router)   # BR-24 2b: the lead's auto-draft switch
 app.include_router(live_chat.router)   # live chat on Lumo: the lead's switch, the public config and the customer chat routes
-app.include_router(photo_routes.router)   # photo damage check: customer chat photo, photo files, staff confirm or override
+app.include_router(photo_routes.router)
+app.include_router(ai_health.router)   # AI Health page: read-only team-level numbers for ops users   # photo damage check: customer chat photo, photo files, staff confirm or override
 app.include_router(reviewer_agent.router)   # the lead's AI reviewer switch
 app.include_router(reopen_flow.router)   # the lead's AI follow-up switch
 app.include_router(password_reset.router)  # BR-27 A2: Forgot password and Reset password (public, customers only)
