@@ -62,6 +62,7 @@ Area detail lives in `.claude/rules/*.md` (loaded only when working on matching 
 - `feature-website`: the Lumo customer website, customer sign-up, the help articles and their loader.
 - `feature-analytics`: analytics API, table and chart.
 - `feature-attachments`: ticket attachments, consent, attachment evals.
+- `feature-photo-check`: AI photo damage check, reply built in code, photo storage, staff decisions.
 - `repo-tooling`: Claude Code hooks, plugin, scoped rules, project skills.
 - `code-comments`: the comment rule below, in full.
 

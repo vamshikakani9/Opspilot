@@ -7,8 +7,8 @@ from pydantic import BaseModel
 
 from . import auth, config, db
 
-ACTIONS = {"order_status": "AI order status reply", "password_reset": "AI password reset reply", "plan_change": "AI plan change proposal", "address_change": "AI address change proposal", "invoice_resend": "AI invoice resend proposal", "warranty_lookup": "Warranty lookup"}
-DEFAULT_OFF = {"warranty_lookup"}   # off until the lead switches it on, in development too (Phase A2 actions)
+ACTIONS = {"order_status": "AI order status reply", "password_reset": "AI password reset reply", "plan_change": "AI plan change proposal", "address_change": "AI address change proposal", "invoice_resend": "AI invoice resend proposal", "warranty_lookup": "Warranty lookup", "photo_check": "Photo damage check"}
+DEFAULT_OFF = {"warranty_lookup", "photo_check"}   # off until the lead switches it on, in development too (Phase A2 actions)
 LEAD_USER = Depends(auth.require_lead)
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 

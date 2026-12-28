@@ -12,7 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import auth, chat_pipeline, config, cost_cap, db, portal
+from . import action_settings, auth, chat_pipeline, config, cost_cap, db, photo_store, portal
 
 log = logging.getLogger("opspilot")
 router = APIRouter(prefix="/api", tags=["live-chat"])
@@ -78,8 +78,8 @@ def put_setting(body: SettingIn, user: dict = LEAD_USER):
 
 @router.get("/portal/chat/config")
 def chat_config():
-    """Tells the website whether to show the chat bubble; this is the only thing it returns and it needs no sign-in."""
-    return {"enabled": enabled()}
+    """Tells the website whether to show the chat bubble, and (only when the lead switched it on) whether photo checks are on; it needs no sign-in and returns nothing else."""
+    return {"enabled": enabled(), **({"photo_check": True} if action_settings.is_enabled("photo_check") else {})}
 
 
 def _require_on() -> None:
@@ -90,13 +90,16 @@ def _require_on() -> None:
 
 # ------------------------------------------------------------------ sessions and messages
 def _public(row: dict) -> dict:
-    """Returns the only fields of a message a customer may see (never outcome, held draft or sources)."""
-    return {"id": row["id"], "role": row["role"], "body": row["body"], "created_at": row["created_at"].isoformat() + "Z"}
+    """Returns the only fields of a message a customer may see (never outcome, held draft or sources); photo_id appears only on a message that carried a photo."""
+    out = {"id": row["id"], "role": row["role"], "body": row["body"], "created_at": row["created_at"].isoformat() + "Z"}
+    if row.get("photo_id"):
+        out["photo_id"] = row["photo_id"]
+    return out
 
 
 def _messages(sid: int) -> list[dict]:
     """Lists a session's messages oldest first, in the public shape."""
-    return [_public(r) for r in db.query("SELECT id, role, body, created_at FROM chat_messages WHERE session_id=? ORDER BY id", (sid,))]
+    return [_public(r) for r in db.query("SELECT id, role, body, created_at, photo_id FROM chat_messages WHERE session_id=? ORDER BY id", (sid,))]
 
 
 def _own_session(user: dict, sid: int) -> dict:
@@ -121,18 +124,18 @@ def _resolve(user: dict, sid: int | None) -> int:
     return new_id
 
 
-def _store(sid: int, role: str, body: str, outcome: str | None = None, held_draft: str | None = None, sources: list | None = None) -> dict:
+def _store(sid: int, role: str, body: str, outcome: str | None = None, held_draft: str | None = None, sources: list | None = None, photo_id: int | None = None) -> dict:
     """Saves one message, keeping the team-only outcome, held draft and sources apart from what the customer sees; bumps the session's last activity."""
-    mid = db.execute("INSERT chat_messages (session_id, role, body, outcome, held_draft, sources) VALUES (?, ?, ?, ?, ?, ?)",
-                     (sid, role, body, (outcome or "")[:400] or None, held_draft, json.dumps(sources) if sources is not None else None))
+    mid = db.execute("INSERT chat_messages (session_id, role, body, outcome, held_draft, sources, photo_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (sid, role, body, (outcome or "")[:400] or None, held_draft, json.dumps(sources) if sources is not None else None, photo_id))
     db.execute("UPDATE chat_sessions SET last_at=SYSUTCDATETIME() WHERE id=?", (sid,))
-    return _public(db.query("SELECT id, role, body, created_at FROM chat_messages WHERE id=?", (mid,))[0])
+    return _public(db.query("SELECT id, role, body, created_at, photo_id FROM chat_messages WHERE id=?", (mid,))[0])
 
 
 def _answers_today(customer_id: int) -> int:
-    """Counts the AI answers this customer got today (UTC), across all their chats."""
+    """Counts the AI answers this customer got today (UTC), across all their chats; photo check replies have their own limit and are not counted."""
     return db.query("SELECT COUNT(*) AS n FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id "
-                    "WHERE s.customer_user_id=? AND m.role='ai' AND m.created_at >= CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)",
+                    "WHERE s.customer_user_id=? AND m.role='ai' AND ISNULL(m.outcome, '') NOT LIKE 'photo:%' AND m.created_at >= CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2)",
                     (customer_id,))[0]["n"]
 
 
@@ -182,8 +185,10 @@ def _stopped(user: dict, sid: int | None, text: str, gate: str, why: str) -> dic
 def current_session(user: dict = CUSTOMER):
     """Returns the customer's latest open chat with its messages, or none (so the bubble can reopen where they left off)."""
     _require_on()
-    rows = db.query("SELECT TOP 1 id FROM chat_sessions WHERE customer_user_id=? AND status IN ('open','answered') ORDER BY last_at DESC, id DESC", (user["id"],))
-    return {"session_id": rows[0]["id"], "messages": _messages(rows[0]["id"])} if rows else {"session_id": None, "messages": []}
+    rows = db.query("SELECT TOP 1 id, photo_consent FROM chat_sessions WHERE customer_user_id=? AND status IN ('open','answered') ORDER BY last_at DESC, id DESC", (user["id"],))
+    if not rows:
+        return {"session_id": None, "messages": []}
+    return {"session_id": rows[0]["id"], "messages": _messages(rows[0]["id"]), **({"photo_consent": True} if rows[0]["photo_consent"] else {})}
 
 
 @router.get("/portal/chat/sessions/{sid}")
@@ -191,7 +196,8 @@ def one_session(sid: int, user: dict = CUSTOMER):
     """Returns one of the customer's own chats with its messages; anyone else's is a 404."""
     _require_on()
     _own_session(user, sid)
-    return {"session_id": sid, "messages": _messages(sid)}
+    consent = db.query("SELECT photo_consent FROM chat_sessions WHERE id=?", (sid,))[0]["photo_consent"]
+    return {"session_id": sid, "messages": _messages(sid), **({"photo_consent": True} if consent else {})}
 
 
 @router.post("/portal/chat/messages")
@@ -292,7 +298,8 @@ def handoff(sid: int, background: BackgroundTasks, user: dict = CUSTOMER):
             ids = [x["id"] for x in json.loads(held[0]["sources"] or "[]") if x.get("id") is not None]
             reply_id = db.execute("INSERT replies (ticket_id, draft, sources) VALUES (?,?,?)", (tid, held[0]["held_draft"], json.dumps(ids)))
         db.execute("UPDATE chat_sessions SET ticket_id=?, status='handed_off', last_at=SYSUTCDATETIME() WHERE id=?", (tid, sid))
-        db.audit(user["username"], "live_chat_handed_off", json.dumps({"session_id": sid, "ticket_id": tid, "held_reply": reply_id}), ticket_id=tid,
+        linked = photo_store.link_session_to_ticket(sid, tid)   # the chat's photos and their AI assessments now belong to the ticket
+        db.audit(user["username"], "live_chat_handed_off", json.dumps({"session_id": sid, "ticket_id": tid, "held_reply": reply_id, "photos": linked}), ticket_id=tid,
                  outcome="The customer pressed Create a ticket in the chat; the chat is the ticket text" + (" and the AI's held reply is the draft" if reply_id else ""))
     finally:
         _release(sid)

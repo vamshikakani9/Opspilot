@@ -24,6 +24,8 @@ from . import (
     invoice_actions,
     lifecycle,
     lumo,
+    photo_check,
+    photo_store,
     plan_actions,
     reopen_flow,
     warranty_reply,
@@ -312,7 +314,7 @@ def _insert_if_under_limit(user: dict, email: str, subject: str, body: str, cate
 
 @router.post("/tickets", status_code=201)
 async def raise_ticket(background: BackgroundTasks, subject: str = Form(...), body: str = Form(...), allow_ai: bool = Form(False), category: str = Form(""),
-                       files: list[UploadFile] = File(default=[]), user: dict = CUSTOMER):
+                       files: list[UploadFile] = File(default=[]), photo: UploadFile | None = File(None), photo_allow_ai: bool = Form(False), user: dict = CUSTOMER):
     """Raises a ticket for the signed-in customer: their own email, up to 5 files (read by Claude only if they ticked the box),
     at most 10 a day. Everything is checked before anything is saved; then the automatic analysis and assignment are queued."""
     subject, body = subject.strip(), body.strip()
@@ -329,6 +331,16 @@ async def raise_ticket(background: BackgroundTasks, subject: str = Form(...), bo
             prepared.append(attachments.prepare(f.filename or "", await f.read(attachments.MAX_PDF_BYTES + 1)))
         except attachments.AttachmentError as e:
             raise HTTPException(e.status, str(e)) from e
+    shot = None   # (cleaned bytes, media type) of the one damage photo, checked before anything is saved
+    if photo is not None and photo.filename:
+        if not photo_check.enabled():
+            raise HTTPException(404, "Not found")
+        if not photo_allow_ai:
+            raise HTTPException(422, "Please tick \"Let our AI look at this photo\" to send it.")
+        try:
+            shot = photo_store.clean(await photo.read(config.PHOTO_MAX_BYTES + 1))
+        except photo_store.PhotoError as e:
+            raise HTTPException(e.status, str(e)) from e
     rows = db.query("SELECT email FROM users WHERE id = ?", (user["id"],))
     if not rows or not rows[0]["email"]:
         raise HTTPException(409, "Your account has no email address, so a ticket cannot be raised. Please contact support.")
@@ -338,6 +350,9 @@ async def raise_ticket(background: BackgroundTasks, subject: str = Form(...), bo
             "detail": f"You've reached today's limit of {DAILY_LIMIT} tickets. You can raise more after midnight UTC.", "resets_at": _resets_at()})
     for p in prepared:
         attachments.store(tid, p, allow_ai, user["username"])
+    if shot:   # the photo task runs the normal analysis first, then the photo check (so it replaces the plain analysis task)
+        background.add_task(photo_check.after_ticket, tid, user["id"], photo_store.save(user["id"], shot[0], shot[1], ticket_id=tid), shot[0], shot[1], f"{subject}\n{body}")
+        return _detail(tid, user["id"])
     from . import main  # late import: main includes this router, and its tests patch AUTO_TRIAGE and _auto_triage
     if main.AUTO_TRIAGE:
         background.add_task(main._auto_triage, tid)

@@ -4,6 +4,7 @@ import { Badge, LABELS, cap } from "../components.jsx";
 import { ago, fmt, useLoad } from "../hooks.js";
 import AiReplyCard, { aiAnswered, clock, CustomerActions, useCountdown } from "./AiReplyCard.jsx";
 import Conversation from "./Conversation.jsx";
+import PhotoAssessments from "./PhotoAssessment.jsx";
 
 const EMPTY = { customer_email: "", subject: "", body: "" };
 const isHigh = (t) => t.priority === "high" || t.priority === "urgent";
@@ -400,6 +401,10 @@ function describeStep(s) {
     case "security_flag": return { title: "Flagged", note: s.outcome };
     case "auto_triage_failed": return { title: "Automatic analysis failed", note: `${s.outcome || "Unknown error"}. Press Analyse ticket to try again.` };
     case "ticket_created": return { title: "Ticket created", note: "" };
+    case "photo_check": return { title: "Photo checked by AI", note: s.outcome };
+    case "photo_check_draft_attached": return { title: "Photo reply attached as the draft", note: "The AI's reply about the photo is a draft; a person approves it." };
+    case "photo_assessment_confirmed": return { title: "Photo assessment confirmed", note: `${s.outcome || ""}` };
+    case "photo_assessment_overridden": return { title: "Photo assessment overridden", note: `${s.outcome || ""}` };
     case "live_chat_handed_off": return { title: "Came from live chat: a person answers", note: "The customer pressed Create a ticket in the chat; the chat is shown in the Conversation." };
     case "live_chat_draft_attached": return { title: "Held chat reply attached as the draft", note: "The reply the AI wrote in the chat was held by the reviewer; a person approves it." };
     case "ticket_assigned": return { title: "Assigned", note: (s.outcome || "").replace(/\(claude\)/i, "(AI)") };
@@ -720,6 +725,7 @@ function TicketDetail({ id, onBack, isLead }) {
           {(t.notes || []).length > 1 && <p className="meta">{t.notes.length} notes so far; all are shown in the Conversation.</p>}
         </section>
       )}
+      <PhotoAssessments t={t} onChanged={reload} />
       <div className="detail-grid">
         <div>
           {editing ? (

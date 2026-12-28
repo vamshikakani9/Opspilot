@@ -67,6 +67,8 @@ export const api = {
     return req(`/tickets/${id}/attachments`, { method: "POST", body: form });
   },
   deleteAttachment: (id) => req(`/attachments/${id}`, { method: "DELETE" }),
+  confirmPhoto: (id, note) => req(`/photo-assessments/${id}/confirm`, { method: "POST", body: { note } }),
+  overridePhoto: (id, note) => req(`/photo-assessments/${id}/override`, { method: "POST", body: { note } }),
   triage: (id) => req(`/tickets/${id}/triage`, { method: "POST" }),
   draft: (id) => req(`/tickets/${id}/draft`, { method: "POST" }),
   addReply: (id, draft, source_doc_ids) => req(`/tickets/${id}/replies`, { method: "POST", body: { draft, source_doc_ids } }),

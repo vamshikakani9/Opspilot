@@ -50,11 +50,15 @@ export const api = {
   signup: (fields) => call("/api/portal/signup", { method: "POST", json: fields }),
   tickets: () => call("/api/portal/tickets"),
   ticket: (id) => call(`/api/portal/tickets/${id}`),
-  createTicket: ({ subject, body, category }) => {
+  createTicket: ({ subject, body, category, photo, photoAllowAi }) => {
     const form = new FormData();
     form.append("subject", subject);
     form.append("body", body);
     if (category) form.append("category", category);
+    if (photo) {
+      form.append("photo", photo);
+      form.append("photo_allow_ai", photoAllowAi ? "true" : "false");
+    }
     return call("/api/portal/tickets", { method: "POST", form });
   },
   orders: () => call("/api/portal/orders"),
@@ -74,6 +78,14 @@ export const api = {
   chatConfig: () => call("/api/portal/chat/config"),
   chatSession: () => call("/api/portal/chat/session"),
   chatSend: (message, sessionId) => call("/api/portal/chat/messages", { method: "POST", json: { message, ...(sessionId ? { session_id: sessionId } : {}) } }),
+  chatPhoto: (file, message, sessionId, allowAi) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("message", message || "");
+    if (sessionId) form.append("session_id", String(sessionId));
+    form.append("allow_ai", allowAi ? "true" : "false");
+    return call("/api/portal/chat/photo", { method: "POST", form });
+  },
   chatHandoff: (sessionId) => call(`/api/portal/chat/sessions/${sessionId}/handoff`, { method: "POST" }),
   reopen: (id, note) => call(`/api/portal/tickets/${id}/reopen`, { method: "POST", json: { note: note || "" } }),
 };

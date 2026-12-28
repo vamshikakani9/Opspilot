@@ -33,6 +33,27 @@ function CountLabel({ x, y, width, height, value }) {
 /** Returns the share of a count in a total as a whole percent. */
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 
+/** Shows the Photo checks tile: how many AI photo checks, the share that looked like a manufacturing defect, and how staff decided (confirmed vs overridden). */
+function PhotoTile({ p }) {
+  const show = (v) => (v == null ? "–" : `${v}%`);
+  return (
+    <section className="usage-card photo-tile" aria-label="Photo checks">
+      <h3>Photo checks</h3>
+      <p className="meta">Customer photos the AI looked at, and what the team decided.</p>
+      {p.count === 0 ? <p className="usage-empty-chart">No photo checks yet</p> : (
+        <div className="photo-stats">
+          <div><strong>{p.count}</strong><span>photo checks</span></div>
+          <div><strong>{show(p.pct_defect)}</strong><span>likely defect</span></div>
+          <div><strong>{show(p.pct_confirmed)}</strong><span>confirmed by staff</span></div>
+          <div><strong>{show(p.pct_overridden)}</strong><span>overridden by staff</span></div>
+        </div>
+      )}
+      {p.count > 0 && <p className="meta">{p.decided} of {p.count} checks have a staff decision.</p>}
+      <p className="meta glance-updated">{UPDATED}</p>
+    </section>
+  );
+}
+
 /** Shows the four read-only overview charts for the Analytics page; loads once when the page opens, with no AI call. */
 export default function AnalyticsOverview() {
   const { data: o, error, loading } = useLoad(() => api.analyticsOverview(), []);
@@ -108,6 +129,7 @@ export default function AnalyticsOverview() {
             </BarChart>
           </Box>
         </Card>
+        {o.photo_checks && <PhotoTile p={o.photo_checks} />}
       </div>
     </div>
   );
